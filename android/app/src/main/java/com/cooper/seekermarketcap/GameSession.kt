@@ -23,6 +23,8 @@ internal class GameSession(
     var weekly by mutableStateOf(true); private set
     var standings by mutableStateOf<Rankings?>(null); private set
     var player by mutableStateOf<Player?>(null); private set
+    var editingName by mutableStateOf(false); private set
+    var nameError by mutableStateOf<String?>(null); private set
     var history by mutableStateOf<HistoryPage?>(null); private set
     var review by mutableStateOf<Review?>(null); private set
     private var profileFrom = View.Home
@@ -132,6 +134,30 @@ internal class GameSession(
             history = api.history(id, 0)
         }
     }
+    fun editName(open: Boolean) {
+        if (busy || player?.address != address) return
+        nameError = null
+        editingName = open
+    }
+
+    fun saveName(value: String) {
+        if (!editingName || busy || player?.address != address) return
+        nameError = null
+        run {
+            try {
+                val updated = api.setDisplayName(value.trim())
+                player = updated
+                home = home?.copy(player = updated)
+                editingName = false
+            } catch (e: MarketFailure) {
+                if (e.status == 401) throw e
+                nameError = e.explanation ?: "Couldn’t update your display name."
+            } catch (e: java.io.IOException) {
+                nameError = "Couldn’t reach the game server. Try again."
+            }
+        }
+    }
+
     fun moreHistory() {
         val old = history ?: return
         val offset = old.next ?: return

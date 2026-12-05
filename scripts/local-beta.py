@@ -6,6 +6,7 @@ import os
 import plistlib
 import shutil
 import subprocess
+import tempfile
 import time
 from pathlib import Path
 
@@ -72,6 +73,27 @@ def install(ip, qa=False):
         raise SystemExit("Install Node.js 22.13 or newer with node:sqlite.")
     dest = RUNTIME / "server"
     dest.mkdir(exist_ok=True)
+    source = PROJECT / "server"
+    lock = source / "package-lock.json"
+    saved = dest / lock.name
+    modules = dest / "node_modules"
+    if not (modules / "@solana-mobile/skr-domain/package.json").is_file() or not saved.exists() or saved.read_bytes() != lock.read_bytes():
+        with tempfile.TemporaryDirectory(dir=RUNTIME) as tmp:
+            staging = Path(tmp)
+            for filename in ("package.json", "package-lock.json"):
+                shutil.copy2(source / filename, staging / filename)
+            npm_env = {**os.environ, "PATH": str(Path(node).parent) + os.pathsep + os.environ.get("PATH", "")}
+            run("npm", "ci", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund", cwd=staging, env=npm_env)
+            if modules.exists():
+                modules.rename(staging / "previous-modules")
+            try:
+                (staging / "node_modules").rename(modules)
+            except OSError:
+                if (staging / "previous-modules").exists():
+                    (staging / "previous-modules").rename(modules)
+                raise
+            shutil.copy2(lock, saved)
+    shutil.copy2(source / "package.json", dest / "package.json")
     for f in (PROJECT/"server").glob("*.mjs"):
         shutil.copy2(f, dest/f.name)
     if not (dest/"index.mjs").is_file():
@@ -85,7 +107,7 @@ def install(ip, qa=False):
     if env_file.exists():
         for line in env_file.read_text().splitlines():
             name, sep, value = line.partition("=")
-            if sep and name in ("COINGECKO_DEMO_API_KEY", "COINGECKO_PRO_API_KEY"):
+            if sep and name in ("COINGECKO_DEMO_API_KEY", "COINGECKO_PRO_API_KEY", "SOLANA_MAINNET_RPC_URL"):
                 env[name] = value.strip()
     AGENT.parent.mkdir(parents=True, exist_ok=True)
     AGENT.write_bytes(plistlib.dumps({

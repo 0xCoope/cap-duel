@@ -8,14 +8,14 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 
-internal data class Coin(val id: String, val name: String, val symbol: String)
+internal data class Coin(val id: String, val name: String, val symbol: String, val image: String? = null)
 internal data class Pairing(val left: Coin, val right: Coin)
 internal data class Pick(
     val index: Int, val pair: Pairing, val leftCap: Double, val rightCap: Double,
     val selected: String, val winner: String, val correct: Boolean, val difference: Double
 )
-internal data class Standing(val address: String, val rank: Int?, val points: Int, val games: Int)
-internal data class Player(val address: String, val streak: Int, val best: Int, val games: Int, val accuracy: Double?, val perfect: Int)
+internal data class Standing(val address: String, val rank: Int?, val points: Int, val games: Int, val displayName: String?)
+internal data class Player(val address: String, val streak: Int, val best: Int, val games: Int, val accuracy: Double?, val perfect: Int, val displayName: String?)
 internal data class Match(
     val id: String, val phase: String, val index: Int, val score: Int, val snapshot: String,
     val question: Pairing?, val answers: List<Pick>, val weekly: Standing?
@@ -27,15 +27,17 @@ internal data class GameEntry(
 internal data class Review(val address: String, val score: Int, val snapshot: String, val answers: List<Pick>)
 internal data class HistoryPage(val games: List<GameEntry>, val next: Int?)
 internal data class Rankings(val rows: List<Standing>, val own: Standing, val next: Int?)
-internal class MarketFailure(val status: Int, val code: String) : IOException(code)
+internal class MarketFailure(val status: Int, val code: String, val explanation: String? = null) : IOException(code)
 
 private fun JSONObject.optionalInt(key: String): Int? = if (isNull(key)) null else getInt(key)
 private fun JSONArray.objects() = List(length()) { getJSONObject(it) }
-private fun JSONObject.coin() = Coin(getString("id"), getString("name"), getString("symbol").uppercase())
+private fun JSONObject.coin() = Coin(getString("id"), getString("name"), getString("symbol").uppercase(),
+    if (isNull("image")) null else optString("image").takeIf { it.isNotBlank() })
 private fun JSONObject.pairing() = Pairing(getJSONObject("left").coin(), getJSONObject("right").coin())
-private fun JSONObject.standing() = Standing(getString("address"), optionalInt("rank"), getInt("points"), getInt("games"))
+private fun JSONObject.displayName(): String? = if (isNull("displayName")) null else getString("displayName")
+private fun JSONObject.standing() = Standing(getString("address"), optionalInt("rank"), getInt("points"), getInt("games"), displayName())
 private fun JSONObject.player() = Player(getString("address"), getInt("currentStreak"), getInt("bestStreak"),
-    getInt("games"), if (isNull("accuracy")) null else getDouble("accuracy"), getInt("perfectGames"))
+    getInt("games"), if (isNull("accuracy")) null else getDouble("accuracy"), getInt("perfectGames"), displayName())
 private fun JSONObject.picks() = getJSONArray("answers").objects().map {
     Pick(it.getInt("index"), it.pairing(), it.getDouble("leftCap"), it.getDouble("rightCap"),
         it.getString("selectedId"), it.getString("winnerId"), it.getBoolean("correct"), it.getDouble("differencePct"))
@@ -62,8 +64,9 @@ internal class MarketApi(private val session: String) {
             val status = connection.responseCode
             if (status !in 200..299) {
                 val raw = connection.errorStream?.bufferedReader()?.use { it.readText() }
-                val code = runCatching { JSONObject(raw ?: "").optJSONObject("error")?.optString("code") }.getOrNull()
-                throw MarketFailure(status, code ?: "http_error")
+                val error = runCatching { JSONObject(raw ?: "").optJSONObject("error") }.getOrNull()
+                val code = error?.optString("code")
+                throw MarketFailure(status, code ?: "http_error", error?.optString("message"))
             }
             JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
         } finally {
@@ -84,6 +87,7 @@ internal class MarketApi(private val session: String) {
         val json = request("/leaderboard?period=" + (if (weekly) "week" else "all") + "&offset=" + offset + "&limit=25")
         return Rankings(json.getJSONArray("rows").objects().map { it.standing() }, json.getJSONObject("own").standing(), json.optionalInt("nextOffset"))
     }
+    suspend fun setDisplayName(value: String) = request("/me/name", JSONObject().put("displayName", value)).player()
     suspend fun profile(address: String) = request("/profiles/" + address).player()
     suspend fun history(address: String, offset: Int): HistoryPage {
         val json = request("/profiles/" + address + "/games?offset=" + offset + "&limit=20")

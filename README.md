@@ -1,6 +1,6 @@
 # Cap Duel for Solana Seeker
 
-Pick the Solana token with the higher market cap. Each game has five matchups drawn from a daily CoinGecko snapshot. A correct pick earns one point. Sign in with a Solana wallet to play as often as you like, review past games, and see your weekly and all-time rankings. Your daily streak counts visits, even on days you don't play. [Original game specification](SPEC.md)
+Pick the cryptocurrency with the higher market cap. Each game has five matchups drawn from a daily CoinGecko snapshot. A correct pick earns one point. Sign in with a Solana wallet to play as often as you like, review past games, and see your weekly and all-time rankings. Your daily streak counts visits, even on days you don't play. [Original game specification](SPEC.md)
 
 ## Install or update on Seeker
 
@@ -8,6 +8,8 @@ Pick the Solana token with the higher market cap. Each game has five matchups dr
 2. Open the [local APK download](http://192.168.1.126:9480/cap-duel.apk) on the phone, scan the QR code in `dist/install-on-seeker.png`, or copy `dist/cap-duel.apk` over USB. Open the APK and choose **Install** or **Update**. If Android asks, allow installation from the app you used to open the file. Install over the previous version to keep your signed-in session.
 3. Open **Cap Duel**. Grant local network access if Android asks. Sign in with your Seeker wallet and approve the one-time sign-in message. The local build uses Solana devnet and the game requires no SOL. Wallets may display the local app identity as unverified.
 4. Start a game, pick a token in each of the five matchups, then open your result. The leaderboard and your profile show the points you earned and your match history.
+
+Open your own profile to set a public nickname or enter a Seeker ID such as `yourname.skr`. The server checks a .skr domain against your connected wallet on Solana mainnet. Clear the name to show your wallet address again. [Solana Mobile Seeker ID](https://docs.solanamobile.com/solana-mobile-stack/seeker-id)
 
 The app interface is in English. The wallet and Android manage their own confirmation and installation screens.
 
@@ -19,9 +21,9 @@ This APK connects to the Mac's LAN IP over HTTPS. The app trusts the local CA on
 - `server/` contains the Node.js and SQLite API, game rules, daily market snapshots and wallet authentication. [API contract and tests](server/README.md)
 - `ops/` and `scripts/` contain the LAN HTTPS gateway, macOS login service and signed release build.
 
-**Market data.** The server saves one usable USD market-cap snapshot per UTC day and keeps it for games in progress and past results. The client receives the values after each pick. The backend can use the public API or a key supplied through the variables in `server/.env.example`. For the Mac service, put the key in `~/Library/Application Support/CapDuelBeta/server.env` and rerun the install command. [CoinGecko market data](https://docs.coingecko.com/reference/coins-markets)
+**Market data.** The server combines the global top 100 by USD market cap with the original Solana collection once per UTC day, removes duplicate listing IDs, and keeps historical snapshots for games in progress and past results. New games preferentially open with a twofold or larger gap and end with a pair within 15% when the snapshot allows. Gaps of 2× or more display as a multiple. Smaller gaps display as a percentage of the smaller cap. The client receives the values after each pick. The backend can use the public API or a key supplied through the variables in `server/.env.example`. For the Mac service, put the key in `~/Library/Application Support/CapDuelBeta/server.env` and rerun the install command. [CoinGecko market data](https://docs.coingecko.com/reference/coins-markets)
 
-**Token logos.** The APK includes the artwork published on CoinGecko for all 29 tokens in the catalog. Cards and game reviews use the listing ID to choose the logo, including separate artwork for staking tokens. The images display as soon as the matchup loads. [Artwork sources by token](android/token-artwork.csv)
+**Token logos.** Version 0.3.0 bundles the CoinGecko artwork for the 126 distinct listings in its release snapshot. The app can load and cache logos for new entrants from CoinGecko. Cards and game reviews use the listing ID to choose the logo, including separate artwork for staking tokens. [Artwork sources by token](android/token-artwork.csv)
 
 **Wallet sign-in.** The server issues a one-time Sign In With Solana challenge, verifies the Ed25519 signature and creates a session for that wallet address. Game actions use that session. [Seeker Connect](https://docs.solanamobile.com/solana-mobile-stack/seeker-connect-quickstart)
 

@@ -146,7 +146,7 @@ test('persistent idempotent five-question cycle, summaries, private reviews and 
   assert.equal(page.nextOffset,2);
   assert.equal((await s.request('/leaderboard?offset=2',a.token)).rows[0].address,c.address);
   assert.equal((await s.request('/profiles/'+a.address+'/games',a.token)).total,2);
-  assert.equal(s.calls(),1);
+  assert.equal(s.calls(),2);
 });
 
 test('day-boundary snapshot, weekly scoring, login streak reset, data outage and previous-day review access',async t=>{

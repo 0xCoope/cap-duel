@@ -63,7 +63,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
                 View.Board -> BoardScreen(c, Modifier.fillMaxSize())
                 View.Profile -> ProfileScreen(c, logout, Modifier.fillMaxSize())
                 View.Home -> ScrollPage { HomeScreen(c) }
-                View.Play -> key(c.game?.id, c.game?.index, c.game?.phase) { ScrollPage { PlayScreen(c) } }
+                View.Play -> key(c.game?.id, c.game?.index, c.game?.phase) { PlayScreen(c) }
                 View.Review -> ScrollPage { ReviewScreen(c) }
             }
         }
@@ -84,7 +84,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
         }
     }
 }
-@Composable private fun ScrollPage(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+@Composable internal fun ScrollPage(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState())
         .padding(start = 22.dp, end = 22.dp, top = 9.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(15.dp), content = content)

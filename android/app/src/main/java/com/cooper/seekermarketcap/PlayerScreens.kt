@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -25,8 +26,12 @@ import androidx.compose.ui.unit.sp
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(row.rank?.let { "#" + it } ?: "—", color = if (me) Ink.lime else Ink.soft, fontWeight = FontWeight.SemiBold)
         Column(Modifier.weight(1f)) {
-            Text(if (me) "You" else shortWallet(row.address), color = Ink.text, fontWeight = FontWeight.SemiBold)
-            if (me) BodyText(if (row.rank == null) "Unranked" else shortWallet(row.address))
+            val title = row.displayName?.let(::nameLabel) ?: if (me) "You" else shortWallet(row.address)
+            Text(title, color = Ink.text, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (row.displayName != null || me) BodyText(
+                listOfNotNull("You".takeIf { me && row.displayName != null }, shortWallet(row.address),
+                    "Unranked".takeIf { me && row.rank == null }).joinToString(" · ")
+            )
         }
         Text(if (row.points == 1) "1 pt" else "${row.points} pts", color = Ink.text)
     }
@@ -57,16 +62,50 @@ import androidx.compose.ui.unit.sp
     }
 }
 
+private fun nameLabel(value: String) = if (value.endsWith(".skr")) value else "@$value"
+
+@Composable private fun EditDisplayName(controller: GameSession, player: Player) {
+    var draft by rememberSaveable(player.address) { mutableStateOf(player.displayName.orEmpty()) }
+    AlertDialog(
+        onDismissRequest = { controller.editName(false) },
+        title = { Text("Edit display name") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = draft, onValueChange = { draft = it }, singleLine = true,
+                    enabled = !controller.busy, label = { Text("Display name") },
+                    placeholder = { Text("Nickname or name.skr") }, isError = controller.nameError != null
+                )
+                Text(controller.nameError ?: "Pick a nickname or enter a .skr domain owned by this wallet. Leave blank to display your wallet address.",
+                    color = if (controller.nameError == null) Ink.soft else Ink.red, style = MaterialTheme.typography.bodySmall)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { controller.saveName(draft) }, enabled = !controller.busy) {
+                Text(if (controller.busy) "Saving…" else "Save")
+            }
+        },
+        dismissButton = { TextButton({ controller.editName(false) }, enabled = !controller.busy) { Text("Cancel") } }
+    )
+}
+
 @Composable internal fun ProfileScreen(controller: GameSession, logout: () -> Unit, modifier: Modifier = Modifier) {
     val player = controller.player
     val own = player?.address == controller.address
     val history = controller.history
+    if (own && player != null && controller.editingName) EditDisplayName(controller, player)
     LazyColumn(modifier.fillMaxWidth(), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { BrandBar() }
         item { Title(if (own || player == null) "Profile" else "Player profile") }
         if (player != null) {
-            item { SectionLabel(shortWallet(player.address)) }
+            item {
+                player.displayName?.let {
+                    Text(nameLabel(it), color = Ink.lime, fontSize = 21.sp, fontWeight = FontWeight.SemiBold)
+                }
+                SectionLabel(shortWallet(player.address))
+                if (own) TextButton({ controller.editName(true) }, enabled = !controller.busy) { Text("Edit display name") }
+            }
             item {
                 Plate {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -119,7 +158,7 @@ import androidx.compose.ui.unit.sp
                     color = if (a.correct) Ink.lime else Ink.red, fontWeight = FontWeight.Bold)
                 listOf(a.pair.left to a.leftCap, a.pair.right to a.rightCap).forEach { (coin, cap) ->
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        TokenLogo(coin.id, 30.dp)
+                        TokenLogo(coin.id, 30.dp, coin.image, coin.symbol)
                         Column {
                             Text(coin.symbol + "  " + dollars(cap), color = Ink.text, fontWeight = FontWeight.Medium)
                             val selectedLabel = if (review.address == controller.address) "your pick" else "player’s pick"
@@ -128,6 +167,7 @@ import androidx.compose.ui.unit.sp
                         }
                     }
                 }
+                BodyText(marketCapComparison(a))
             }
         }
         SourceLine(review.snapshot)

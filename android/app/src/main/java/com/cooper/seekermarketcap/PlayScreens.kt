@@ -1,5 +1,7 @@
 package com.cooper.seekermarketcap
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -78,33 +80,54 @@ import androidx.compose.ui.unit.sp
 @Composable internal fun PlayScreen(controller: GameSession) {
     val match = controller.game ?: return
     if (match.phase == "result") {
-        BrandBar("GAME COMPLETE")
-        Title(if (match.score == 5) "Perfect game!" else "Game result")
-        Text(match.score.toString() + " / 5", color = Ink.lime, fontSize = 64.sp, fontWeight = FontWeight.ExtraBold,
-            letterSpacing = (-4).sp, lineHeight = 72.sp)
-        Badges(match.answers)
-        Plate {
-            Stat("points earned", "+" + match.score)
-            val rank = (match.weekly ?: controller.home?.weekly)?.rank
-            BodyText(rank?.let { "Your weekly rank · #" + it } ?: "No weekly rank yet")
-        }
-        PrimaryAction("Play again", !controller.busy, controller::play)
-        SecondaryAction("Game review", !controller.busy) { controller.openReview(match.id) }
-        SecondaryAction("Leaderboard", !controller.busy) { controller.board() }
+        ScrollPage { Results(controller, match) }
         return
     }
     val pick = match.answers.find { it.index == match.index && match.phase == "reveal" }
     val pair = pick?.pair ?: match.question ?: return
-    BrandBar("QUESTION " + match.index + " / 5")
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-        for (i in 1..5) {
-            val answered = match.answers.find { it.index == i }
-            val tint = when { answered?.correct == true -> Ink.lime; answered != null -> Ink.red; i == match.index -> Ink.purple; else -> Ink.line }
-            Spacer(Modifier.weight(1f).height(4.dp).clip(RoundedCornerShape(4.dp)).background(tint))
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val viewport = maxHeight
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = viewport)
+                .padding(start = 22.dp, end = 22.dp, top = 9.dp, bottom = 16.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(15.dp)) {
+                BrandBar("QUESTION " + match.index + " / 5")
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    for (i in 1..5) {
+                        val answered = match.answers.find { it.index == i }
+                        val tint = when { answered?.correct == true -> Ink.lime; answered != null -> Ink.red; i == match.index -> Ink.purple; else -> Ink.line }
+                        Spacer(Modifier.weight(1f).height(4.dp).clip(RoundedCornerShape(4.dp)).background(tint))
+                    }
+                }
+                Title("Which has the bigger market cap?")
+                SectionLabel("Score " + match.score + " / 5")
+            }
+            Column(Modifier.fillMaxWidth().padding(top = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                RoundChoices(controller, match, pair, pick)
+            }
         }
     }
-    Title("Which has the bigger market cap?")
-    SectionLabel("Score " + match.score + " / 5")
+}
+
+@Composable private fun Results(controller: GameSession, match: Match) {
+    BrandBar("GAME COMPLETE")
+    Title(if (match.score == 5) "Perfect game!" else "Game result")
+    Text(match.score.toString() + " / 5", color = Ink.lime, fontSize = 64.sp, fontWeight = FontWeight.ExtraBold,
+        letterSpacing = (-4).sp, lineHeight = 72.sp)
+    Badges(match.answers)
+    Plate {
+        Stat("points earned", "+" + match.score)
+        val rank = (match.weekly ?: controller.home?.weekly)?.rank
+        BodyText(rank?.let { "Your weekly rank · #" + it } ?: "No weekly rank yet")
+    }
+    PrimaryAction("Play again", !controller.busy, controller::play)
+    SecondaryAction("Game review", !controller.busy) { controller.openReview(match.id) }
+    SecondaryAction("Leaderboard", !controller.busy) { controller.board() }
+}
+
+@Composable private fun RoundChoices(controller: GameSession, match: Match, pair: Pairing, pick: Pick?) {
     val waiting = controller.pendingChoice
     fun tag(coin: Coin): String? = when {
         pick != null && pick.winner == coin.id -> "✓  Correct answer"
@@ -120,11 +143,10 @@ import androidx.compose.ui.unit.sp
     CoinCard(pair.left, Ink.peach, pick?.leftCap, tag(pair.left), pick == null && waiting == null && !controller.busy) { choose(pair.left) }
     CoinCard(pair.right, Ink.purple, pick?.rightCap, tag(pair.right), pick == null && waiting == null && !controller.busy) { choose(pair.right) }
     if (pick != null) {
-        val winner = if (pick.winner == pick.pair.left.id) pick.pair.left else pick.pair.right
         Column(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
             Text(if (pick.correct) "Correct!" else "Incorrect", color = if (pick.correct) Ink.lime else Ink.red,
                 fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
-            BodyText("${winner.symbol}’s market cap is ${percent(pick.difference)} higher.")
+            BodyText(marketCapComparison(pick))
         }
         PrimaryAction(if (match.index == 5) "See result" else "Next", !controller.busy, controller::next)
     } else if (waiting != null && controller.busy) {

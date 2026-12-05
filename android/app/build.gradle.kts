@@ -22,8 +22,8 @@ android {
         applicationId = "com.cooper.seekermarketcap"
         minSdk = 26
         targetSdk = 37
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.3.0"
         buildConfigField("String", "API_BASE_URL", javaString(apiBaseUrl))
         buildConfigField("String", "AUTH_ORIGIN", javaString(authOrigin))
         buildConfigField("boolean", "LOCAL_GATEWAY", localGateway.toString())
@@ -66,6 +66,7 @@ dependencies {
     implementation("androidx.compose.foundation:foundation")
     implementation(libs.seeker.connect)
     implementation(libs.seeker.connect.compose)
+    implementation(libs.coil.compose)
     testImplementation(libs.junit)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)

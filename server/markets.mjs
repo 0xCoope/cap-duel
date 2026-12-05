@@ -16,32 +16,67 @@ function displayCap(value) {
   return value.toFixed(2);
 }
 
-// Search the whole five-question path first so an incomplete game is never issued.
+// Reserve a close final matchup, then find four legal predecessors. A carried
+// champion won its previous round once. A reset means it won twice, so neither
+// participant of that round may appear in the following one.
 export function makePairs(coins) {
   if (coins.length < 4) return null;
-  const byId = new Map(coins.map(coin => [coin.id, coin]));
-  const all = [];
+  const pairs = [];
+  const labels = coins.map(coin => displayCap(coin.cap));
   for (let i = 0; i < coins.length; i++) {
     for (let j = i + 1; j < coins.length; j++) {
-      const a = coins[i], b = coins[j];
-      if (displayCap(a.cap) !== displayCap(b.cap)) all.push([a.id,b.id]);
+      if (labels[i] === labels[j]) continue;
+      const [winner, loser] = coins[i].cap > coins[j].cap ? [coins[i], coins[j]] : [coins[j], coins[i]];
+      pairs.push({winner:winner.id, loser:loser.id, ratio:winner.cap / loser.cap});
     }
   }
-  function walk(path, champion, wins, last) {
-    if (path.length === 5) return path;
-    for (const pair of shuffled(all)) {
-      if (path.includes(pair)) continue;
-      if (champion && !pair.includes(champion)) continue;
-      if (!champion && last && pair.some(id => last.includes(id))) continue;
-      const [a,b] = pair;
-      const winner = byId.get(a).cap > byId.get(b).cap ? a : b;
-      const streak = winner === champion ? wins + 1 : 1;
-      const answer = walk([...path,pair], streak === 2 ? null : winner, streak, pair);
-      if (answer) return answer;
+  if (pairs.length < 5) return null;
+  const mixed = shuffled(pairs);
+  const byWinner = new Map(coins.map(coin => [coin.id, []]));
+  const wideByWinner = new Map(coins.map(coin => [coin.id, []]));
+  for (const pair of mixed) {
+    byWinner.get(pair.winner).push(pair);
+    if (pair.ratio >= 2) wideByWinner.get(pair.winner).push(pair);
+  }
+  const close = mixed.filter(pair => pair.ratio <= 1.15);
+  const others = mixed.filter(pair => pair.ratio > 1.15).sort((a,b) => a.ratio - b.ratio);
+  const hasWide = mixed.some(pair => pair.ratio >= 2);
+  const used = new Set();
+  function prepend(next, carry, remaining, wideOpening) {
+    // The opening question has no incoming champion and cannot produce a reset.
+    if (remaining === 1 && carry === null) return null;
+    const pool = carry === null ? mixed :
+      (remaining === 1 && wideOpening ? wideByWinner : byWinner).get(carry);
+    for (const prev of pool) {
+      if (used.has(prev)) continue;
+      if (carry === null && (prev.winner === next.winner || prev.winner === next.loser ||
+                            prev.loser === next.winner || prev.loser === next.loser)) continue;
+      if (remaining === 1) return [prev];
+      used.add(prev);
+      // If prev retired its winner, that winner must have carried in. Otherwise
+      // prev was a fresh matchup or the challenger defeated the prior champion.
+      const incomingOptions = carry === null ? [prev.winner] : shuffled([null, prev.loser]);
+      for (const incoming of incomingOptions) {
+        const earlier = prepend(prev, incoming, remaining - 1, wideOpening);
+        if (earlier) return [...earlier, prev];
+      }
+      used.delete(prev);
     }
     return null;
   }
-  return walk([],null,0,null)?.map(pair => shuffled(pair)) ?? null;
+
+  for (const final of [...close, ...others]) {
+    used.clear();
+    used.add(final);
+    const incomingOptions = shuffled([null, final.winner, final.loser]);
+    for (const wideOpening of hasWide ? [true, false] : [false]) {
+      for (const incoming of incomingOptions) {
+        const prefix = prepend(final, incoming, 4, wideOpening);
+        if (prefix) return [...prefix, final].map(pair => shuffled([pair.winner, pair.loser]));
+      }
+    }
+  }
+  return null;
 }
 
 export const unavailable = () => new ApiError(503, 'market_updating', 'Updating market data. Please try again shortly.');
@@ -50,30 +85,46 @@ export function marketData(db, {demoKey,proKey,clock,fetchImpl=fetch}) {
   let inflight = null;
   let lastFailure = 0;
   const row = day => db.prepare('SELECT * FROM snapshots WHERE day=?').get(day);
-  async function refresh() {
+  // The key includes the pool version. A same-day upgrade can publish a new
+  // snapshot while an existing game still points to its original prices.
+  const snapshotKey = time => dayOf(time) + '/global100-v1';
+  async function loadMarkets(params) {
     const url = new URL(proKey ? 'https://pro-api.coingecko.com/api/v3/coins/markets' :
       'https://api.coingecko.com/api/v3/coins/markets');
-    url.search = new URLSearchParams({vs_currency:'usd',ids:tokenIds.join(','),per_page:'100',sparkline:'false'});
+    url.search = new URLSearchParams({vs_currency:'usd', ...params, per_page:'100', sparkline:'false'});
     const headers = {accept:'application/json'};
     if (proKey) headers['x-cg-pro-api-key'] = proKey;
     else if (demoKey) headers['x-cg-demo-api-key'] = demoKey;
     const response = await fetchImpl(url,{headers,signal:AbortSignal.timeout(12000)});
     if (!response.ok) throw new Error('CoinGecko HTTP ' + response.status);
-    const source = await response.json();
-    const now = clock();
-    const sets = new Set();
-    const coins = source.filter(c => {
-      if (!tokenIds.includes(c.id) || !Number.isSafeInteger(c.market_cap) || c.market_cap <= 0 ||
-        typeof c.name !== 'string' || typeof c.symbol !== 'string' || sets.has(c.id)) return false;
-      sets.add(c.id);
-      return true;
-    }).map(c => ({id:c.id,name:c.name,symbol:c.symbol.toUpperCase(),image:c.image?.startsWith('https://')?c.image:null,cap:c.market_cap}));
+    const rows = await response.json();
+    if (!Array.isArray(rows) || !rows.length) throw new Error('CoinGecko returned an empty market list');
+    return rows;
+  }
+  async function refresh() {
+    const [ranked, solana] = await Promise.all([
+      loadMarkets({order:'market_cap_desc', page:'1'}),
+      loadMarkets({ids:tokenIds.join(',')}),
+    ]);
+    const coinsById = new Map();
+    function addListing(c) {
+      if (!c || !Number.isSafeInteger(c.market_cap) || c.market_cap <= 0 || typeof c.id !== 'string' || !c.id ||
+          typeof c.name !== 'string' || typeof c.symbol !== 'string' || coinsById.has(c.id)) return;
+      coinsById.set(c.id, {id:c.id, name:c.name, symbol:c.symbol.toUpperCase(),
+        image:typeof c.image === 'string' && c.image.startsWith('https://') ? c.image : null, cap:c.market_cap});
+    }
+    ranked.slice(0, 100).forEach(addListing);
+    if (!coinsById.size) throw new Error('No usable CoinGecko top 100 listings');
+    solana.filter(c => tokenIds.includes(c?.id)).forEach(addListing);
+    const coins = [...coinsById.values()];
     if (!makePairs(coins)) throw new Error('CoinGecko returned too few usable pairs');
-    db.prepare('INSERT OR IGNORE INTO snapshots VALUES(?,?,?)').run(dayOf(now),now,JSON.stringify(coins));
-    return row(dayOf(now));
+    const now = clock();
+    const key = snapshotKey(now);
+    db.prepare('INSERT OR IGNORE INTO snapshots (day, taken, coins) VALUES(?,?,?)').run(key, now, JSON.stringify(coins));
+    return row(key);
   }
   async function ensure() {
-    const existing = row(dayOf(clock()));
+    const existing = row(snapshotKey(clock()));
     if (existing) return existing;
     if (inflight) return inflight;
     if (lastFailure && Date.now() - lastFailure < 30000) throw unavailable();

@@ -7,20 +7,26 @@ const rankSql = `WITH totals AS (
   SELECT address, SUM(score) AS points, COUNT(*) AS games FROM games
   WHERE finished >= ? GROUP BY address
 ), ranks AS (
-  SELECT address, points, games, RANK() OVER(ORDER BY points DESC) AS rank FROM totals
+  SELECT totals.*, n.label AS displayName, RANK() OVER(ORDER BY points DESC) AS rank
+  FROM totals LEFT JOIN player_names n ON n.address=totals.address AND (n.valid_until IS NULL OR n.valid_until>?)
 )`;
 
 export function weekly(db, address, now, period='week') {
   return db.prepare(rankSql + ' SELECT * FROM ranks WHERE address=?')
-    .get(period==='all' ? '' : weekStart(now),address) ?? {address,rank:null,points:0,games:0};
+    .get(period==='all' ? '' : weekStart(now),Date.parse(now),address) ?? {address,displayName:publicName(db,address,now),rank:null,points:0,games:0};
 }
 
 export function leaderboard(db, address, period, now, {offset,limit}) {
   if (period !== 'week' && period !== 'all') throw new ApiError(400,'invalid_period','Unknown leaderboard period.');
   const start = period==='week' ? weekStart(now) : '';
-  const rows = db.prepare(rankSql + ' SELECT * FROM ranks ORDER BY points DESC, address LIMIT ? OFFSET ?').all(start,limit,offset);
+  const rows = db.prepare(rankSql + ' SELECT * FROM ranks ORDER BY points DESC, address LIMIT ? OFFSET ?').all(start,Date.parse(now),limit,offset);
   const total = db.prepare('SELECT COUNT(DISTINCT address) AS n FROM games WHERE finished>=?').get(start).n;
   return {rows, own:weekly(db,address,now,period), total, nextOffset:nextOffset(offset,limit,total)};
+}
+
+function publicName(db,address,now) {
+  return db.prepare('SELECT label FROM player_names WHERE address=? AND (valid_until IS NULL OR valid_until>?)')
+    .get(address,Date.parse(now))?.label ?? null;
 }
 
 export function profile(db, address, now) {
@@ -28,7 +34,7 @@ export function profile(db, address, now) {
   if (!user) throw notFound();
   const stats = db.prepare(`SELECT COUNT(*) AS games, SUM(score) AS points,
     COUNT(*) FILTER(WHERE score=5) AS perfectGames FROM games WHERE address=? AND finished IS NOT NULL`).get(address);
-  return {address, currentStreak:daysBetween(user.last_day,dayOf(now)) <= 1 ? user.streak : 0,
+  return {address, displayName:publicName(db,address,now), currentStreak:daysBetween(user.last_day,dayOf(now)) <= 1 ? user.streak : 0,
     bestStreak:user.best_streak, games:stats.games,accuracy:stats.games ? stats.points * 20 / stats.games : null,perfectGames:stats.perfectGames};
 }
 
@@ -99,7 +105,7 @@ export async function startGame(db,markets,address,requestId,clock) {
     const already=existing();
     const now=clock();
     if (already) return viewGame(db,already,now);
-    if (snapshot.day !== dayOf(now)) throw unavailable();
+    if (dayOf(snapshot.taken) !== dayOf(now)) throw unavailable();
     const coins=JSON.parse(snapshot.coins);
     let pairs=makePairs(coins);
     if (!pairs) throw unavailable();

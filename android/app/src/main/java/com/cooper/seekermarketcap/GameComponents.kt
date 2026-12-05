@@ -42,6 +42,22 @@ internal val gameColors = darkColorScheme(primary = Ink.lime, onPrimary = Ink.da
 internal fun shortWallet(s: String) = if (s.length > 13) s.take(5) + "…" + s.takeLast(5) else s
 internal fun dollars(value: Double): String = NumberFormat.getCurrencyInstance(Locale.US).apply { maximumFractionDigits = 0 }.format(value)
 internal fun percent(value: Double): String = NumberFormat.getNumberInstance(Locale.US).apply { maximumFractionDigits = 1 }.format(value) + "%"
+internal fun marketCapComparison(pick: Pick): String {
+    val (winner, runnerUp) = if (pick.leftCap > pick.rightCap) {
+        pick.pair.left to pick.pair.right
+    } else {
+        pick.pair.right to pick.pair.left
+    }
+    val ratio = maxOf(pick.leftCap, pick.rightCap) / minOf(pick.leftCap, pick.rightCap)
+    if (ratio >= 2) {
+        val multiple = NumberFormat.getNumberInstance(Locale.US).apply {
+            maximumFractionDigits = if (ratio < 100) 2 else 0
+        }.format(ratio)
+        return "${winner.symbol}’s market cap is ${multiple}× as large as ${runnerUp.symbol}’s."
+    }
+    val gap = if (pick.difference < 0.1) "less than 0.1%" else percent(pick.difference)
+    return "${winner.symbol}’s market cap is $gap higher than ${runnerUp.symbol}’s."
+}
 internal fun whenText(iso: String): String {
     val utc = TimeZone.getTimeZone("UTC")
     return runCatching {
@@ -110,7 +126,7 @@ internal fun whenText(iso: String): String {
             .clickable(enabled = enabled, role = Role.Button, onClick = onTap).padding(horizontal = 20.dp, vertical = 15.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically
     ) {
-        TokenLogo(coin.id, 54.dp)
+        TokenLogo(coin.id, 54.dp, coin.image, coin.symbol)
         Column(Modifier.weight(1f)) {
             if (tag != null) Text(tag, color = Ink.dark, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
             Text(coin.symbol, color = Ink.dark, fontSize = 28.sp, fontWeight = FontWeight.ExtraBold, lineHeight = 32.sp)

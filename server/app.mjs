@@ -1,4 +1,5 @@
 import { createServer } from 'node:http';
+import { nameService } from './names.mjs';
 import { ApiError, pagination } from './util.mjs';
 import { newChallenge, authenticate, session, visit } from './auth.mjs';
 import { home, getGame, startGame, nextQuestion, answerGame, review, profile, leaderboard, history } from './game.mjs';
@@ -19,7 +20,7 @@ async function jsonBody(req) {
   throw new ApiError(400,'invalid_json','Expected a JSON object.');
 }
 
-export function api({db,markets,origin,chain='devnet',clock=()=>new Date().toISOString()}) {
+export function api({db,markets,origin,chain='devnet',clock=()=>new Date().toISOString(),names=nameService(db,clock)}) {
   async function handle(req,res) {
     const url=new URL(req.url,'http://localhost');
     const parts=url.pathname.split('/').filter(Boolean);
@@ -27,7 +28,7 @@ export function api({db,markets,origin,chain='devnet',clock=()=>new Date().toISO
     const method=req.method;
     const now=clock();
     if ((path==='health'||path==='v1/health') && method==='GET') {
-      const snapshot=db.prepare('SELECT day,taken FROM snapshots ORDER BY day DESC LIMIT 1').get();
+      const snapshot=db.prepare('SELECT substr(taken,1,10) AS day,taken FROM snapshots ORDER BY taken DESC,day DESC LIMIT 1').get();
       return {ok:true,time:now,snapshotDay:snapshot?.day??null,snapshotAt:snapshot?.taken??null};
     }
     if (parts[0]!=='v1') throw new ApiError(404,'not_found','Route not found.');
@@ -42,6 +43,11 @@ export function api({db,markets,origin,chain='devnet',clock=()=>new Date().toISO
     if (path==='v1/visit' && method==='POST') {
       visit(db,address,now);
       return home(db,address,now);
+    }
+    if (path==='v1/me/name' && method==='POST') {
+      const body=await jsonBody(req);
+      await names.update(address,body.displayName);
+      return profile(db,address,clock());
     }
     if (path==='v1/me' && method==='GET') return home(db,address,now);
     if (path==='v1/leaderboard' && method==='GET') {

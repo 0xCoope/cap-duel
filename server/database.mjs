@@ -15,6 +15,13 @@ export function openDB(path) {
       streak INTEGER NOT NULL,
       best_streak INTEGER NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS player_names (
+      address TEXT PRIMARY KEY REFERENCES profiles(address),
+      label TEXT NOT NULL COLLATE NOCASE UNIQUE,
+      valid_until INTEGER,
+      next_check INTEGER
+    );
+    CREATE INDEX IF NOT EXISTS name_refresh ON player_names(next_check) WHERE next_check IS NOT NULL;
     CREATE TABLE IF NOT EXISTS challenges (
       id TEXT PRIMARY KEY,
       address TEXT,

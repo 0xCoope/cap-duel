@@ -2,6 +2,15 @@
   "name": "cap-duel-server",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=22.13.0" },
-  "scripts": { "start": "node index.mjs", "test": "node --test" }
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "start": "node index.mjs",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@solana-mobile/skr-domain": "1.1.1",
+    "@solana/kit": "8.6.0"
+  }
 }
