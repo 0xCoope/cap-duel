@@ -4,7 +4,7 @@ const tokenIds = [
   'solana','jupiter-exchange-solana','jito-governance-token','bonk','pyth-network',
   'raydium','helium','render-token','dogwifcoin','official-trump',
   'drift-protocol','kamino','metaplex','marinade','tensor','jito-staked-sol',
-  'marinade-staked-sol','helium-mobile','helium-iot','orca','jupiter-staked-sol',
+  'msol','helium-mobile','helium-iot','orca','jupiter-staked-sol',
   'popcat','cat-in-a-dogs-world','fartcoin','pudgy-penguins','sanctum-2','grass',
   'wormhole','magic-eden'
 ];

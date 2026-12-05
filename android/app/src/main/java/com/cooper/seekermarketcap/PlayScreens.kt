@@ -25,45 +25,51 @@ import androidx.compose.ui.unit.sp
         val w = maxWidth * .53f
         Box(Modifier.align(Alignment.CenterStart).offset(x = 8.dp, y = (-8).dp).rotate(-8f).width(w)
             .height(96.dp).clip(RoundedCornerShape(20.dp)).background(Ink.peach), contentAlignment = Alignment.Center) {
-            Text("BONK", color = Ink.dark, fontWeight = FontWeight.Black, fontSize = 32.sp, letterSpacing = (-2).sp)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TokenLogo("bonk", 38.dp)
+                Text("BONK", color = Ink.dark, fontWeight = FontWeight.Black, fontSize = 28.sp, letterSpacing = (-1).sp)
+            }
         }
         Box(Modifier.align(Alignment.CenterEnd).offset(x = (-7).dp, y = 12.dp).rotate(7f).width(w)
             .height(96.dp).clip(RoundedCornerShape(20.dp)).background(Ink.purple), contentAlignment = Alignment.Center) {
-            Text("WIF", color = Ink.dark, fontWeight = FontWeight.Black, fontSize = 32.sp, letterSpacing = (-2).sp)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TokenLogo("dogwifcoin", 38.dp)
+                Text("WIF", color = Ink.dark, fontWeight = FontWeight.Black, fontSize = 28.sp, letterSpacing = (-1).sp)
+            }
         }
     }
 }
 @Composable internal fun Welcome(state: WalletAuthState, connect: () -> Unit) {
     BrandBar("SOLANA SEEKER")
     Spacer(Modifier.height(8.dp))
-    Text("У кого капа\nбольше?", color = Ink.text, fontSize = 51.sp, lineHeight = 52.sp,
+    Text("Which cap\nis bigger?", color = Ink.text, fontSize = 51.sp, lineHeight = 52.sp,
         letterSpacing = (-2.6).sp, fontWeight = FontWeight.ExtraBold)
-    BodyText("Выбери токен с большей рыночной капитализацией. Пять сравнений в партии, одно очко за верный ответ.")
+    BodyText("Pick the token with the bigger market cap. Five questions, one point for each correct pick.")
     DuelArt()
-    PrimaryAction(if (state.busy) "Ждём кошелёк…" else "Войти через Seeker", !state.busy, connect)
-    BodyText("Подпись подтверждает вход. Транзакции и комиссии для игры не нужны.")
+    PrimaryAction(if (state.busy) "Waiting for wallet…" else "Sign in with Seeker", !state.busy, connect)
+    BodyText("Sign a message to connect your wallet. Playing is free.")
     if (!state.error.isNullOrBlank()) Text(state.error.orEmpty(), color = Ink.red, style = MaterialTheme.typography.bodyMedium)
 }
 
 @Composable internal fun HomeScreen(controller: GameSession) {
     val home = controller.home
     BrandBar("SOLANA SEEKER")
-    Title("У кого капа больше?")
-    BodyText("Два токена. Выбери тот, чья рыночная капитализация выше.")
+    Title("Which cap is bigger?")
+    BodyText("Two tokens per question. Pick the one with the bigger market cap.")
     DuelArt()
     if (home != null) {
         val active = home.active
         PrimaryAction(when {
-            active == null -> "Начать партию"
-            active.phase == "reveal" -> "Продолжить · ответ " + active.index + " из 5"
-            else -> "Продолжить · вопрос " + active.index + " из 5"
+            active == null -> "Start game"
+            active.phase == "reveal" -> "Resume · answer " + active.index + " of 5"
+            else -> "Resume · question " + active.index + " of 5"
         }, !controller.busy, controller::play)
         Plate {
-            SectionLabel("Твоя неделя")
+            SectionLabel("This week")
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Stat("очков", home.weekly.points.toString(), Modifier.weight(1f))
-                Stat("место", home.weekly.rank?.let { "#" + it } ?: "—", Modifier.weight(1f))
-                Stat("стрик, дн.", home.player.streak.toString(), Modifier.weight(1f))
+                Stat("points", home.weekly.points.toString(), Modifier.weight(1f))
+                Stat("rank", home.weekly.rank?.let { "#" + it } ?: "—", Modifier.weight(1f))
+                Stat("streak (days)", home.player.streak.toString(), Modifier.weight(1f))
             }
         }
     }
@@ -72,24 +78,24 @@ import androidx.compose.ui.unit.sp
 @Composable internal fun PlayScreen(controller: GameSession) {
     val match = controller.game ?: return
     if (match.phase == "result") {
-        BrandBar("ПАРТИЯ ЗАВЕРШЕНА")
-        Title(if (match.score == 5) "Без единой ошибки!" else "Результат партии")
+        BrandBar("GAME COMPLETE")
+        Title(if (match.score == 5) "Perfect game!" else "Game result")
         Text(match.score.toString() + " / 5", color = Ink.lime, fontSize = 64.sp, fontWeight = FontWeight.ExtraBold,
             letterSpacing = (-4).sp, lineHeight = 72.sp)
         Badges(match.answers)
         Plate {
-            Stat("начислено очков", "+" + match.score)
+            Stat("points earned", "+" + match.score)
             val rank = (match.weekly ?: controller.home?.weekly)?.rank
-            BodyText(rank?.let { "Твоё место за неделю · #" + it } ?: "Место за неделю ещё не определено")
+            BodyText(rank?.let { "Your weekly rank · #" + it } ?: "No weekly rank yet")
         }
-        PrimaryAction("Играть ещё", !controller.busy, controller::play)
-        SecondaryAction("Разбор партии", !controller.busy) { controller.openReview(match.id) }
-        SecondaryAction("Рейтинг", !controller.busy) { controller.board() }
+        PrimaryAction("Play again", !controller.busy, controller::play)
+        SecondaryAction("Game review", !controller.busy) { controller.openReview(match.id) }
+        SecondaryAction("Leaderboard", !controller.busy) { controller.board() }
         return
     }
     val pick = match.answers.find { it.index == match.index && match.phase == "reveal" }
     val pair = pick?.pair ?: match.question ?: return
-    BrandBar("ВОПРОС " + match.index + " / 5")
+    BrandBar("QUESTION " + match.index + " / 5")
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
         for (i in 1..5) {
             val answered = match.answers.find { it.index == i }
@@ -97,13 +103,13 @@ import androidx.compose.ui.unit.sp
             Spacer(Modifier.weight(1f).height(4.dp).clip(RoundedCornerShape(4.dp)).background(tint))
         }
     }
-    Title("У кого выше капитализация?")
-    SectionLabel("Счёт " + match.score + " / 5")
+    Title("Which has the bigger market cap?")
+    SectionLabel("Score " + match.score + " / 5")
     val waiting = controller.pendingChoice
     fun tag(coin: Coin): String? = when {
-        pick != null && pick.winner == coin.id -> "✓  Верный ответ"
-        pick != null && pick.selected == coin.id -> "×  Твой выбор"
-        waiting == coin.id -> "Твой выбор"
+        pick != null && pick.winner == coin.id -> "✓  Correct answer"
+        pick != null && pick.selected == coin.id -> "×  Your pick"
+        waiting == coin.id -> "Your pick"
         else -> null
     }
     val haptics = LocalHapticFeedback.current
@@ -116,13 +122,13 @@ import androidx.compose.ui.unit.sp
     if (pick != null) {
         val winner = if (pick.winner == pick.pair.left.id) pick.pair.left else pick.pair.right
         Column(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
-            Text(if (pick.correct) "Верно!" else "Мимо", color = if (pick.correct) Ink.lime else Ink.red,
+            Text(if (pick.correct) "Correct!" else "Incorrect", color = if (pick.correct) Ink.lime else Ink.red,
                 fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
-            BodyText("Капитализация " + winner.symbol + " выше на " + percent(pick.difference) + ".")
+            BodyText("${winner.symbol}’s market cap is ${percent(pick.difference)} higher.")
         }
-        PrimaryAction(if (match.index == 5) "Посмотреть результат" else "Дальше", !controller.busy, controller::next)
+        PrimaryAction(if (match.index == 5) "See result" else "Next", !controller.busy, controller::next)
     } else if (waiting != null && controller.busy) {
-        BodyText("Сохраняем твой выбор…")
+        BodyText("Saving your pick…")
     }
     SourceLine(if (pick != null) match.snapshot else null)
 }

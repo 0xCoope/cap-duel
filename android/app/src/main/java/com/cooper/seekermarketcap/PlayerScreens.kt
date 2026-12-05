@@ -25,32 +25,32 @@ import androidx.compose.ui.unit.sp
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(row.rank?.let { "#" + it } ?: "—", color = if (me) Ink.lime else Ink.soft, fontWeight = FontWeight.SemiBold)
         Column(Modifier.weight(1f)) {
-            Text(if (me) "Ты" else shortWallet(row.address), color = Ink.text, fontWeight = FontWeight.SemiBold)
-            if (me) BodyText(if (row.rank == null) "Ещё нет места" else shortWallet(row.address))
+            Text(if (me) "You" else shortWallet(row.address), color = Ink.text, fontWeight = FontWeight.SemiBold)
+            if (me) BodyText(if (row.rank == null) "Unranked" else shortWallet(row.address))
         }
-        Text(row.points.toString() + " очк.", color = Ink.text)
+        Text(if (row.points == 1) "1 pt" else "${row.points} pts", color = Ink.text)
     }
 }
 @Composable internal fun BoardScreen(controller: GameSession, modifier: Modifier = Modifier) {
     val board = controller.standings
     Column(modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         BrandBar()
-        Title("Рейтинг")
+        Title("Leaderboard")
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(controller.weekly, { controller.board(true) }, { Text("Неделя") }, enabled = !controller.busy)
-            FilterChip(!controller.weekly, { controller.board(false) }, { Text("Всё время") }, enabled = !controller.busy)
+            FilterChip(controller.weekly, { controller.board(true) }, { Text("This week") }, enabled = !controller.busy)
+            FilterChip(!controller.weekly, { controller.board(false) }, { Text("All time") }, enabled = !controller.busy)
         }
         if (board != null) {
             StandingLine(board.own, true, !controller.busy) { controller.profile(controller.address) }
-            SectionLabel(if (controller.weekly) "Очки с понедельника, 00:00 UTC" else "Очки всех завершённых партий")
+            SectionLabel(if (controller.weekly) "Points since Monday at 00:00 UTC" else "Points from all completed games")
             key(controller.weekly) {
                 LazyColumn(state = rememberLazyListState(), contentPadding = PaddingValues(bottom = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    if (board.rows.isEmpty()) item { BodyText("Сыграй партию, чтобы открыть таблицу счёта.") }
+                    if (board.rows.isEmpty()) item { BodyText("Finish a game to join the leaderboard.") }
                     items(board.rows, key = { it.address }) { row ->
                         StandingLine(row, false, !controller.busy) { controller.profile(row.address) }
                     }
-                    if (board.next != null) item { SecondaryAction("Показать ещё", !controller.busy, controller::moreRankings) }
+                    if (board.next != null) item { SecondaryAction("Show more", !controller.busy, controller::moreRankings) }
                 }
             }
         }
@@ -64,41 +64,41 @@ import androidx.compose.ui.unit.sp
     LazyColumn(modifier.fillMaxWidth(), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { BrandBar() }
-        item { Title(if (own || player == null) "Профиль" else "Профиль игрока") }
+        item { Title(if (own || player == null) "Profile" else "Player profile") }
         if (player != null) {
             item { SectionLabel(shortWallet(player.address)) }
             item {
                 Plate {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Stat("стрик, дн.", player.streak.toString(), Modifier.weight(1f))
-                        Stat("рекорд, дн.", player.best.toString(), Modifier.weight(1f))
+                        Stat("streak (days)", player.streak.toString(), Modifier.weight(1f))
+                        Stat("best streak (days)", player.best.toString(), Modifier.weight(1f))
                     }
                     HorizontalDivider(color = Ink.line)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Stat("партий", player.games.toString(), Modifier.weight(1f))
-                        Stat("точность", player.accuracy?.let(::percent) ?: "—", Modifier.weight(1.2f))
-                        Stat("игр 5/5", player.perfect.toString(), Modifier.weight(1f))
+                        Stat("games", player.games.toString(), Modifier.weight(1f))
+                        Stat("accuracy", player.accuracy?.let(::percent) ?: "—", Modifier.weight(1.2f))
+                        Stat("perfect games", player.perfect.toString(), Modifier.weight(1f))
                     }
                 }
             }
-            if (own && controller.home?.active != null) item { PrimaryAction("Продолжить партию", !controller.busy, controller::play) }
-            item { Text("История партий", color = Ink.text, fontSize = 21.sp, fontWeight = FontWeight.Bold) }
-            if (history != null && history.games.isEmpty()) item { BodyText("Здесь появятся сыгранные партии.") }
+            if (own && controller.home?.active != null) item { PrimaryAction("Resume game", !controller.busy, controller::play) }
+            item { Text("Game history", color = Ink.text, fontSize = 21.sp, fontWeight = FontWeight.Bold) }
+            if (history != null && history.games.isEmpty()) item { BodyText("No games yet.") }
             items(history?.games.orEmpty(), key = { it.id }) { entry ->
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(15.dp)).background(Ink.surface)
                     .clickable(enabled = !controller.busy && (entry.canReview || (!entry.finished && own)), role = Role.Button) {
                         if (entry.finished) controller.openReview(entry.id) else controller.play()
                     }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text(if (entry.finished) whenText(entry.whenPlayed) else "В процессе", color = Ink.text, fontWeight = FontWeight.Medium)
-                        Text(if (!entry.finished) "Ответов: " + entry.answered + " из 5" else if (entry.canReview) "Разбор партии" else "Сыграй сегодня, чтобы открыть разбор",
+                        Text(if (entry.finished) whenText(entry.whenPlayed) else "In progress", color = Ink.text, fontWeight = FontWeight.Medium)
+                        Text(if (!entry.finished) "${entry.answered} of 5 answered" else if (entry.canReview) "Game review" else "Finish a game today to unlock this review",
                             color = Ink.soft, style = MaterialTheme.typography.labelMedium)
                     }
                     Text(if (entry.finished) entry.score.toString() + " / 5" else "→", color = Ink.lime, fontWeight = FontWeight.Bold)
                 }
             }
-            if (history?.next != null) item { SecondaryAction("Ещё партии", !controller.busy, controller::moreHistory) }
-            if (own) item { SecondaryAction("Выйти из аккаунта", !controller.busy, logout) }
+            if (history?.next != null) item { SecondaryAction("More games", !controller.busy, controller::moreHistory) }
+            if (own) item { SecondaryAction("Sign out", !controller.busy, logout) }
         }
     }
 }
@@ -107,27 +107,30 @@ import androidx.compose.ui.unit.sp
     val review = controller.review
     var errorsOnly by rememberSaveable { mutableStateOf(false) }
     BrandBar()
-    Title("Разбор партии")
+    Title("Game review")
     if (review != null) {
-        SectionLabel("Результат " + review.score + " / 5")
-        FilterChip(errorsOnly, { errorsOnly = !errorsOnly }, { Text("Только ошибки") })
+        SectionLabel("Score " + review.score + " / 5")
+        FilterChip(errorsOnly, { errorsOnly = !errorsOnly }, { Text("Mistakes only") })
         val picks = review.answers.filter { !errorsOnly || !it.correct }
-        if (picks.isEmpty()) BodyText("Все пять ответов верны.")
+        if (picks.isEmpty()) BodyText("All five picks were correct.")
         picks.forEach { a ->
             Plate {
-                Text("Вопрос " + a.index + if (a.correct) "  ·  ✓ Верно" else "  ·  × Ошибка",
+                Text("Question " + a.index + if (a.correct) "  ·  ✓ Correct" else "  ·  × Incorrect",
                     color = if (a.correct) Ink.lime else Ink.red, fontWeight = FontWeight.Bold)
                 listOf(a.pair.left to a.leftCap, a.pair.right to a.rightCap).forEach { (coin, cap) ->
-                    Column {
-                        Text(coin.symbol + "  " + dollars(cap), color = Ink.text, fontWeight = FontWeight.Medium)
-                        val selectedLabel = if (review.address == controller.address) "твой выбор" else "выбор игрока"
-                        val labels = listOfNotNull(selectedLabel.takeIf { a.selected == coin.id }, "верный ответ".takeIf { a.winner == coin.id })
-                        if (labels.isNotEmpty()) BodyText(labels.joinToString(" · "))
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        TokenLogo(coin.id, 30.dp)
+                        Column {
+                            Text(coin.symbol + "  " + dollars(cap), color = Ink.text, fontWeight = FontWeight.Medium)
+                            val selectedLabel = if (review.address == controller.address) "your pick" else "player’s pick"
+                            val labels = listOfNotNull(selectedLabel.takeIf { a.selected == coin.id }, "correct answer".takeIf { a.winner == coin.id })
+                            if (labels.isNotEmpty()) BodyText(labels.joinToString(" · "))
+                        }
                     }
                 }
             }
         }
         SourceLine(review.snapshot)
     }
-    SecondaryAction("Назад", !controller.busy, controller::back)
+    SecondaryAction("Back", !controller.busy, controller::back)
 }

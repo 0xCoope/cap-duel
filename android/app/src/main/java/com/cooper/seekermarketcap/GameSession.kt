@@ -50,14 +50,16 @@ internal class GameSession(
             } catch (e: MarketFailure) {
                 issue = when(e.status) {
                     401 -> { onExpired(); null }
-                    403 -> "Разбор пока закрыт. Сыграй свою партию за сегодня."
-                    503 -> "Обновляем данные рынка. Попробуй ещё раз через минуту."
-                    else -> "Сервер не подтвердил действие. Попробуй ещё раз."
+                    403 -> "Finish a game today to unlock this review."
+                    503 -> "Market data is updating. Try again in a minute."
+                    else -> "The server couldn’t confirm your request. Try again."
                 }
             } catch (e: java.io.IOException) {
-                issue = "Не удалось связаться с сервером. Для этой сборки подключи телефон к той же Wi-Fi сети, что и Mac, и повтори."
+                issue = if (BuildConfig.LOCAL_GATEWAY) {
+                    "Can’t reach the game server. Connect to the same Wi-Fi as your Mac and try again."
+                } else "Can’t reach the game server. Check your connection and try again."
             } catch (e: org.json.JSONException) {
-                issue = "Ответ сервера не удалось прочитать. Повтори загрузку."
+                issue = "Couldn’t read the server response. Try again."
             } finally { busy = false }
         }
     }

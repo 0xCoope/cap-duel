@@ -41,13 +41,13 @@ internal val gameColors = darkColorScheme(primary = Ink.lime, onPrimary = Ink.da
 
 internal fun shortWallet(s: String) = if (s.length > 13) s.take(5) + "…" + s.takeLast(5) else s
 internal fun dollars(value: Double): String = NumberFormat.getCurrencyInstance(Locale.US).apply { maximumFractionDigits = 0 }.format(value)
-internal fun percent(value: Double): String = NumberFormat.getNumberInstance(Locale.forLanguageTag("ru")).apply { maximumFractionDigits = 1 }.format(value) + "%"
+internal fun percent(value: Double): String = NumberFormat.getNumberInstance(Locale.US).apply { maximumFractionDigits = 1 }.format(value) + "%"
 internal fun whenText(iso: String): String {
     val utc = TimeZone.getTimeZone("UTC")
     return runCatching {
         val parser = SimpleDateFormat(if (iso.contains('.')) "yyyy-MM-dd'T'HH:mm:ss.SSSX" else "yyyy-MM-dd'T'HH:mm:ssX", Locale.US)
         parser.timeZone = utc
-        val result = SimpleDateFormat("d MMM · HH:mm 'UTC'", Locale.forLanguageTag("ru")).apply { timeZone = utc }
+        val result = SimpleDateFormat("MMM d · HH:mm 'UTC'", Locale.US).apply { timeZone = utc }
         result.format(requireNotNull(parser.parse(iso)))
     }.getOrElse { iso }
 }
@@ -110,6 +110,7 @@ internal fun whenText(iso: String): String {
             .clickable(enabled = enabled, role = Role.Button, onClick = onTap).padding(horizontal = 20.dp, vertical = 15.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically
     ) {
+        TokenLogo(coin.id, 54.dp)
         Column(Modifier.weight(1f)) {
             if (tag != null) Text(tag, color = Ink.dark, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
             Text(coin.symbol, color = Ink.dark, fontSize = 28.sp, fontWeight = FontWeight.ExtraBold, lineHeight = 32.sp)

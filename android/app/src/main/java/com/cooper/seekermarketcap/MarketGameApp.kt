@@ -55,7 +55,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
         c.issue?.let { problem ->
             Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp).semantics { liveRegion = LiveRegionMode.Polite }) {
                 Text(problem, color = Ink.red, style = MaterialTheme.typography.bodyMedium)
-                TextButton(c::retry) { Text("Повторить") }
+                TextButton(c::retry) { Text("Try again") }
             }
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -69,7 +69,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
         }
         HorizontalDivider(color = Ink.line)
         NavigationBar(containerColor = Ink.bg, windowInsets = WindowInsets(0,0,0,0)) {
-            listOf(View.Home to "Игра", View.Board to "Рейтинг", View.Profile to "Профиль").forEach { (tab, label) ->
+            listOf(View.Home to "Play", View.Board to "Leaderboard", View.Profile to "Profile").forEach { (tab, label) ->
                 val selected = when(tab) {
                     View.Home -> c.view == View.Home || c.view == View.Play
                     View.Profile -> (c.view == View.Profile && (c.player == null || c.player?.address == c.address))

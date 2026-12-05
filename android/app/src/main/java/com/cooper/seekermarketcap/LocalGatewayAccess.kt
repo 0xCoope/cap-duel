@@ -45,12 +45,12 @@ internal fun LocalGatewayAccess(content: @Composable () -> Unit) {
     LifecycleResumeEffect(Unit) { granted = hasAccess(); onPauseOrDispose { } }
     if (granted) content() else {
         Column(Modifier.fillMaxSize().systemBarsPadding().padding(24.dp), verticalArrangement = Arrangement.Center) {
-            Text("Подключение к игре", style = MaterialTheme.typography.headlineSmall)
-            Text("Сервер этой тестовой сборки находится в локальной сети. Подключись к его Wi-Fi и разреши доступ.", Modifier.padding(vertical = 16.dp))
-            Button(onClick = { launcher.launch(permission) }) { Text("Разрешить доступ") }
+            Text("Connect to the game", style = MaterialTheme.typography.headlineSmall)
+            Text("This beta runs on your Mac. Connect to the same Wi-Fi and allow local network access to play.", Modifier.padding(vertical = 16.dp))
+            Button(onClick = { launcher.launch(permission) }) { Text("Allow local access") }
             if (requested) TextButton(onClick = {
                 context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}")))
-            }) { Text("Настройки приложения") }
+            }) { Text("Open app settings") }
         }
     }
 }

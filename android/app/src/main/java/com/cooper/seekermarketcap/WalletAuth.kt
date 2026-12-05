@@ -97,17 +97,17 @@ internal class AndroidWalletAuth(private val host: ComponentActivity) : WalletAu
                 client.disconnect()
                 mutable.value = WalletAuthState(error = when (e) {
                     is SeekerConnectException -> when (e.code) {
-                        SeekerConnectException.Code.NO_WALLET_FOUND -> "Установи кошелёк с поддержкой Solana Mobile Wallet Adapter и попробуй ещё раз."
+                        SeekerConnectException.Code.NO_WALLET_FOUND -> "Install a wallet that supports Solana Mobile Wallet Adapter, then try again."
                         SeekerConnectException.Code.CANCELLED, SeekerConnectException.Code.REQUEST_DECLINED,
-                        SeekerConnectException.Code.AUTHORIZATION_DECLINED -> "Вход отменён. Можно попробовать ещё раз."
-                        else -> "Кошелёк не завершил вход. Открой его и попробуй ещё раз."
+                        SeekerConnectException.Code.AUTHORIZATION_DECLINED -> "Sign-in canceled. You can try again."
+                        else -> "Your wallet couldn’t complete sign-in. Open it and try again."
                     }
-                    is AuthFailure -> "Сервер не подтвердил подпись. Начни вход заново."
-                    is SSLException -> "Не удалось проверить защищённое соединение с сервером."
+                    is AuthFailure -> "The server couldn’t verify your signature. Sign in again."
+                    is SSLException -> "Couldn’t verify the secure connection to the game server."
                     is IOException -> if (BuildConfig.LOCAL_GATEWAY) {
-                        "Нет связи с сервером игры. Подключи телефон к той же сети Wi-Fi, что и Mac, и повтори вход."
-                    } else "Нет связи с сервером игры. Проверь подключение и повтори вход."
-                    else -> "Не удалось подтвердить вход. Попробуй ещё раз."
+                        "Can’t reach the game server. Connect to the same Wi-Fi as your Mac and sign in again."
+                    } else "Can’t reach the game server. Check your connection and sign in again."
+                    else -> "Couldn’t complete sign-in. Try again."
                 })
             }
         }
