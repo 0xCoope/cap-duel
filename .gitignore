@@ -1,0 +1,10 @@
+.DS_Store
+dist/
+server/data/
+server/.env
+*.jks
+*.p12
+*.key
+android/local.properties
+android/app/src/release/res/raw/seeker_beta_ca.pem
+android/app/src/release/res/xml/seeker_network_security.xml
