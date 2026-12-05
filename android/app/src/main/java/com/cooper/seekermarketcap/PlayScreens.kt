@@ -16,6 +16,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -147,7 +148,7 @@ private object DuelArrangement : Arrangement.Vertical {
                         side == 0 -> Ink.lime
                         else -> Ink.purple
                     }
-                    Box(Modifier.fillMaxWidth().graphicsLayer {
+                    Box(Modifier.fillMaxWidth().zIndex(if (moving && winner) 1f else 0f).graphicsLayer {
                         if (moving && wrongPick) {
                             val t = progress.value
                             translationX = sin(t * PI * 6).toFloat() * (1 - t) * 8.dp.toPx()
@@ -158,6 +159,9 @@ private object DuelArrangement : Arrangement.Vertical {
                                 submitted = coin.id
                                 controller.choose(coin.id)
                             }
+                        }
+                        if (moving && winner && pick?.correct == true) {
+                            WinSparks(Modifier.matchParentSize()) { progress.value }
                         }
                     }
                 }
@@ -172,7 +176,6 @@ private object DuelArrangement : Arrangement.Vertical {
                 SourceLine(if (pick != null) match.snapshot else null)
             }
         }
-        if (moving && pick?.correct == true) WinSparks { progress.value }
     }
 }
 
@@ -217,16 +220,16 @@ private object DuelArrangement : Arrangement.Vertical {
     }
 }
 
-@Composable private fun WinSparks(progress: () -> Float) {
+@Composable private fun WinSparks(modifier: Modifier, progress: () -> Float) {
     val colors = listOf(Ink.lime, Ink.purple, Color(0xFFFFC584), Ink.text)
-    Canvas(Modifier.fillMaxSize()) {
+    Canvas(modifier) {
         val t = progress()
-        // Two staggered, outward-facing fireworks above the matchup. Only this
+        // Two staggered bursts originate on the winning card. Only this
         // draw pass updates each frame; it has no input or accessibility node.
         for (burst in 0..1) {
             val local = ((t - burst * .12f) / .88f).coerceIn(0f, 1f)
             if (local == 0f || local == 1f) continue
-            val origin = Offset(size.width * if (burst == 0) .23f else .78f, size.height * if (burst == 0) .43f else .38f)
+            val origin = Offset(size.width * if (burst == 0) .16f else .83f, size.height * if (burst == 0) .34f else .25f)
             for (i in 0 until 24) {
                 val angle = (2 * PI * i / 24 + (i % 4) * .05 + burst * .17)
                 val unit = Offset(cos(angle).toFloat(), sin(angle).toFloat())
