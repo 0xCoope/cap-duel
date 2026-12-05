@@ -8,15 +8,10 @@ import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.systemBarsPadding
-import androidx.compose.material3.Button
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -44,13 +39,19 @@ internal fun LocalGatewayAccess(content: @Composable () -> Unit) {
     }
     LifecycleResumeEffect(Unit) { granted = hasAccess(); onPauseOrDispose { } }
     if (granted) content() else {
-        Column(Modifier.fillMaxSize().systemBarsPadding().padding(24.dp), verticalArrangement = Arrangement.Center) {
-            Text("Connect to the game", style = MaterialTheme.typography.headlineSmall)
-            Text("This beta runs on your Mac. Connect to the same Wi-Fi and allow local network access to play.", Modifier.padding(vertical = 16.dp))
-            Button(onClick = { launcher.launch(permission) }) { Text("Allow local access") }
-            if (requested) TextButton(onClick = {
-                context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}")))
-            }) { Text("Open app settings") }
+        Surface(Modifier.fillMaxSize(), color = Ink.bg) {
+            Column(
+                Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(22.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp, androidx.compose.ui.Alignment.CenterVertically),
+            ) {
+                BrandBar()
+                Title("Connect to the game")
+                BodyText("Connect to the same Wi-Fi as your Mac and allow local network access to play.")
+                PrimaryAction("Allow local access") { launcher.launch(permission) }
+                if (requested) SecondaryAction("Open app settings") {
+                    context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}")))
+                }
+            }
         }
     }
 }

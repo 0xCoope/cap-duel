@@ -6,6 +6,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import com.solanamobile.seekerconnect.compose.SeekerConnectDialogs
 
@@ -19,8 +20,10 @@ class MainActivity : ComponentActivity() {
         val wallet = AndroidWalletAuth(this)
         setContent {
             CompositionLocalProvider(LocalWalletAuth provides wallet) {
-                LocalGatewayAccess { MarketGameApp() }
-                SeekerConnectDialogs(wallet.dialogs)
+                MaterialTheme(colorScheme = gameColors, typography = gameTypography) {
+                    LocalGatewayAccess { MarketGameApp() }
+                    SeekerConnectDialogs(wallet.dialogs)
+                }
             }
         }
     }

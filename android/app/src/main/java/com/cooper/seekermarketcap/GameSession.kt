@@ -29,6 +29,13 @@ internal class GameSession(
     var review by mutableStateOf<Review?>(null); private set
     private var profileFrom = View.Home
     private var reviewFrom = View.Profile
+    val navigationRoot: View
+        get() = when (if (view == View.Review) reviewFrom else view) {
+            View.Board -> View.Board
+            View.Profile -> if (profileFrom == View.Board && player?.address != address) View.Board else View.Profile
+            else -> View.Home
+        }
+
     private var actionToRetry: (suspend () -> Unit)? = null
     private var startKey: String? = null
     private var lastVisitDay = -1L
