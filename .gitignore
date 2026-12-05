@@ -8,3 +8,12 @@ server/.env
 android/local.properties
 android/app/src/release/res/raw/seeker_beta_ca.pem
 android/app/src/release/res/xml/seeker_network_security.xml
+android/app/src/lan/res/
+node_modules/
+.wrangler/
+__pycache__/
+hosted/collector/feed.token
+hosted/collector/state.json
+hosted/collector/pending.json
+hosted/collector/collector.lock
+hosted/collector/*.log

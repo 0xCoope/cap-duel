@@ -15,9 +15,11 @@ The default listener is `127.0.0.1:8787`. A TLS reverse proxy can forward public
 
 Each UTC day the server requests CoinGecko’s global top 100 by USD market cap and the original Solana token list from `/coins/markets`. It combines the lists by CoinGecko ID and excludes missing or zero caps. The first usable daily snapshot stays fixed for games started on that version of the pool. Existing games and reviews retain the snapshot and question sequence they originally received. The first matchup favors a 2× or larger gap. The fifth is chosen from viable pairs within 15% of each other, measured against the smaller cap. If none are available, the server chooses the closest playable pair. Set `COINGECKO_DEMO_API_KEY` or `COINGECKO_PRO_API_KEY` to use your account quota. `GET /health` returns the server time and most recent snapshot date. A new game can start when the snapshot date matches the current UTC day.
 
+The production Seeker APK uses the hosted Worker and its managed database. [Public service and deployment](../hosted/README.md)
+
 ## HTTP contract
 
-Requests and responses use JSON. All endpoints below use the `/v1` prefix. Authenticated requests carry `Authorization: Bearer <token>`. Errors use `{"error":{"code":"…","message":"…"}}`. All dates use UTC ISO 8601.
+Requests and responses use JSON. All endpoints below use the `/v1` prefix. The LAN server accepts `Authorization: Bearer <token>`. The hosted Worker accepts `X-Cap-Duel-Session: Bearer <token>`. Errors use `{"error":{"code":"…","message":"…"}}`. All dates use UTC ISO 8601.
 
 | Method and route | Interaction |
 | --- | --- |

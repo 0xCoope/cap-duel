@@ -50,7 +50,7 @@ def prepare(ip):
         run(ssl, "x509", "-req", "-CA", ca, "-CAkey", key, "-CAcreateserial", "-days", "365",
             "-in", TLS / "server.csr", "-extfile", ext, "-out", cert)
         active.write_text(ip)
-    res = PROJECT / "android/app/src/release/res"
+    res = PROJECT / "android/app/src/lan/res"
     (res / "xml").mkdir(parents=True, exist_ok=True)
     (res / "raw").mkdir(parents=True, exist_ok=True)
     shutil.copy2(ca, res / "raw/seeker_beta_ca.pem")

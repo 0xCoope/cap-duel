@@ -1,6 +1,6 @@
 import { ApiError, dayOf, shuffled } from './util.mjs';
 
-const tokenIds = [
+export const tokenIds = [
   'solana','jupiter-exchange-solana','jito-governance-token','bonk','pyth-network',
   'raydium','helium','render-token','dogwifcoin','official-trump',
   'drift-protocol','kamino','metaplex','marinade','tensor','jito-staked-sol',
@@ -81,18 +81,15 @@ export function makePairs(coins) {
 
 export const unavailable = () => new ApiError(503, 'market_updating', 'Updating market data. Please try again shortly.');
 
-export function marketData(db, {demoKey,proKey,clock,fetchImpl=fetch}) {
-  let inflight = null;
-  let lastFailure = 0;
-  const row = day => db.prepare('SELECT * FROM snapshots WHERE day=?').get(day);
-  // The key includes the pool version. A same-day upgrade can publish a new
-  // snapshot while an existing game still points to its original prices.
-  const snapshotKey = time => dayOf(time) + '/global100-v1';
+// Keep previous pool versions addressable by games that started before an upgrade.
+export const snapshotKey = time => dayOf(time) + '/global100-v1';
+
+export async function fetchSnapshotCoins({demoKey,proKey,fetchImpl=fetch}) {
   async function loadMarkets(params) {
     const url = new URL(proKey ? 'https://pro-api.coingecko.com/api/v3/coins/markets' :
       'https://api.coingecko.com/api/v3/coins/markets');
     url.search = new URLSearchParams({vs_currency:'usd', ...params, per_page:'100', sparkline:'false'});
-    const headers = {accept:'application/json'};
+    const headers = {accept:'application/json','user-agent':'Cap Duel/0.5 (Seeker market-cap game)'};
     if (proKey) headers['x-cg-pro-api-key'] = proKey;
     else if (demoKey) headers['x-cg-demo-api-key'] = demoKey;
     const response = await fetchImpl(url,{headers,signal:AbortSignal.timeout(12000)});
@@ -101,23 +98,40 @@ export function marketData(db, {demoKey,proKey,clock,fetchImpl=fetch}) {
     if (!Array.isArray(rows) || !rows.length) throw new Error('CoinGecko returned an empty market list');
     return rows;
   }
+
+  const [ranked, solana] = await Promise.all([
+    loadMarkets({order:'market_cap_desc', page:'1'}),
+    loadMarkets({ids:tokenIds.join(',')}),
+  ]);
+  return normalizeSnapshotCoins(ranked, solana);
+}
+
+export function normalizeSnapshotCoins(ranked, solana, {requireComplete = false} = {}) {
+  const coinsById = new Map();
+  function addListing(c) {
+    if (!c || !Number.isSafeInteger(c.market_cap) || c.market_cap <= 0 || typeof c.id !== 'string' || !c.id ||
+        typeof c.name !== 'string' || typeof c.symbol !== 'string' || coinsById.has(c.id)) return;
+    coinsById.set(c.id, {id:c.id, name:c.name, symbol:c.symbol.toUpperCase(),
+      image:typeof c.image === 'string' && c.image.startsWith('https://') ? c.image : null, cap:c.market_cap});
+  }
+  ranked.slice(0, 100).forEach(addListing);
+  if (!coinsById.size) throw new Error('No usable CoinGecko top 100 listings');
+  if (requireComplete && coinsById.size !== 100) throw new Error('Incomplete CoinGecko top 100');
+  const solanaListings = solana.filter(c => tokenIds.includes(c?.id));
+  if (requireComplete && !solanaListings.some(c => Number.isSafeInteger(c.market_cap) && c.market_cap > 0 &&
+      typeof c.name === 'string' && typeof c.symbol === 'string')) throw new Error('Missing Solana listings');
+  solanaListings.forEach(addListing);
+  const coins = [...coinsById.values()];
+  if (!makePairs(coins)) throw new Error('CoinGecko returned too few usable pairs');
+  return coins;
+}
+
+export function marketData(db, {demoKey,proKey,clock,fetchImpl=fetch}) {
+  let inflight = null;
+  let lastFailure = 0;
+  const row = day => db.prepare('SELECT * FROM snapshots WHERE day=?').get(day);
   async function refresh() {
-    const [ranked, solana] = await Promise.all([
-      loadMarkets({order:'market_cap_desc', page:'1'}),
-      loadMarkets({ids:tokenIds.join(',')}),
-    ]);
-    const coinsById = new Map();
-    function addListing(c) {
-      if (!c || !Number.isSafeInteger(c.market_cap) || c.market_cap <= 0 || typeof c.id !== 'string' || !c.id ||
-          typeof c.name !== 'string' || typeof c.symbol !== 'string' || coinsById.has(c.id)) return;
-      coinsById.set(c.id, {id:c.id, name:c.name, symbol:c.symbol.toUpperCase(),
-        image:typeof c.image === 'string' && c.image.startsWith('https://') ? c.image : null, cap:c.market_cap});
-    }
-    ranked.slice(0, 100).forEach(addListing);
-    if (!coinsById.size) throw new Error('No usable CoinGecko top 100 listings');
-    solana.filter(c => tokenIds.includes(c?.id)).forEach(addListing);
-    const coins = [...coinsById.values()];
-    if (!makePairs(coins)) throw new Error('CoinGecko returned too few usable pairs');
+    const coins = await fetchSnapshotCoins({demoKey,proKey,fetchImpl});
     const now = clock();
     const key = snapshotKey(now);
     db.prepare('INSERT OR IGNORE INTO snapshots (day, taken, coins) VALUES(?,?,?)').run(key, now, JSON.stringify(coins));

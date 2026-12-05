@@ -141,7 +141,7 @@ internal class AndroidWalletAuth(private val host: ComponentActivity) : WalletAu
             conn.requestMethod = "POST"
             conn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
             conn.setRequestProperty("Accept", "application/json")
-            if (token != null) conn.setRequestProperty("Authorization", "Bearer $token")
+            if (token != null) conn.setRequestProperty(BuildConfig.SESSION_HEADER, "Bearer $token")
             conn.doOutput = true
             conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
             if (conn.responseCode !in 200..299) throw AuthFailure(conn.responseCode)

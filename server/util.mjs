@@ -1,5 +1,3 @@
-import { randomInt } from 'node:crypto';
-
 export class ApiError extends Error {
   constructor(status, code, message) {
     super(message);
@@ -32,8 +30,22 @@ export function transaction(db, action) {
 
 export function shuffled(list) {
   const copy = [...list];
+  if (copy.length < 2) return copy;
+  const random = new Uint32Array(Math.min(copy.length - 1, 256));
+  let cursor = random.length;
   for (let i = copy.length - 1; i > 0; i--) {
-    const j = randomInt(i + 1);
+    const choices = i + 1;
+    const bound = 0x100000000 - (0x100000000 % choices);
+    // Discard the short tail to give each index the same probability.
+    let sample;
+    do {
+      if (cursor === random.length) {
+        crypto.getRandomValues(random);
+        cursor = 0;
+      }
+      sample = random[cursor++];
+    } while (sample >= bound);
+    const j = sample % choices;
     [copy[i], copy[j]] = [copy[j], copy[i]];
   }
   return copy;

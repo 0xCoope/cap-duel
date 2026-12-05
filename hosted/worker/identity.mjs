@@ -1,0 +1,189 @@
+import { createSolanaRpc, getAddressEncoder, isAddress } from '@solana/kit';
+import { normalizeSkrName, resolveSkrDomain } from '@solana-mobile/skr-domain';
+
+const dayMs = 86400000;
+const utf8 = new TextEncoder();
+const defaultRpc = 'https://solana-rpc.publicnode.com';
+const fail = (status, code, message) => Object.assign(new Error(message), {status, code});
+const sql = (db, query, ...values) => db.prepare(query).bind(...values);
+const hex = bytes => Array.from(bytes, n => n.toString(16).padStart(2, '0')).join('');
+const random = length => crypto.getRandomValues(new Uint8Array(length));
+const b64 = bytes => btoa(String.fromCharCode(...bytes));
+const validAddress = address => typeof address === 'string' && address.length <= 44 && isAddress(address);
+const tokenHash = async token => hex(new Uint8Array(await crypto.subtle.digest('SHA-256', utf8.encode(token))));
+
+function messageFor(input, address) {
+  return [
+    input.domain + ' wants you to sign in with your Solana account:',
+    address, '', input.statement, '',
+    'URI: ' + input.uri, 'Version: ' + input.version, 'Chain ID: ' + input.chainId,
+    'Nonce: ' + input.nonce, 'Issued At: ' + input.issuedAt, 'Expiration Time: ' + input.expirationTime,
+  ].join('\n');
+}
+
+function decode(text, limit) {
+  if (typeof text !== 'string' || text.length > 4 * Math.ceil(limit / 3) ||
+      !/^[A-Za-z0-9+/]+={0,2}$/.test(text)) return null;
+  try {
+    const bytes = Uint8Array.from(atob(text), ch => ch.charCodeAt(0));
+    return bytes.length <= limit && b64(bytes).replace(/=+$/, '') === text.replace(/=+$/, '') ? bytes : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function newChallenge(db, address, now, origin, chain = 'devnet') {
+  if (address != null && !validAddress(address)) throw fail(400, 'invalid_address', 'Invalid Solana address.');
+  const url = new URL(origin);
+  const id = hex(random(20));
+  const expires = new Date(Date.parse(now) + 300000).toISOString();
+  const input = {domain:url.host, uri:url.origin, version:'1', chainId:chain,
+    statement:'Sign in to play Cap Duel on Solana.', nonce:hex(random(16)), issuedAt:now, expirationTime:expires};
+  if (address) input.address = address;
+  const [, saved] = await db.batch([
+    sql(db, 'DELETE FROM challenges WHERE expires<=?', now),
+    sql(db, `INSERT INTO challenges(id,address,input,expires)
+      SELECT ?,?,?,? WHERE (SELECT count(*) FROM challenges)<4096`, id,address ?? null,JSON.stringify(input),expires),
+  ]);
+  if (!saved.meta.changes) throw fail(429, 'try_later', 'Too many pending sign-ins. Try again shortly.');
+  return {challengeId:id, signInInput:input, ...(address ? {message:messageFor(input,address)} : {})};
+}
+
+// When accepting a sign-in, checking the same challenge inside every write makes
+// two concurrent, correctly signed submissions produce exactly one session.
+function recordVisit(db, address, now, challengeId) {
+  const condition = challengeId ? 'EXISTS (SELECT 1 FROM challenges WHERE id=? AND expires>?)' : '1';
+  const nextStreak = `CASE WHEN profiles.last_day=date(excluded.last_day,'-1 day')
+    THEN profiles.streak+1 ELSE 1 END`;
+  return sql(db, `INSERT INTO profiles(address,last_day,streak,best_streak)
+    SELECT ?,?,1,1 WHERE ${condition}
+    ON CONFLICT(address) DO UPDATE SET last_day=excluded.last_day,
+    streak=${nextStreak},best_streak=max(profiles.best_streak,${nextStreak})
+    WHERE profiles.last_day<excluded.last_day`,
+    address, now.slice(0,10), ...(challengeId ? [challengeId,now] : []));
+}
+
+export async function visit(db, address, now) {
+  await recordVisit(db,address,now).run();
+}
+
+export async function authenticate(db, body, now) {
+  const {challengeId,address,signature,signedMessage} = body ?? {};
+  if (typeof challengeId !== 'string' || !/^[0-9a-f]{40}$/.test(challengeId) || !validAddress(address)) {
+    throw fail(400, 'invalid_sign_in', 'Invalid sign-in request.');
+  }
+  const invalidChallenge = () => fail(401,'invalid_challenge','Sign-in request is invalid or expired.');
+  const challenge = await sql(db,'SELECT address,input FROM challenges WHERE id=? AND expires>?',challengeId,now).first();
+  if (!challenge || (challenge.address && challenge.address !== address)) throw invalidChallenge();
+  const expected = utf8.encode(messageFor(JSON.parse(challenge.input),address));
+  const bytes = signedMessage === undefined ? expected : decode(signedMessage,4096);
+  const sig = decode(signature,64);
+  let good = false;
+  if (sig?.length === 64 && bytes?.length === expected.length && expected.every((v,i) => v === bytes[i])) {
+    const key = await crypto.subtle.importKey('raw',getAddressEncoder().encode(address),'Ed25519',false,['verify']);
+    good = await crypto.subtle.verify('Ed25519',key,sig,expected);
+  }
+  if (!good) throw fail(401,'invalid_signature','Wallet signature could not be verified.');
+
+  const token = b64(random(32)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+  const expiresAt = new Date(Date.parse(now) + 30*dayMs).toISOString();
+  const hash = await tokenHash(token);
+  const [, , inserted] = await db.batch([
+    sql(db,'DELETE FROM sessions WHERE expires<=?',now),
+    recordVisit(db,address,now,challengeId),
+    sql(db,`INSERT INTO sessions(digest,address,expires)
+      SELECT ?,?,? FROM challenges WHERE id=? AND expires>?`,hash,address,expiresAt,challengeId,now),
+    sql(db,'DELETE FROM challenges WHERE id=? AND expires>?',challengeId,now),
+  ]);
+  if (!inserted.meta.changes) throw invalidChallenge();
+  return {token,address,expiresAt};
+}
+
+async function authorizationHash(authorization) {
+  const token = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(authorization ?? '')?.[1];
+  return token ? tokenHash(token) : null;
+}
+
+export async function session(db, authorization, now) {
+  const hash = await authorizationHash(authorization);
+  const entry = hash && await sql(db,'SELECT digest,address,expires FROM sessions WHERE digest=? AND expires>?',hash,now).first();
+  if (!entry) throw fail(401, 'unauthorized', 'Sign in with your Solana wallet.');
+  return entry;
+}
+
+export async function logout(db, authorization) {
+  const hash = await authorizationHash(authorization);
+  if (hash) await sql(db,'DELETE FROM sessions WHERE digest=?',hash).run();
+  return {ok:true};
+}
+
+async function lookup(name, rpcUrl) {
+  try {
+    const rpc = createSolanaRpc(rpcUrl || defaultRpc);
+    return await resolveSkrDomain(rpc, name, {abortSignal:AbortSignal.timeout(6500)});
+  } catch {
+    throw fail(503,'skr_unavailable','Seeker verification is unavailable. Try again shortly.');
+  }
+}
+
+function expiryOf(proof) {
+  return proof?.expiresAt == null ? Infinity : Number(proof.expiresAt) * 1000;
+}
+
+function validity(proof, time) {
+  const until = Math.min(time + dayMs, expiryOf(proof));
+  return [until,Math.min(time + dayMs/4, until)];
+}
+
+export async function updateName(db, address, value, now, rpcUrl) {
+  if (typeof value !== 'string') throw fail(400,'invalid_name','Enter a nickname or your .skr domain.');
+  let label = value.trim();
+  if (!label) {
+    await sql(db,'DELETE FROM player_names WHERE address=?',address).run();
+    return;
+  }
+  const upsert = `ON CONFLICT(address) DO UPDATE SET
+    label=excluded.label,valid_until=excluded.valid_until,next_check=excluded.next_check`;
+  if (label.toLowerCase().endsWith('.skr')) {
+    try { label = normalizeSkrName(label) + '.skr'; }
+    catch { throw fail(400,'invalid_skr','Enter a valid .skr domain.'); }
+    const proof = await lookup(label,rpcUrl);
+    const time = Date.parse(now);
+    if (!proof || proof.owner !== address || expiryOf(proof) <= time) {
+      throw fail(422,'skr_not_owned','This .skr domain does not belong to the connected wallet.');
+    }
+    await db.batch([
+      sql(db,'DELETE FROM player_names WHERE label=? AND address<>?',label,address),
+      sql(db,`INSERT INTO player_names(address,label,valid_until,next_check) VALUES(?,?,?,?) ${upsert}`,
+        address,label,...validity(proof,time)),
+    ]);
+    return;
+  }
+  if (!/^[A-Za-z0-9][A-Za-z0-9_-]{1,19}$/.test(label)) {
+    throw fail(400,'invalid_name','Use 2–20 letters, numbers, underscores or hyphens. Start with a letter or number.');
+  }
+  const result = await sql(db,`INSERT INTO player_names(address,label,valid_until,next_check)
+    SELECT ?,?,NULL,NULL WHERE NOT EXISTS(SELECT 1 FROM player_names WHERE label=? AND address<>?) ${upsert}`,
+    address,label,label,address).run();
+  if (!result.meta.changes) throw fail(409,'name_taken','This nickname is already taken.');
+}
+
+// Lease expired lookups so concurrent Worker instances do not all hit mainnet.
+// Compare the lease when finishing; a new name from a player wins over stale work.
+export async function refreshNames(db, now, rpcUrl) {
+  const time = Date.parse(now);
+  const lease = time + 5*60000;
+  const {results} = await sql(db,`UPDATE player_names SET next_check=? WHERE address IN
+    (SELECT address FROM player_names WHERE next_check<=? ORDER BY next_check LIMIT 4)
+    RETURNING address,label`,lease,time).all();
+  await Promise.all(results.map(async ({address,label}) => {
+    let proof;
+    try { proof = await lookup(label,rpcUrl); } catch { return; }
+    if (proof?.owner === address && expiryOf(proof) > time) {
+      await sql(db,`UPDATE player_names SET valid_until=?, next_check=? WHERE address=? AND label=? AND next_check=?`,
+        ...validity(proof,time),address,label,lease).run();
+    } else {
+      await sql(db,'DELETE FROM player_names WHERE address=? AND label=? AND next_check=?',address,label,lease).run();
+    }
+  }));
+}

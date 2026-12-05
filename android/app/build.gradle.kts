@@ -8,9 +8,8 @@ plugins {
 val apiBaseUrl = providers.gradleProperty("apiBaseUrl").getOrElse("https://192.168.1.126:9443").trimEnd('/')
 val authOrigin = providers.gradleProperty("authOrigin").getOrElse(apiBaseUrl).trimEnd('/')
 val apiHost = URI(apiBaseUrl).host ?: error("Invalid apiBaseUrl")
-val localGateway = apiHost == "localhost" || apiHost.endsWith(".local") ||
-    apiHost.startsWith("192.168.") || apiHost.startsWith("10.") ||
-    Regex("172\\.(1[6-9]|2[0-9]|3[01])\\..+").matches(apiHost)
+val privateIpv4 = Regex("""(?:10\.\d{1,3}|127\.\d{1,3}|192\.168|172\.(?:1[6-9]|2[0-9]|3[01]))\.\d{1,3}\.\d{1,3}""")
+val localGateway = apiHost == "localhost" || apiHost.endsWith(".local") || privateIpv4.matches(apiHost)
 fun javaString(value: String) = "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
 
 android {
@@ -22,14 +21,25 @@ android {
         applicationId = "com.cooper.seekermarketcap"
         minSdk = 26
         targetSdk = 37
-        versionCode = 4
-        versionName = "0.4.0"
+        versionCode = 5
+        versionName = "0.5.0"
         buildConfigField("String", "API_BASE_URL", javaString(apiBaseUrl))
         buildConfigField("String", "AUTH_ORIGIN", javaString(authOrigin))
         buildConfigField("boolean", "LOCAL_GATEWAY", localGateway.toString())
-        manifestPlaceholders["localPermissionMaxSdk"] = if (localGateway) 10000 else 36
+        val sessionHeader = if (localGateway) "Authorization" else "X-Cap-Duel-Session"
+        buildConfigField("String", "SESSION_HEADER", javaString(sessionHeader))
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    sourceSets {
+        // Old checkouts can still contain generated LAN certificates in src/release/res.
+        // Select this release's resources explicitly so a public APK only trusts system CAs.
+        getByName("release").res.setSrcDirs(if (localGateway) listOf("src/lan/res") else emptyList<String>())
+        if (localGateway) {
+            getByName("release").manifest.srcFile("src/lan/AndroidManifest.xml")
+            getByName("debug").manifest.srcFile("src/lan/AndroidManifest.xml")
+        }
     }
 
     buildTypes {

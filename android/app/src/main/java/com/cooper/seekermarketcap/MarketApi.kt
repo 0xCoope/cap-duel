@@ -54,7 +54,7 @@ internal class MarketApi(private val session: String) {
             connection.readTimeout = 15_000
             connection.instanceFollowRedirects = false
             connection.setRequestProperty("Accept", "application/json")
-            connection.setRequestProperty("Authorization", "Bearer " + session)
+            connection.setRequestProperty(BuildConfig.SESSION_HEADER, "Bearer " + session)
             if (body != null) {
                 connection.requestMethod = "POST"
                 connection.doOutput = true

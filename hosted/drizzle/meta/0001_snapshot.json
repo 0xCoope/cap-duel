@@ -1,0 +1,490 @@
+{
+  "id": "4e869e34-308f-4a7b-be37-2021adb94495",
+  "prevId": "00000000-0000-0000-0000-000000000000",
+  "version": "6",
+  "dialect": "sqlite",
+  "tables": {
+    "profiles": {
+      "name": "profiles",
+      "columns": {
+        "address": {
+          "autoincrement": false,
+          "name": "address",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": false
+        },
+        "last_day": {
+          "autoincrement": false,
+          "name": "last_day",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "streak": {
+          "autoincrement": false,
+          "name": "streak",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "best_streak": {
+          "autoincrement": false,
+          "name": "best_streak",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "compositePrimaryKeys": {},
+      "indexes": {},
+      "foreignKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "player_names": {
+      "name": "player_names",
+      "columns": {
+        "address": {
+          "autoincrement": false,
+          "name": "address",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": false
+        },
+        "label": {
+          "autoincrement": false,
+          "name": "label",
+          "type": "text COLLATE NOCASE",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "valid_until": {
+          "autoincrement": false,
+          "name": "valid_until",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "next_check": {
+          "autoincrement": false,
+          "name": "next_check",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "compositePrimaryKeys": {},
+      "indexes": {
+        "name_refresh": {
+          "name": "name_refresh",
+          "columns": [
+            "next_check"
+          ],
+          "isUnique": false,
+          "where": "next_check IS NOT NULL"
+        }
+      },
+      "foreignKeys": {
+        "player_names_address_profiles_address_fk": {
+          "name": "player_names_address_profiles_address_fk",
+          "tableFrom": "player_names",
+          "tableTo": "profiles",
+          "columnsFrom": [
+            "address"
+          ],
+          "columnsTo": [
+            "address"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "uniqueConstraints": {
+        "player_names_label_unique": {
+          "name": "player_names_label_unique",
+          "columns": [
+            "label"
+          ]
+        }
+      },
+      "checkConstraints": {}
+    },
+    "challenges": {
+      "name": "challenges",
+      "columns": {
+        "id": {
+          "autoincrement": false,
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": false
+        },
+        "address": {
+          "autoincrement": false,
+          "name": "address",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "input": {
+          "autoincrement": false,
+          "name": "input",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "expires": {
+          "autoincrement": false,
+          "name": "expires",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "compositePrimaryKeys": {},
+      "indexes": {
+        "challenge_expiry": {
+          "name": "challenge_expiry",
+          "columns": [
+            "expires"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "sessions": {
+      "name": "sessions",
+      "columns": {
+        "digest": {
+          "autoincrement": false,
+          "name": "digest",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": false
+        },
+        "address": {
+          "autoincrement": false,
+          "name": "address",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "expires": {
+          "autoincrement": false,
+          "name": "expires",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "compositePrimaryKeys": {},
+      "indexes": {
+        "session_expiry": {
+          "name": "session_expiry",
+          "columns": [
+            "expires"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "sessions_address_profiles_address_fk": {
+          "name": "sessions_address_profiles_address_fk",
+          "tableFrom": "sessions",
+          "tableTo": "profiles",
+          "columnsFrom": [
+            "address"
+          ],
+          "columnsTo": [
+            "address"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "snapshots": {
+      "name": "snapshots",
+      "columns": {
+        "day": {
+          "autoincrement": false,
+          "name": "day",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": false
+        },
+        "taken": {
+          "autoincrement": false,
+          "name": "taken",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "coins": {
+          "autoincrement": false,
+          "name": "coins",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "compositePrimaryKeys": {},
+      "indexes": {},
+      "foreignKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "games": {
+      "name": "games",
+      "columns": {
+        "id": {
+          "autoincrement": false,
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": false
+        },
+        "address": {
+          "autoincrement": false,
+          "name": "address",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "day": {
+          "autoincrement": false,
+          "name": "day",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "started": {
+          "autoincrement": false,
+          "name": "started",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "finished": {
+          "autoincrement": false,
+          "name": "finished",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "position": {
+          "autoincrement": false,
+          "name": "position",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "phase": {
+          "autoincrement": false,
+          "name": "phase",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "pairs": {
+          "autoincrement": false,
+          "name": "pairs",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "answers": {
+          "autoincrement": false,
+          "name": "answers",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "score": {
+          "autoincrement": false,
+          "name": "score",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "compositePrimaryKeys": {},
+      "indexes": {
+        "leaderboard_period": {
+          "name": "leaderboard_period",
+          "columns": [
+            "finished",
+            "address",
+            "score"
+          ],
+          "isUnique": false
+        },
+        "wallet_history": {
+          "name": "wallet_history",
+          "columns": [
+            "address",
+            "started DESC"
+          ],
+          "isUnique": false
+        },
+        "one_open": {
+          "name": "one_open",
+          "columns": [
+            "address"
+          ],
+          "isUnique": true,
+          "where": "finished IS NULL"
+        }
+      },
+      "foreignKeys": {
+        "games_day_snapshots_day_fk": {
+          "name": "games_day_snapshots_day_fk",
+          "tableFrom": "games",
+          "tableTo": "snapshots",
+          "columnsFrom": [
+            "day"
+          ],
+          "columnsTo": [
+            "day"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "games_address_profiles_address_fk": {
+          "name": "games_address_profiles_address_fk",
+          "tableFrom": "games",
+          "tableTo": "profiles",
+          "columnsFrom": [
+            "address"
+          ],
+          "columnsTo": [
+            "address"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "games_check_1": {
+          "name": "games_check_1",
+          "value": "phase IN ('question','reveal','result')"
+        }
+      }
+    },
+    "game_requests": {
+      "name": "game_requests",
+      "columns": {
+        "address": {
+          "autoincrement": false,
+          "name": "address",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "request_key": {
+          "autoincrement": false,
+          "name": "request_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "game_id": {
+          "autoincrement": false,
+          "name": "game_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "compositePrimaryKeys": {
+        "game_requests_address_request_key_pk": {
+          "columns": [
+            "address",
+            "request_key"
+          ],
+          "name": "game_requests_address_request_key_pk"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "game_requests_game_id_games_id_fk": {
+          "name": "game_requests_game_id_games_id_fk",
+          "tableFrom": "game_requests",
+          "tableTo": "games",
+          "columnsFrom": [
+            "game_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "cutover_state": {
+      "name": "cutover_state",
+      "columns": {
+        "id": {
+          "autoincrement": false,
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": false
+        }
+      },
+      "compositePrimaryKeys": {},
+      "indexes": {},
+      "foreignKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "market_refresh": {
+      "name": "market_refresh",
+      "columns": {
+        "day": {
+          "autoincrement": false,
+          "name": "day",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": false
+        },
+        "retry_after": {
+          "autoincrement": false,
+          "name": "retry_after",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "owner": {
+          "autoincrement": false,
+          "name": "owner",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "compositePrimaryKeys": {},
+      "indexes": {},
+      "foreignKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    }
+  },
+  "views": {},
+  "enums": {},
+  "_meta": {
+    "schemas": {},
+    "tables": {},
+    "columns": {}
+  }
+}

@@ -1,9 +1,8 @@
-import { randomUUID } from 'node:crypto';
 import { ApiError, dayOf, daysBetween, weekStart, nextOffset, transaction } from './util.mjs';
 import { makePairs, unavailable } from './markets.mjs';
 
 const notFound = () => new ApiError(404, 'not_found', 'Not found.');
-const rankSql = `WITH totals AS (
+export const rankSql = `WITH totals AS (
   SELECT address, SUM(score) AS points, COUNT(*) AS games FROM games
   WHERE finished >= ? GROUP BY address
 ), ranks AS (
@@ -48,7 +47,7 @@ function snapshotCoins(db, game) {
   return {date:snapshot.taken,coins:new Map(JSON.parse(snapshot.coins).map(c => [c.id,c]))};
 }
 
-function detailedAnswers(game, coins) {
+export function detailedAnswers(game, coins) {
   const pairs = JSON.parse(game.pairs);
   return JSON.parse(game.answers).map((selectedId,i) => {
     const [left,right] = pairs[i].map(id => coins.get(id));
@@ -71,10 +70,14 @@ function active(db,address) {
 
 export function viewGame(db,game,now) {
   const {date,coins}=snapshotCoins(db,game);
+  return gameResponse(game, date, coins, weekly(db,game.address,now));
+}
+
+export function gameResponse(game, date, coins, standing) {
   const [left,right]=JSON.parse(game.pairs)[game.position-1].map(id=>visibleToken(coins.get(id)));
   return {id:game.id,address:game.address,status:game.finished?'completed':'active',phase:game.phase,index:game.position,score:game.score,
     startedAt:game.started,finishedAt:game.finished,snapshotAt:date,question:{left,right},
-    answers:detailedAnswers(game,coins),weekly:weekly(db,game.address,now)};
+    answers:detailedAnswers(game,coins),weekly:standing};
 }
 
 export const getGame = (db,id,address,now) => viewGame(db,ownGame(db,id,address),now);
@@ -117,7 +120,7 @@ export async function startGame(db,markets,address,requestId,clock) {
         if (other && normalized(other)!==normalized(pairs)) {pairs=other; break;}
       }
     }
-    const id=randomUUID();
+    const id=crypto.randomUUID();
     db.prepare("INSERT INTO games VALUES(?,?,?,?,NULL,1,'question',?,'[]',0)").run(id,address,snapshot.day,now,JSON.stringify(pairs));
     db.prepare('INSERT INTO game_requests VALUES(?,?,?)').run(address,requestId,id);
     return getGame(db,id,address,now);
