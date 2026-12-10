@@ -271,9 +271,10 @@ private fun easeOut(t: Float) = 1f - (1f - t) * (1f - t) * (1f - t)
     }
 }
 
+/** Shown before the server's hand arrives; the same line-up as `showcaseIds` on the server. */
 internal val starterHand = listOf(
-    Coin("bitcoin", "Bitcoin", "BTC"), Coin("ethereum", "Ethereum", "ETH"), Coin("solana", "Solana", "SOL"),
-    Coin("jupiter-exchange-solana", "Jupiter", "JUP"), Coin("bonk", "Bonk", "BONK"),
+    Coin("solana", "Solana", "SOL"), Coin("seeker", "Seeker", "SKR", "https://coin-images.coingecko.com/coins/images/70974/large/seeker-logo.jpg?1764922774"), Coin("ethereum", "Ethereum", "ETH"),
+    Coin("bitcoin", "Bitcoin", "BTC"), Coin("pepe", "Pepe", "PEPE"),
 )
 
 /** Five cards fanned like a dealt hand, the middle one on top. */

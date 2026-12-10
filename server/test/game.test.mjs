@@ -260,3 +260,11 @@ test('Daily Duel: same five pairs for everyone, one attempt per day, own daily b
   await s.request('/games',a.token,{requestId:'x',mode:'blitz'},'POST',400);
   assert.ok((await s.request('/me',a.token)).showcase.length>0);
 });
+
+test('home hand leads with Solana, Seeker, Ethereum, Bitcoin and Pepe', async () => {
+  const {showcaseFrom} = await import('../game.mjs');
+  const coin = (id, cap, sol=false) => ({id, symbol:id.slice(0,3).toUpperCase(), name:id, cap, image:`https://img/${id}.png`, sol});
+  const row = {coins: JSON.stringify([coin('bitcoin',9e11), coin('ethereum',2e11), coin('pepe',2e9), coin('solana',4e10,true),
+    coin('seeker',6e7,true), coin('jupiter-exchange-solana',1e9,true)])};
+  assert.deepEqual(showcaseFrom(row).slice(0,5).map(c => c.id), ['solana','seeker','ethereum','bitcoin','pepe']);
+});

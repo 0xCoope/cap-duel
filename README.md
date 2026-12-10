@@ -45,7 +45,7 @@ Built for the [Long Tail hackathon](https://superteam.fun/earn/listing/long-tail
 - **The reveal** shows market cap, price, 24h change and market-cap rank from the same `/coins/markets` response. Gaps of 2× or more are described as a multiple, smaller gaps as a percentage.
 - **Token logos** come from CoinGecko's image CDN. The release bundles artwork for common tokens and loads the rest from the CDN. [Artwork sources](android/token-artwork.csv)
 - **The API key never ships in the APK.** The app talks only to our backend. The backend calls CoinGecko with a key stored as a Cloudflare Worker secret. No key is in this repository.
-- **Attribution.** "Data provided by CoinGecko", linked to coingecko.com, appears next to the market data on the game and review screens and on the download page.
+- **Attribution.** Following CoinGecko's attribution guide, every screen with market data shows "Data powered by" with the official CoinGecko logo from their Brand Kit (unmodified, linked to coingecko.com). The shared score image prints "Market data provided by CoinGecko".
 
 ## Architecture
 
@@ -111,4 +111,4 @@ node --test server/test/*.test.mjs hosted/test/*.test.mjs
 
 ## Credits
 
-Market data provided by [CoinGecko](https://www.coingecko.com/?utm_source=cap-duel&utm_medium=referral). Icons by Lucide and Feather, typeface Archivo (SIL OFL); sound effects are synthesized by [`tools/make_sounds.py`](tools/make_sounds.py). License notices ship in the APK under [`assets/licenses`](android/app/src/main/assets/licenses/). The original game specification is in [SPEC.md](SPEC.md) (in Russian).
+Market data provided by [CoinGecko](https://www.coingecko.com/?utm_source=cap-duel&utm_medium=referral); the CoinGecko logo is used for attribution as their [brand guidelines](https://brand.coingecko.com/resources/attribution-guide) describe. Icons by Lucide and Feather, typeface Archivo (SIL OFL); sound effects are synthesized by [`tools/make_sounds.py`](tools/make_sounds.py). License notices ship in the APK under [`assets/licenses`](android/app/src/main/assets/licenses/). The original game specification is in [SPEC.md](SPEC.md) (in Russian).

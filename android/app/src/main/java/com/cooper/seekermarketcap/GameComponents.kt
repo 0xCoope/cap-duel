@@ -3,6 +3,7 @@ package com.cooper.seekermarketcap
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -17,6 +18,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -68,14 +70,31 @@ internal fun Modifier.paper(shape: Shape = RoundedCornerShape(18.dp), elevation:
 // CoinGecko attribution guide: approved wording plus a link, next to the market data.
 private const val COINGECKO_URL = "https://www.coingecko.com/?utm_source=cap-duel&utm_medium=referral"
 
+/**
+ * CoinGecko attribution, centred: "Data powered by" plus the official CoinGecko lockup
+ * (from the CoinGecko Brand Kit, unmodified), linked to coingecko.com as their guide asks.
+ * The whole pill is one 40dp link target; the snapshot time follows when market data is shown.
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable internal fun SourceLine(snapshot: String? = null, onPaper: Boolean = false) {
-    val strong = if (onPaper) Ink.ink else Ink.onMat
-    Text(buildAnnotatedString {
-        append("Data provided by ")
-        withLink(LinkAnnotation.Url(COINGECKO_URL,
-            TextLinkStyles(SpanStyle(color = strong, textDecoration = TextDecoration.Underline)))) { append("CoinGecko") }
-        snapshot?.let { append("  ·  " + whenText(it)) }
-    }, color = if (onPaper) Ink.inkSoft else Ink.onMatSoft, style = MaterialTheme.typography.labelSmall)
+    val uri = LocalUriHandler.current
+    val soft = if (onPaper) Ink.inkSoft else Ink.onMatSoft
+    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center,
+        verticalArrangement = Arrangement.Center) {
+        Row(Modifier.heightIn(min = 40.dp).clip(RoundedCornerShape(10.dp))
+            .clickable(onClickLabel = "Open CoinGecko") { uri.openUri(COINGECKO_URL) }
+            .padding(horizontal = 8.dp)
+            .semantics(mergeDescendants = true) { contentDescription = "Data powered by CoinGecko" },
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            Text("Data powered by", color = soft, style = MaterialTheme.typography.labelSmall)
+            Image(painterResource(if (onPaper) R.drawable.coingecko_lockup_on_light else R.drawable.coingecko_lockup_on_dark),
+                contentDescription = null, modifier = Modifier.height(17.dp).aspectRatio(1000f / 219f))
+        }
+        snapshot?.let {
+            Text(whenText(it), color = soft, style = MaterialTheme.typography.labelSmall,
+                modifier = Modifier.heightIn(min = 40.dp).wrapContentHeight(Alignment.CenterVertically).padding(end = 8.dp))
+        }
+    }
 }
 
 @Composable internal fun PrimaryAction(label: String, enabled: Boolean = true, modifier: Modifier = Modifier, onClick: () -> Unit) {

@@ -322,7 +322,7 @@ Sound and haptics have separate switches in Profile → Feel, persisted.
 - **Fuse Bar:** a 10dp pill on a mat-shade track. The fill is signal and turns red at 3 s or less. The seconds counter is in CardFace 22sp (yellow when urgent). After a pick it freezes at the time you played.
 - **Round Pips:** five 19×27dp mini cards. Played rounds are yellow with a Check or red with a Close, the current round is a card back with a yellow frame, and future rounds are card backs at 45% alpha with a mat-line frame.
 - **Card Back:** mat-deep with a mat-line lattice, a foil edge, an inset frame (yellow by default) and a CD monogram in CardFace.
-- **Fanned Hand:** five 78×108dp mini logo cards fanned at 8° steps from a bottom pivot, with the middle card on top.
+- **Fanned Hand:** five 78×108dp mini logo cards fanned at 8° steps from a bottom pivot, with the middle card on top. The line-up is fixed by the server (`showcaseIds`): SOL, SKR, ETH (centre), BTC, PEPE.
 
 ### Cards / Containers
 - **PaperPanel:** paper with an 18dp corner, an 8dp shadow, 16dp padding and a foil edge. The edge becomes signal for a right verdict and red for a wrong one or an error.
@@ -344,7 +344,7 @@ Sound and haptics have separate switches in Profile → Feel, persisted.
 A bottom bar on mat-shade, edge to edge, padded by the bottom safe-drawing inset. It has three tabs (Play, Leaderboard, Profile), each 58dp minimum, with a 22dp Lucide-derived vector glyph and a label-medium label. Active: a signal pill behind an ink glyph, and an on-mat label. Inactive: on-mat-soft. The tabs are disabled while busy. The period switch (Today, Week, All time) is a mat-shade tray with a signal selected segment. System Back returns to Home from any other view and closes onboarding (`BackHandler`). Loading is a 3dp signal `LinearProgressIndicator` under the status bar, and a 3dp spacer holds the same space when idle. Errors show as a red-edged paper banner with "Try again", announced as a polite live region.
 
 ### Attribution (`SourceLine`)
-Every view that shows market data carries "Data provided by CoinGecko". "CoinGecko" is an underlined link to coingecko.com with UTM referral parameters, and it is followed by the snapshot time once revealed. It uses label-small: on-mat-soft on the mat, or ink-soft with an ink link on paper. It appears on the play screen (above the nav), the score card, the review and the leaderboard. The share bitmap prints "Market data provided by CoinGecko".
+Every view that shows market data carries a centred attribution, per CoinGecko's attribution guide: "Data powered by" in label-small, then the official CoinGecko lockup from their Brand Kit, unmodified, 17dp tall (`coingecko_lockup_on_dark` with a white wordmark on the mat, `coingecko_lockup_on_light` with a dark wordmark on paper). Text and logo form one 40dp link target to coingecko.com with UTM referral parameters. The snapshot time follows once revealed; the row wraps on narrow screens. It appears on the play screen (above the nav), the score card, the review and the leaderboard. The share bitmap prints "Market data provided by CoinGecko".
 
 ### Off-app surfaces
 - **Widget** (`res/layout/duel_widget.xml`): the mat as a radial drawable with 24dp corners and 16dp padding. Wordmark, streak and headline are printed as CardFace bitmaps. The detail line is a 13sp on-mat-soft TextView. A flexible spacer anchors the 48dp signal button to the bottom; its label is printed as a CardFace bitmap too, so no system font shows.

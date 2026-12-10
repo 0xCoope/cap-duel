@@ -15,7 +15,9 @@ import androidx.core.content.FileProvider
 import androidx.core.content.res.ResourcesCompat
 import java.io.File
 
-internal const val INSTALL_URL = "https://cap-duel.cap-duel-hosted.workers.dev"
+/** Shared results point to the creator's X profile, where the APK link is pinned. */
+internal const val SHARE_URL = "https://x.com/0xC00per"
+private const val SHARE_HANDLE = "x.com/0xC00per"
 
 private fun Long.argb() = this.toInt()
 
@@ -24,9 +26,12 @@ internal fun shareResult(context: Context, match: Match) {
     val grid = (1..5).joinToString("") { i ->
         when (match.answers.find { it.index == i }?.correct) { true -> "🟨"; false -> "🟥"; null -> "⬜" }
     }
-    val what = if (match.daily) "today’s Cap Duel Daily Duel" else "a round of Cap Duel"
-    val text = "I scored ${match.score}/5 (${match.points} pts) in $what on Solana Seeker.\n$grid\n" +
-        "Which cap is bigger? $INSTALL_URL"
+    val perfect = if (match.score == 5) "Perfect " else ""
+    val title = if (match.daily) "Cap Duel · Daily Duel ${todayLabel()}" else "Cap Duel"
+    val pitch = if (match.daily) "Same five market-cap duels for every player today."
+        else "Two tokens, ten seconds: which market cap is bigger? Live CoinGecko data on Solana Seeker."
+    val text = "$title 🃏 $perfect${match.score}/5 · ${match.points} pts\n$grid\n\n$pitch\n" +
+        "Think you can beat me? Get Cap Duel 👉 $SHARE_URL"
     val send = Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_TEXT, text)
     val image = runCatching { scoreCardFile(context, match) }.getOrNull()
     if (image != null) {
@@ -70,6 +75,8 @@ private fun drawScoreCard(context: Context, match: Match): Bitmap {
     fill.shader = null
     c.drawText("CAP DUEL", 80f, 150f, card(84f, 0xFFFFFFFF))
     c.drawText("SOLANA SEEKER", 80f, 200f, label(30f, 0xFFC9CBCF))
+    val handle = label(32f, 0xFFFFD400, 700, 100).apply { letterSpacing = 0f }
+    c.drawText(SHARE_HANDLE, w - 80f - handle.measureText(SHARE_HANDLE), 200f, handle)
 
     // The printed score card, tilted a little on the mat.
     c.save()

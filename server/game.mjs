@@ -84,11 +84,13 @@ function visibleToken(coin) {
 }
 const statsOf = coin => ({price:coin.price ?? null, change24h:coin.change24h ?? null, rank:coin.rank ?? null});
 
-// A few recognisable logos from the latest snapshot for the home screen.
+// The home screen's fanned hand: a fixed line-up first (Solana, Seeker, then the majors
+// and a meme), topped up with the largest Solana tokens if any of them is missing that day.
+export const showcaseIds = ['solana','seeker','ethereum','bitcoin','pepe'];
 export function showcaseFrom(row) {
   if (!row) return [];
   const coins = JSON.parse(row.coins);
-  const first = ['solana','seeker'];
+  const first = showcaseIds;
   return [...coins.filter(c => first.includes(c.id)).sort((a,b) => first.indexOf(a.id) - first.indexOf(b.id)),
     ...coins.filter(c => c.sol && c.image && !first.includes(c.id)).sort((a,b) => b.cap - a.cap)]
     .slice(0,10).map(visibleToken);
