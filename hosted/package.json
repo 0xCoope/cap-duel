@@ -2,10 +2,15 @@
   "name": "cap-duel-hosted",
   "private": true,
   "type": "module",
-  "scripts": { "build": "node build.mjs" },
+  "scripts": {
+    "build": "node build.mjs"
+  },
   "dependencies": {
     "@solana-mobile/skr-domain": "1.1.1",
     "@solana/kit": "8.6.0"
   },
-  "devDependencies": { "esbuild": "0.25.12" }
+  "devDependencies": {
+    "esbuild": "0.25.12",
+    "wrangler": "4.168.0"
+  }
 }

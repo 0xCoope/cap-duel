@@ -1,0 +1,31 @@
+// Cap Duel API on Cloudflare Workers + D1 (free plan).
+// Deploy: npm ci --prefix hosted && npx --prefix hosted wrangler deploy -c hosted/wrangler.jsonc
+// Secrets (never in this file): COINGECKO_PRO_API_KEY or COINGECKO_DEMO_API_KEY via `wrangler secret put`.
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "cap-duel",
+  "main": "worker/index.mjs",
+  "compatibility_date": "2026-12-01",
+  "define": {
+    "__CAP_DUEL_MAINTENANCE__": "false",
+    "globalThis.isSecureContext": "true"
+  },
+  "minify": true,
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "cap-duel",
+      "database_id": "da26f7c1-44f8-46c0-9f81-5a1787d82176",
+      "migrations_dir": "drizzle"
+    }
+  ],
+  "vars": {
+    "PUBLIC_ORIGIN": "https://cap-duel.cap-duel-hosted.workers.dev",
+    "APK_URL": "https://github.com/0xCoope/cap-duel/releases/latest/download/cap-duel.apk"
+  },
+  // Take the UTC day's CoinGecko snapshot shortly after midnight.
+  "triggers": { "crons": ["5 0 * * *"] },
+  "observability": { "enabled": true },
+  "workers_dev": true,
+  "preview_urls": false
+}

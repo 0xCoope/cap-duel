@@ -1,56 +1,108 @@
 # Cap Duel for Solana Seeker
 
-Pick the cryptocurrency with the higher market cap. Each game has five matchups drawn from a daily CoinGecko snapshot. A correct pick earns one point. Sign in with a Solana wallet to play as often as you like, review past games, and see your weekly and all-time rankings. Your daily streak counts visits, even on days you don't play. [Original game specification](SPEC.md)
+**Two tokens. Which market cap is bigger?** Cap Duel is a native Android game for the Solana Seeker. Each game is five head-to-head matchups drawn from a daily CoinGecko market snapshot. Sign in with your Solana wallet, make your picks, and climb the weekly and all-time leaderboards.
 
-## Install or update on Seeker
+- **Download APK:** [latest release](https://github.com/0xCoope/cap-duel/releases/latest) (`cap-duel.apk`, Android 8.0+)
+- **Demo video:** _link added after upload_
+- **Live API:** [health check](https://cap-duel.cap-duel-hosted.workers.dev/health)
+- **Network:** wallet sign-in uses **Solana devnet** (`solana:devnet`). Signing in and playing never sends a transaction and costs no SOL. Seeker ID (`.skr`) names are read from Solana **mainnet**.
 
-1. On your Seeker, [download Cap Duel](https://cap-duel-seeker.affiliatewebclub.chatgpt.site/cap-duel.apk) using mobile data or Wi-Fi. The same link is encoded in `dist/install-public-seeker.png`.
-2. Open the APK and choose **Update** over your existing installation, or **Install** for a new device. If Android asks, allow installation from the app that opened the file.
-3. Open **Cap Duel** and use your previous wallet to keep your profile and history. If prompted, approve the sign-in message in your wallet. Signing in and playing costs no SOL.
-4. Start a game, make five picks and open your result. Your profile shows your past games and your leaderboard position.
+<p>
+  <img src="docs/screenshots/1-home.png" width="200" alt="Home screen after wallet sign-in">
+  <img src="docs/screenshots/2-matchup.png" width="200" alt="Matchup revealed with both market caps and CoinGecko attribution">
+  <img src="docs/screenshots/3-result.png" width="200" alt="Game result with points and weekly rank">
+  <img src="docs/screenshots/4-leaderboard.png" width="200" alt="Weekly leaderboard">
+</p>
 
-Open your own profile to set a public nickname or enter a Seeker ID such as `yourname.skr`. The server checks a .skr domain against your connected wallet on Solana mainnet. Clear the name to show your wallet address again. [Solana Mobile Seeker ID](https://docs.solanamobile.com/solana-mobile-stack/seeker-id)
+Built for the [Long Tail hackathon](https://superteam.fun/earn/listing/long-tail-seeker-mobile-apps-with-coingecko-data) (CoinGecko API × Superteam), Seeker Mobile Apps track. This is a new project: everything here was built during the hackathon, starting 1 Dec 2026, from the official Solana Mobile Kotlin template.
 
-The English game interface centers both token choices around a VS divider. After the server confirms a pick, a correct answer triggers a brief firework and a missed pick shakes the selected card. Android’s animation setting controls the effects. Both outcomes also appear as static text and icons. The wallet and Android manage their own confirmation and installation screens.
+## How to play
 
-The public APK uses Android's system HTTPS trust store. The production API, database and APK download run on managed hosting independently of the development Mac. [Server health](https://cap-duel-seeker.affiliatewebclub.chatgpt.site/health)
+1. Install the APK and open **Cap Duel**.
+2. Tap **Sign in with Seeker** and approve the sign-in message in your wallet.
+3. Start a game. For each matchup, tap the token you think has the higher market cap. After each pick you see both caps and the gap between them.
+4. Five matchups, one point per correct pick. The first matchup usually has a wide gap; the last one is a close call within 15%.
+5. Open **Leaderboard** for this week and all time, and **Profile** for your history, accuracy and daily streak. Set a public nickname or claim your Seeker ID such as `yourname.skr`.
 
-## Project layout
+## How Solana Mobile is used
 
-- `android/` contains the Kotlin Compose app, based on the official Solana Mobile template, with wallet sign-in through Seeker Connect.
-- `server/` contains the Node.js and SQLite API, game rules, daily market snapshots and wallet authentication. [API contract and tests](server/README.md)
-- `hosted/` contains the production Worker, D1 schema migrations, R2 download handler and cutover tools. [Deployment notes](hosted/README.md)
-- `ops/` and `scripts/` contain the LAN HTTPS gateway, macOS login service and signed release build.
+- **Official template.** The app is a native Kotlin + Jetpack Compose app scaffolded from the Solana Mobile Kotlin template (`npx solana-mobile create`). No web views or wrappers.
+- **Seeker Connect / Mobile Wallet Adapter.** Sign-in uses the Seeker Connect SDK (`com.solanamobile:seeker-connect` 0.2.0). On a Seeker it targets the device's certified wallet; on any other Android phone or emulator it falls back to Mobile Wallet Adapter, so it also works with [Fake Wallet](https://github.com/solana-mobile/mobile-wallet-adapter/releases).
+- **Sign In With Solana.** The server issues a one-time SIWS challenge bound to its domain. The wallet signs it, the server checks the exact message bytes, the Ed25519 signature, the nonce and the expiry, and only then opens a session for that wallet address. Game actions use that session.
+- **App identity.** The server publishes Digital Asset Links at `/.well-known/assetlinks.json`, so wallets can verify that the sign-in request really comes from this app.
+- **Seeker ID.** Players can show a `.skr` name. The server resolves it on Solana mainnet with `@solana-mobile/skr-domain` and accepts it only if it belongs to the signed-in wallet, then re-checks it periodically.
 
-**Market data.** The server combines the global top 100 by USD market cap with the original Solana collection once per UTC day, removes duplicate listing IDs, and keeps historical snapshots for games in progress and past results. New games preferentially open with a twofold or larger gap and end with a pair within 15% when the snapshot allows. Gaps of 2× or more display as a multiple. Smaller gaps display as a percentage of the smaller cap. The client receives the values after each pick. The backend can use the public API or a key supplied through the variables in `server/.env.example`. For the Mac service, put the key in `~/Library/Application Support/CapDuelBeta/server.env` and rerun the install command. [CoinGecko market data](https://docs.coingecko.com/reference/coins-markets)
+## How CoinGecko API is used
 
-**Token logos.** This build bundles the CoinGecko artwork for the 126 distinct listings in its release snapshot. The app can load and cache logos for new entrants from CoinGecko. Cards and game reviews use the listing ID to choose the logo, including separate artwork for staking tokens. [Artwork sources by token](android/token-artwork.csv)
+- **Endpoint:** [`/coins/markets`](https://docs.coingecko.com/reference/coins-markets). Once per UTC day the server takes the global top 100 by USD market cap plus a fixed list of Solana ecosystem tokens, merges them by CoinGecko ID and drops missing or zero caps.
+- **Daily snapshot.** A Cloudflare Cron Trigger takes the snapshot at 00:05 UTC and stores it in D1. Every game that day uses the same snapshot, so all players get a fair, comparable pool. Past games keep their original snapshot for reviews.
+- **Matchmaking from the data.** The server picks pairs from the snapshot: it prefers a 2× or larger gap for the opener and a pair within 15% for the final. Gaps of 2× or more are shown as a multiple, smaller gaps as a percentage.
+- **Token logos** come from CoinGecko's image CDN. The release bundles the artwork for the snapshot's tokens and caches new entrants. [Artwork sources](android/token-artwork.csv)
+- **The API key never ships in the APK.** The app talks only to our backend. The backend calls CoinGecko with a key stored as a Cloudflare Worker secret. No key is in this repository.
+- **Attribution.** "Data provided by CoinGecko", linked to coingecko.com, appears next to the market data on the game and review screens and on the download page.
 
-**Interface assets.** The home screen features an original coin-duel illustration. The tab bar and player screens use Lucide icons, and display headings use Barlow Condensed. The APK includes their [license notices](android/app/src/main/assets/licenses/).
+## Architecture
 
-**Wallet sign-in.** The server issues a one-time Sign In With Solana challenge, verifies the Ed25519 signature and creates a session for that wallet address. Game actions use that session. [Seeker Connect](https://docs.solanamobile.com/solana-mobile-stack/seeker-connect-quickstart)
+| Folder | What it is |
+|---|---|
+| `android/` | Kotlin Compose app: wallet sign-in, game, leaderboard, profile |
+| `hosted/` | Production API: Cloudflare Worker + D1 database, migrations, daily cron. [Deployment notes](hosted/README.md) |
+| `server/` | The same API as a Node.js + SQLite server for local development, with the shared game rules and tests. [API contract](server/README.md) |
+| `scripts/`, `ops/` | APK build and signing script, optional LAN development setup |
 
-## Build the public APK
+## Run it yourself
 
-Run `./scripts/build-apk.sh https://cap-duel-seeker.affiliatewebclub.chatgpt.site` on the signing Mac. It writes `dist/cap-duel-public.apk`. Keep the original signing key for future updates.
+### Judges: try the APK on an emulator
 
-## Run a separate LAN development build on macOS
+1. Start an Android emulator (API 26+).
+2. Install Fake Wallet and Cap Duel:
+   ```sh
+   adb install fakewallet-v1-release.apk   # from the solana-mobile/mobile-wallet-adapter releases
+   adb install cap-duel.apk                # from this repo's latest release
+   ```
+3. Open Cap Duel, tap **Sign in with Seeker**, then **Sign in** in Fake Wallet. Start a game.
 
-Install Node.js with `node:sqlite` (tested on 22.23), the Android SDK, JDK 21, OpenSSL 3 and Python 3. Set `ANDROID_HOME` if your SDK is installed in a custom location. The build uses Android Studio's JDK when available. For an intentional local test, enable the separate LAN service and run the following in the project root.
+### Deploy your own backend (Cloudflare free plan)
+
+Requires Node.js 22 and a Cloudflare account.
 
 ```sh
-launchctl enable "gui/$(id -u)/com.cooper.capduel.beta"
-python3 scripts/local-beta.py --install
-./scripts/build-local-apk.sh
+npm ci --prefix hosted
+cd hosted
+npx wrangler d1 create cap-duel                     # put the database_id into wrangler.jsonc
+npx wrangler d1 migrations apply cap-duel --remote
+npx wrangler secret put COINGECKO_DEMO_API_KEY      # or COINGECKO_PRO_API_KEY
+npx wrangler deploy                                 # set PUBLIC_ORIGIN in wrangler.jsonc to your Worker URL
 ```
 
-For a specific IPv4 address, pass `--ip <address>` to the Python script and the same address as the first argument to the build script. If the Mac changes IP, rerun both commands and update the app on the phone. Future updates must use the same signing key.
-
-An enabled LAN service starts when the macOS user logs in. The SQLite database, APK signing key, TLS keys and service log live under `~/Library/Application Support/CapDuelBeta/`. Back up this directory when moving the project to a different Mac.
+### Run the API locally (Node.js)
 
 ```sh
-# Check this installation.
-curl --cacert "$HOME/Library/Application Support/CapDuelBeta/tls/ca.pem" https://192.168.1.126:9443/health
-# Stop the login service.
-launchctl bootout "gui/$(id -u)/com.cooper.capduel.beta"
+cd server
+cp .env.example .env        # add your CoinGecko key; no real keys are committed
+npm ci --omit=dev --ignore-scripts
+node --env-file=.env index.mjs
 ```
+
+See [`server/.env.example`](server/.env.example) for all variables.
+
+### Build the APK
+
+Install the Android SDK and JDK 21 (Android Studio's bundled JDK works), then build against your API:
+
+```sh
+cd android
+./gradlew :app:assembleDebug -PapiBaseUrl=https://your-worker.workers.dev
+```
+
+The release build is signed with `./scripts/build-apk.sh https://your-api-host`, which expects the project's signing key.
+
+### Tests
+
+```sh
+node --test server/test/*.test.mjs hosted/test/*.test.mjs
+```
+
+## Credits
+
+Market data provided by [CoinGecko](https://www.coingecko.com/?utm_source=cap-duel&utm_medium=referral). Icons by Lucide and Feather, display font Barlow Condensed; license notices ship in the APK under [`assets/licenses`](android/app/src/main/assets/licenses/). The original game specification is in [SPEC.md](SPEC.md) (in Russian).

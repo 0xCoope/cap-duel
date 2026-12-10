@@ -17,6 +17,12 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
@@ -110,9 +116,16 @@ internal fun whenText(iso: String): String {
     Text(text, color = Ink.soft, style = MaterialTheme.typography.bodyMedium)
 }
 
+// CoinGecko attribution guide: approved wording plus a link, next to the market data.
+private const val COINGECKO_URL = "https://www.coingecko.com/?utm_source=cap-duel&utm_medium=referral"
+
 @Composable internal fun SourceLine(snapshot: String? = null) {
-    Text(listOfNotNull("Data by CoinGecko API", snapshot?.let(::whenText)).joinToString("  ·  "),
-        color = Ink.soft, style = MaterialTheme.typography.labelSmall)
+    Text(buildAnnotatedString {
+        append("Data provided by ")
+        withLink(LinkAnnotation.Url(COINGECKO_URL,
+            TextLinkStyles(SpanStyle(color = Ink.text, textDecoration = TextDecoration.Underline)))) { append("CoinGecko") }
+        snapshot?.let { append("  ·  " + whenText(it)) }
+    }, color = Ink.soft, style = MaterialTheme.typography.labelSmall)
 }
 
 @Composable internal fun PrimaryAction(label: String, enabled: Boolean = true, onClick: () -> Unit) {
