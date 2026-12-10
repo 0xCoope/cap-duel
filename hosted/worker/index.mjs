@@ -105,7 +105,7 @@ export default {
       if (url.pathname === '/cap-duel.apk' && read) return await apk(request,env);
       if (read && (url.pathname === '/icon.png' || url.pathname === '/favicon.ico')) return iconResponse(request.method === 'HEAD');
       if (read && sitePages[url.pathname]) return new Response(request.method === 'HEAD' ? null : sitePages[url.pathname](),{headers:{'content-type':'text/html; charset=utf-8','cache-control':'public, max-age=300'}});
-      if (url.pathname === '/.well-known/assetlinks.json' && read) return json([{relation:['delegate_permission/common.handle_all_urls'],target:{namespace:'android_app',package_name:'com.cooper.seekermarketcap',sha256_cert_fingerprints:['42:B1:11:F7:36:3A:78:8A:DB:65:A0:13:20:6F:4E:53:57:75:69:81:83:E9:FB:39:7A:B8:D3:1D:E3:84:C3:53']}}]);
+      if (url.pathname === '/.well-known/assetlinks.json' && read) return json(appLinks);
       const db = primary(env.DB);
       if (__CAP_DUEL_MAINTENANCE__ && url.pathname.startsWith('/_ops/')) return await cutover(request,env,db,url.pathname);
       return json(await api(request,env,ctx,url,db));
@@ -125,4 +125,10 @@ export default {
   }
 };
 
+// Wallets verify the app against this list. com.cooper.capduel is the store build (store key);
+// the old beta package stays listed for copies installed before the rename.
+const appLinks = [
+  {relation:['delegate_permission/common.handle_all_urls'],target:{namespace:'android_app',package_name:'com.cooper.capduel',sha256_cert_fingerprints:['31:6A:25:76:00:88:47:AC:F3:BA:ED:A6:3A:C8:34:3C:82:0D:9C:C7:57:AD:05:C7:9F:BF:67:54:DD:25:7D:C5']}},
+  {relation:['delegate_permission/common.handle_all_urls'],target:{namespace:'android_app',package_name:'com.cooper.seekermarketcap',sha256_cert_fingerprints:['42:B1:11:F7:36:3A:78:8A:DB:65:A0:13:20:6F:4E:53:57:75:69:81:83:E9:FB:39:7A:B8:D3:1D:E3:84:C3:53']}}
+];
 const sitePages = {'/':() => landingPage(release),'/privacy':() => privacyPage,'/terms':() => termsPage};

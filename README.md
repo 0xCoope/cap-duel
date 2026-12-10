@@ -3,6 +3,8 @@
 **Two tokens. Which market cap is bigger?** Cap Duel is a native Android game for the Solana Seeker. Each game deals five head-to-head duels between real tokens from a daily CoinGecko snapshot, paired by the closest market caps. You get ten seconds per duel, faster right answers score more, and a Daily Duel gives every player the same five duels once a day. Sign in with your Solana wallet and climb today's, this week's and the all-time boards.
 
 - **Download APK:** [latest release](https://github.com/0xCoope/cap-duel/releases/latest) (`cap-duel.apk`, Android 8.0+)
+- **Solana dApp Store:** submitted as `com.cooper.capduel` (in review)
+- **Website:** [cap-duel.cap-duel-hosted.workers.dev](https://cap-duel.cap-duel-hosted.workers.dev) · [Privacy Policy](https://cap-duel.cap-duel-hosted.workers.dev/privacy) · [Terms of Use](https://cap-duel.cap-duel-hosted.workers.dev/terms)
 - **Demo video:** _link added after upload_
 - **Live API:** [health check](https://cap-duel.cap-duel-hosted.workers.dev/health)
 - **Network:** wallet sign-in uses **Solana devnet** (`solana:devnet`). Signing in and playing never sends a transaction and costs no SOL. Seeker ID (`.skr`) names are read from Solana **mainnet**.
@@ -11,7 +13,7 @@
   <img src="docs/screenshots/1-home.png" width="200" alt="Home screen with a fanned hand of token cards and the Daily Duel">
   <img src="docs/screenshots/2-matchup.png" width="200" alt="Duel revealed: both cards flipped, the winner stamped TRUMPS, CoinGecko attribution">
   <img src="docs/screenshots/3-result.png" width="200" alt="Score card with points per round and weekly rank">
-  <img src="docs/screenshots/4-leaderboard.png" width="200" alt="Today's Daily Duel leaderboard">
+  <img src="docs/screenshots/4-leaderboard.png" width="200" alt="All-time leaderboard">
 </p>
 
 Built for the [Long Tail hackathon](https://superteam.fun/earn/listing/long-tail-seeker-mobile-apps-with-coingecko-data) (CoinGecko API × Superteam), Seeker Mobile Apps track. This is a new project: everything here was built during the hackathon, starting 1 Dec 2026, from the official Solana Mobile Kotlin template.
