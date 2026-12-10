@@ -75,11 +75,11 @@ class DuelWidget : AppWidgetProvider() {
             if (PlayerSnapshot.dailyDone(context)) {
                 print(R.id.widget_title, "Done · ${PlayerSnapshot.score(context)}/5", 26f, 0xFFFFFFFF.toInt())
                 setTextViewText(R.id.widget_detail, "${PlayerSnapshot.points(context)} points today. A new deal lands at 00:00 UTC.")
-                setTextViewText(R.id.widget_play, "Free play")
+                print(R.id.widget_play, "Free play", 19f, 0xFF14161A.toInt())
             } else {
                 print(R.id.widget_title, "Daily Duel ready", 26f, 0xFFFFFFFF.toInt())
                 setTextViewText(R.id.widget_detail, "The same five duels for every player. Ten seconds each.")
-                setTextViewText(R.id.widget_play, "Play")
+                print(R.id.widget_play, "Play", 19f, 0xFF14161A.toInt())
             }
             setOnClickPendingIntent(R.id.widget_root, openApp(context))
             setOnClickPendingIntent(R.id.widget_play, openApp(context))

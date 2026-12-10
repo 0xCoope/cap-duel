@@ -40,7 +40,7 @@ internal fun Modifier.paper(shape: Shape = RoundedCornerShape(18.dp), elevation:
         .clip(shape).background(Ink.paper).border(1.5.dp, edge, shape)
 
 @Composable internal fun TopBar(trailing: @Composable RowScope.() -> Unit = {}) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
         Image(painterResource(R.drawable.duel_coins), contentDescription = null, modifier = Modifier.size(42.dp, 26.dp))
         Spacer(Modifier.width(8.dp))
         Text("CAP DUEL", style = cardStyle.copy(fontSize = 25.sp, lineHeight = 26.sp, letterSpacing = .6.sp), color = Ink.onMat,
@@ -112,6 +112,17 @@ private const val COINGECKO_URL = "https://www.coingecko.com/?utm_source=cap-due
     Column(modifier.semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(1.dp)) {
         Text(value, color = Ink.ink, style = cardStyle.copy(fontSize = 30.sp, lineHeight = 32.sp), maxLines = 1)
         Text(label.uppercase(), color = Ink.inkSoft, style = tagStyle)
+    }
+}
+
+/** A label-value stat row printed in the card style. */
+@Composable internal fun CardStatRow(label: String, value: String, big: Boolean = false) {
+    Row(Modifier.fillMaxWidth().then(if (big) Modifier.clip(RoundedCornerShape(6.dp)).background(Ink.paperShade) else Modifier)
+        .padding(horizontal = 8.dp, vertical = if (big) 5.dp else 2.dp)
+        .semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically) {
+        Text(label, style = tagStyle, color = Ink.inkSoft, modifier = Modifier.weight(1f), maxLines = 1)
+        Text(value, style = cardStyle.copy(fontSize = if (big) 22.sp else 18.sp, lineHeight = if (big) 24.sp else 20.sp),
+            color = Ink.ink, maxLines = 1)
     }
 }
 

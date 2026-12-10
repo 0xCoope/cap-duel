@@ -21,6 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -76,6 +77,15 @@ private fun easeOut(t: Float) = 1f - (1f - t) * (1f - t) * (1f - t)
         }
         .shadow((8 + 10 * lift).dp, shape, ambientColor = Ink.shadow, spotColor = Ink.shadow)
         .clip(shape).background(Ink.paper)
+        .drawWithContent {
+            drawContent()
+            val t = reveal.segment(.55f, 1f)
+            if (winner && cap != null && t > 0f && t < 1f) {
+                val x = -size.width + t * size.width * 2.4f
+                drawRect(Brush.linearGradient(listOf(Color.Transparent, Color.White.copy(alpha = .6f), Ink.foil.copy(alpha = .35f),
+                    Color.Transparent), start = Offset(x, 0f), end = Offset(x + size.width * .7f, size.height)))
+            }
+        }
         .border(if (picked) 3.dp else 1.5.dp, edge, shape)
         .clickable(interaction, LocalIndication.current, enabled = enabled, role = Role.Button, onClick = onTap)
         .clearAndSetSemantics { contentDescription = spoken }
@@ -84,7 +94,13 @@ private fun easeOut(t: Float) = 1f - (1f - t) * (1f - t) * (1f - t)
             BasicText(coin.symbol, maxLines = 1,
                 style = cardStyle.copy(color = Ink.ink, fontSize = 28.sp, lineHeight = 30.sp),
                 autoSize = TextAutoSize.StepBased(minFontSize = 14.sp, maxFontSize = 28.sp, stepSize = 1.sp))
-            ArtWindow(coin, Modifier.fillMaxWidth().weight(1f))
+            // The stamp lands along the bottom of the art window, below the logo, so the token stays in view.
+            Box(Modifier.fillMaxWidth().weight(1f).zIndex(1f)) {
+                ArtWindow(coin, Modifier.fillMaxSize())
+                if (winner && cap != null) {
+                    Stamp("TRUMPS", reveal.segment(.5f, .8f), Modifier.align(Alignment.BottomCenter).offset(y = (-8).dp))
+                }
+            }
             Text(coin.name, color = Ink.inkSoft, style = MaterialTheme.typography.labelMedium,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
             val countUp = easeOut(reveal.segment(0f, .55f))
@@ -95,11 +111,8 @@ private fun easeOut(t: Float) = 1f - (1f - t) * (1f - t) * (1f - t)
             StatRow("RANK", stats?.rank?.let { "#$it" }, reveal.segment(.26f, .56f))
         }
         if (picked) {
-            Tag("Your pick", if (missed) Ink.red else Ink.signal, if (missed) Ink.onMat else Ink.ink,
+            Tag("Your pick", if (missed) Ink.redInk else Ink.signal, if (missed) Ink.onMat else Ink.ink,
                 Modifier.align(Alignment.TopEnd).padding(top = 10.dp, end = 10.dp))
-        }
-        if (winner && cap != null) {
-            Stamp("TRUMPS", reveal.segment(.5f, .8f), Modifier.align(Alignment.Center).offset(y = (-14).dp))
         }
     }
 }
@@ -126,8 +139,11 @@ private fun easeOut(t: Float) = 1f - (1f - t) * (1f - t) * (1f - t)
         }
         .border(1.dp, Ink.foil, shape),
         contentAlignment = Alignment.Center) {
-        Box(Modifier.shadow(6.dp, CircleShape, ambientColor = Ink.shadow, spotColor = Ink.shadow)) {
-            TokenLogo(coin.id, 64.dp, coin.image, coin.symbol, CircleShape)
+        BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            val logo = minOf(76.dp, maxHeight * .6f, maxWidth * .6f)
+            Box(Modifier.shadow(6.dp, CircleShape, ambientColor = Ink.shadow, spotColor = Ink.shadow)) {
+                TokenLogo(coin.id, logo, coin.image, coin.symbol, CircleShape)
+            }
         }
     }
 }
@@ -136,16 +152,16 @@ private fun easeOut(t: Float) = 1f - (1f - t) * (1f - t) * (1f - t)
     val rowModifier = if (big) Modifier.clip(RoundedCornerShape(6.dp)).background(Ink.paperShade)
         .padding(horizontal = 6.dp, vertical = 4.dp) else Modifier.padding(horizontal = 6.dp)
     Row(Modifier.fillMaxWidth().then(rowModifier), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, style = tagStyle.copy(fontSize = 9.5.sp, letterSpacing = .6.sp), color = Ink.inkSoft,
+        Text(label, style = tagStyle.copy(fontSize = 11.sp, letterSpacing = .5.sp), color = Ink.inkSoft,
             maxLines = 1, modifier = Modifier.weight(1f))
         val faceUp = value != null && flip >= .5f
         val turn = if (value == null) 0f else if (faceUp) (1f - (flip - .5f) * 2f) * -90f else flip * 2f * 90f
         Box(Modifier.graphicsLayer { rotationX = turn; cameraDistance = 14f * density }, contentAlignment = Alignment.CenterEnd) {
             if (faceUp) {
                 Text(value, color = tone, maxLines = 1,
-                    style = cardStyle.copy(fontSize = if (big) 19.sp else 14.sp, lineHeight = if (big) 20.sp else 16.sp))
+                    style = cardStyle.copy(fontSize = if (big) 22.sp else 16.sp, lineHeight = if (big) 23.sp else 18.sp))
             } else {
-                FaceDown(if (big) 58.dp else 40.dp, if (big) 15.dp else 11.dp)
+                FaceDown(if (big) 60.dp else 42.dp, if (big) 17.dp else 12.dp)
             }
         }
     }

@@ -1,0 +1,379 @@
+---
+name: Cap Duel
+description: Market-cap duels dealt as printed stat cards on a royal-blue play mat.
+colors:
+  mat: "#2340FF"
+  mat-deep: "#1A2FC4"
+  mat-shade: "#15259A"
+  mat-line: "#4F67FF"
+  on-mat: "#FFFFFF"
+  on-mat-soft: "#D6DCFF"
+  paper: "#F2F2F0"
+  paper-shade: "#E2E4E8"
+  ink: "#14161A"
+  ink-soft: "#4A505C"
+  foil: "#C9CED6"
+  signal: "#FFD400"
+  red: "#E5322D"
+  red-ink: "#C21F1A"
+  shadow: "#07104F"
+typography:
+  display:
+    fontFamily: "Archivo Italic"
+    fontSize: "88sp"
+    fontWeight: 900
+    lineHeight: "84sp"
+    letterSpacing: "-1sp"
+    fontVariation: "'wght' 900, 'wdth' 62"
+  headline-large:
+    fontFamily: "Archivo Italic"
+    fontSize: "44sp"
+    fontWeight: 900
+    lineHeight: "44sp"
+    letterSpacing: "-0.5sp"
+    fontVariation: "'wght' 900, 'wdth' 62"
+  headline-medium:
+    fontFamily: "Archivo Italic"
+    fontSize: "34sp"
+    fontWeight: 900
+    lineHeight: "36sp"
+    letterSpacing: "-0.3sp"
+    fontVariation: "'wght' 900, 'wdth' 62"
+  headline-small:
+    fontFamily: "Archivo Italic"
+    fontSize: "26sp"
+    fontWeight: 900
+    lineHeight: "28sp"
+    fontVariation: "'wght' 900, 'wdth' 62"
+  title-large:
+    fontFamily: "Archivo"
+    fontSize: "19sp"
+    fontWeight: 700
+    lineHeight: "25sp"
+    fontVariation: "'wght' 700, 'wdth' 100"
+  title-medium:
+    fontFamily: "Archivo"
+    fontSize: "16sp"
+    fontWeight: 600
+    lineHeight: "22sp"
+    fontVariation: "'wght' 600, 'wdth' 100"
+  body-large:
+    fontFamily: "Archivo"
+    fontSize: "16sp"
+    fontWeight: 400
+    lineHeight: "24sp"
+  body-medium:
+    fontFamily: "Archivo"
+    fontSize: "14sp"
+    fontWeight: 400
+    lineHeight: "20sp"
+  body-small:
+    fontFamily: "Archivo"
+    fontSize: "12sp"
+    fontWeight: 400
+    lineHeight: "17sp"
+  label-large:
+    fontFamily: "Archivo"
+    fontSize: "15sp"
+    fontWeight: 600
+    lineHeight: "20sp"
+  label-medium:
+    fontFamily: "Archivo"
+    fontSize: "12sp"
+    fontWeight: 600
+    lineHeight: "16sp"
+    letterSpacing: "0.2sp"
+  label-small:
+    fontFamily: "Archivo"
+    fontSize: "11sp"
+    fontWeight: 500
+    lineHeight: "15sp"
+    letterSpacing: "0.2sp"
+  tag:
+    fontFamily: "Archivo"
+    fontSize: "11sp"
+    fontWeight: 700
+    lineHeight: "14sp"
+    letterSpacing: "1sp"
+    fontVariation: "'wght' 700, 'wdth' 75"
+rounded:
+  facedown: "3dp"
+  genesis: "4dp"
+  tag: "5dp"
+  stat-row: "6dp"
+  chip: "7dp"
+  stamp: "8dp"
+  mini-card: "10dp"
+  window: "12dp"
+  button: "14dp"
+  card: "18dp"
+  score-card: "20dp"
+  pill: "50%"
+spacing:
+  hairline: "1dp"
+  xs: "4dp"
+  card-gap: "6dp"
+  sm: "8dp"
+  card-inset: "10dp"
+  md: "12dp"
+  lg: "16dp"
+  gutter: "18dp"
+  page-bottom: "24dp"
+components:
+  button-primary:
+    backgroundColor: "{colors.signal}"
+    textColor: "{colors.ink}"
+    typography: "{typography.headline-small}"
+    rounded: "{rounded.button}"
+    height: "56dp"
+  button-primary-disabled:
+    backgroundColor: "{colors.mat-shade}"
+    textColor: "{colors.on-mat-soft}"
+  button-secondary:
+    backgroundColor: "transparent"
+    textColor: "{colors.on-mat}"
+    typography: "{typography.label-large}"
+    rounded: "{rounded.button}"
+    height: "52dp"
+  button-text:
+    textColor: "{colors.on-mat}"
+    typography: "{typography.label-large}"
+    height: "48dp"
+  trading-card:
+    backgroundColor: "{colors.paper}"
+    textColor: "{colors.ink}"
+    rounded: "{rounded.card}"
+    padding: "10dp"
+  paper-panel:
+    backgroundColor: "{colors.paper}"
+    textColor: "{colors.ink}"
+    rounded: "{rounded.card}"
+    padding: "16dp"
+  tag:
+    backgroundColor: "{colors.signal}"
+    textColor: "{colors.ink}"
+    typography: "{typography.tag}"
+    rounded: "{rounded.tag}"
+    padding: "3dp 7dp"
+  tag-missed:
+    backgroundColor: "{colors.red}"
+    textColor: "{colors.on-mat}"
+  stamp:
+    backgroundColor: "{colors.signal}"
+    textColor: "{colors.ink}"
+    rounded: "{rounded.stamp}"
+    padding: "3dp 12dp"
+  vs-seal:
+    backgroundColor: "{colors.signal}"
+    textColor: "{colors.ink}"
+    rounded: "{rounded.pill}"
+    size: "54dp"
+  card-back:
+    backgroundColor: "{colors.mat-deep}"
+    textColor: "{colors.signal}"
+    rounded: "{rounded.mini-card}"
+  nav-bar:
+    backgroundColor: "{colors.mat-shade}"
+    textColor: "{colors.on-mat-soft}"
+    typography: "{typography.label-medium}"
+    height: "58dp"
+  nav-item-active:
+    backgroundColor: "{colors.signal}"
+    textColor: "{colors.ink}"
+    rounded: "{rounded.pill}"
+  segmented-selected:
+    backgroundColor: "{colors.signal}"
+    textColor: "{colors.ink}"
+    rounded: "{rounded.mini-card}"
+---
+
+# Design System: Cap Duel
+
+Source of truth: `android/app/src/main/java/com/cooper/seekermarketcap/Theme.kt` (`Ink`, `CardFace`, `LabelFace`, `UiFace`, `gameTypography`). Recorded from the shipped 0.6.0 build. If the code and this file disagree, the code wins, and this file should be updated to match it.
+
+## Overview
+
+**Creative North Star: "Stat Card Showdown"**
+
+Every duel is two collectible stat cards dealt onto a royal-blue play mat. Things on the mat are physical objects: printed paper cards with a foil-silver edge, card backs with a lattice and a yellow CD monogram, a round VS seal, a rubber TRUMPS stamp. The mat is the screen and never gets covered by a "surface". Anything you read sits either directly on the mat in white, or on paper in ink.
+
+Signal yellow means "your move" or "you won": the primary button, the selected tab, a right pick, the stamp. Red only marks a wrong play or an error. Type has two voices from one variable family. Names, numbers and headlines are printed in Archivo at black weight, extra-condensed width and italic. Everything you read is in Archivo at regular width.
+
+**Key Characteristics:**
+- A royal-blue radial mat (lit at 38% height, darker toward the edges) under every screen, the share card and the widget.
+- Paper cards with an 18dp die-cut corner, a 1.5dp foil edge and a soft navy shadow.
+- Signal yellow for exactly one next action per view, plus win states.
+- Stats print face down as hatched bars and flip over on reveal.
+- Sound and haptics on every decisive beat, and both can be switched off.
+
+## Colors
+
+A saturated blue field with one hot accent, plus paper and ink for content.
+
+### Primary
+- **Royal Mat** (`mat`): the play mat, the score-card header band, the selected reminder hour, focused fields, the notification accent color.
+- **Mat Deep** (`mat-deep`): the mat's edge falloff, card backs, face-down stat bars.
+- **Mat Shade** (`mat-shade`): the bottom navigation, segmented-control trays, the fuse track, disabled primary buttons.
+- **Mat Line** (`mat-line`): hatching on card backs and face-down stats, inactive pager dots, disabled outline borders (2.7:1 on mat-shade, used for disabled states only).
+
+### Secondary
+- **Signal Yellow** (`signal`): primary buttons, the active nav pill, the selected segment, the VS seal, the TRUMPS stamp, right-pick chips, the picked-card edge, the fuse fill, the PERFECT/FINAL label on the score card. Ink on signal: 12.7:1.
+
+### Tertiary
+- **Foul Red** (`red`): fills only, for a wrong pick: the missed-card edge, missed round chips, the error panel edge, the fuse in its last 3 s. White on red measures 4.35:1, below AA for small text, so white on red is for icons (the Close glyph) only. Text on a red fill uses red-ink (`#C21F1A`, about 6:1 with white), as the missed "Your pick" tag does.
+- **Red Ink** (`red-ink`): red text on paper ("Not this time", errors, negative 24h change), 5.35:1 on paper.
+
+### Neutral
+- **On Mat** (`on-mat`): headlines and primary text on the mat (6.5:1 on mat, 9.3:1 on mat-deep).
+- **On Mat Soft** (`on-mat-soft`): secondary text on the mat, the attribution line, inactive nav labels (4.78:1 on mat).
+- **Paper** (`paper`): card stock for trading cards, panels, list rows and dialogs.
+- **Paper Shade** (`paper-shade`): the market-cap stat strip, the unplayed round chip, the art-window falloff, avatar tiles.
+- **Ink** (`ink`): text on paper and on yellow (16:1 on paper).
+- **Ink Soft** (`ink-soft`): secondary text and stat labels on paper (7.2:1).
+- **Foil** (`foil`): the card edge, the art-window border and halftone dots, dividers on paper. Decorative only, never text (1.4:1 on paper).
+- **Shadow Navy** (`shadow`): ambient and spot color for every elevation. Shadows on the mat are navy, never black.
+
+### Named Rules
+**The One Hot Color Rule.** Signal yellow marks the single next action on a view and the win states. Two yellow buttons never share a view: a second action is the outlined white secondary.
+
+**The Red Means Wrong Rule.** Red appears only for a wrong pick, an error or the last three seconds of the fuse. It never decorates. A loss is always shown with a word or an icon alongside the red (Close glyph, "Not this time", "Time's up").
+
+## Typography
+
+**Display Font:** Archivo Italic, variable (`res/font/archivo_italic.ttf`), as `CardFace` at wght 900, wdth 62
+**Body Font:** Archivo, variable (`res/font/archivo.ttf`), as `UiFace` at wdth 100, wght 400/500/600/700
+**Label Font:** Archivo as `LabelFace` at wdth 75, wght 700/800
+
+**Character:** It reads like a printed trading card. The black, extra-condensed italic is the numbers and names printed on the card face, and the regular-width roman is the rules text on the back.
+
+### Hierarchy
+- **Display** (CardFace, 88/84sp): the score on the result card only.
+- **Headline** (CardFace, 44, 34 and 26sp): screen titles ("Which cap is bigger?"), the points total, panel titles ("Daily Duel", the verdict). `cardStyle` sizes for inline card printing: token symbol 28sp (auto-shrinks to 14), the market-cap value 19sp, other stats 14sp, button labels 21sp, the wordmark 25sp, the VS seal 22sp, the stamp 24sp.
+- **Title** (UiFace 700 19sp, 600 16sp): section headers on paper ("Feel", "Daily reminder") and list-row names.
+- **Body** (UiFace 400, 16, 14 and 12sp): explanations, the comparison sentence, the detail lines.
+- **Label** (UiFace 600/500, 15, 12 and 11sp): button labels for secondary and text actions, nav labels, the attribution line.
+- **Tag** (LabelFace 700, 11sp, +1sp tracking, uppercase): stat labels (MARKET CAP, POINTS) and state tags. On the card face the stat label is 11sp with +0.5sp tracking; values are 16sp CardFace, the market cap 22sp.
+
+### Named Rules
+**The Printed Number Rule.** A number that matters (score, points, cap, price, rank, seconds, streak) is set in CardFace. Running text and controls are set in UiFace. Don't set sentences in CardFace beyond one short headline line.
+
+## Layout
+
+The app is a single column, edge to edge, inside `WindowInsets.safeDrawing`. Scroll pages use an 18dp side gutter, 8dp top and 24dp bottom padding, with a 16dp vertical rhythm between blocks. Panels pad 16dp inside with 8dp between lines. The play screen uses a 16dp gutter and fills the viewport (`SpaceBetween`): the header row (round pips left, points right, min 40dp), the fuse, the question, then the two cards side by side with a 12dp gap. The cards are each about 46% wide, with an aspect ratio of 0.5 on viewports taller than 720dp and 0.58 otherwise, tilted +1.5° and -1.5° toward each other. The VS seal sits 64dp down over the gap. The verdict, the next action and the attribution line are pinned to the bottom above the nav. Card interiors pad 10dp with 6dp between rows.
+
+## Elevation & Depth
+
+Depth is physical. Paper objects cast a soft navy shadow (Compose `shadow`, ambient and spot `shadow`) onto the mat. Nothing is glassy or blurred, and nothing glows. The mat itself has a radial light falloff instead of a shadow.
+
+### Shadow Vocabulary
+- **List row** (4dp): leaderboard and history rows (8dp for your own row), the error banner.
+- **Button / small object** (6dp): the enabled primary button, the stamp, the token logo inside the art window, mini logo cards.
+- **Card at rest** (8dp): trading cards, paper panels, the VS seal.
+- **Winner lift** (8 → 18dp): the winning card during the reveal.
+- **Score card** (12dp): the result card, tilted -1.2°.
+- **Share bitmap**: a navy offset shadow (+8, +22 px, `#07104F` at 33% alpha) under the printed card.
+
+### Named Rules
+**The Navy Shadow Rule.** Every shadow uses `Ink.shadow` (#07104F), never black, so cards read as sitting on blue felt. A disabled primary button drops its shadow to 0.
+
+## Shapes
+
+Everything has die-cut rounded corners and there are no sharp rectangles. The family: 18dp for cards and panels, 20dp for the score card, 14dp for buttons, list rows and segmented trays, 12dp for art windows and error banners, 10dp for mini cards, segments and hour tiles, 7–8dp for round chips and the stamp, 4–5dp for tags and pips, and full pills for the nav highlight, the fuse and the VS seal. Paper always carries a 1.5dp edge (foil at rest, yellow 3dp when picked, red when missed or erroring). Flat yellow and red pieces carry a 1–2.5dp ink stroke (round chips, the stamp, the VS seal). Small tilts (-12° to +10°) are part of the language for dealt objects, never for text blocks or controls.
+
+## Components
+
+### Buttons
+- **Primary** (`PrimaryAction`): a full-width signal-yellow slab, 56dp minimum, 14dp corners, a 6dp navy shadow, with a CardFace 21sp label. Disabled: mat-shade fill, on-mat-soft label, no shadow. Loading uses a disabled state with a progress label ("Waiting for wallet…").
+- **Secondary** (`SecondaryAction`): an outlined 1.5dp white border on the mat, transparent, 52dp, with a UiFace label-large label. Disabled: the border turns `mat-line` and the label `on-mat-soft`.
+- **Text** (`TextAction`): an underlined label-large label, 48dp minimum height, for low-weight options (How to play, Skip, Edit display name).
+- **Pressed:** Material ripple on buttons. Trading cards scale to 0.96.
+
+### Trading Card (signature)
+A paper card with an 18dp corner. From the top: the token symbol (CardFace 28sp), an art window (12dp, radial white to paper-shade with a foil halftone denser toward the corners) holding the 64dp CoinGecko logo on a 6dp shadow, the token name (label-medium, ink-soft), then four stat rows: MARKET CAP on a paper-shade strip, then PRICE, 24H and RANK.
+- **Idle:** stats print face down as mat-deep bars hatched in mat-line (58×15dp for the cap, 40×11dp for the others), with a foil edge 1.5dp.
+- **Pressed:** scale 0.96.
+- **Picked:** a 3dp signal edge and a "Your pick" tag top-right.
+- **Missed:** a red edge and a red-ink "Your pick" tag (white text, about 6:1).
+- **Winner:** the TRUMPS stamp lands over the art window, and the card lifts, straightens and comes to the front.
+- **Disabled:** not clickable after a pick, while a pick is locking in, or while busy. It looks unchanged and the body line says "Locking in your pick…".
+- **Accessibility:** one merged description: name, symbol, cap, "Bigger", "Your pick".
+
+### Reveal Motion
+One `Animatable` drives 0 → 1 over 1300ms, linear; each beat applies its own ease-out inside its segment, so every beat is visible at full length. The beats are segments of that progress:
+- **Stats flip** (0–0.56): staggered X-axis flips (camera distance 14). MARKET CAP 0–.30, PRICE .10–.40, 24H .18–.48, RANK .26–.56. Each turns face up at its halfway point.
+- **Cap count-up** (0–0.55): the displayed cap runs from 35% to 100% of its value with a cubic ease-out.
+- **Stamp** (0.5–0.8): rotated -9°, scaling from 1.9 to 1.0 with a cubic ease-out, fading in by its midpoint. It lands along the bottom of the winner's art window, below the logo, so the token stays in view.
+- **Foil sheen** (0.55–1): a white-to-foil diagonal band sweeps once across the winning card as the stamp lands.
+- **Winner lift** (0.45–0.85): translate -10dp, scale +3%, tilt to 0°, shadow 8 → 18dp, z on top.
+- **Reduced motion:** when `ValueAnimator.areAnimatorsEnabled()` is false, the progress snaps to 1. A resumed reveal starts at 1.
+- **Elsewhere:** onboarding pages slide in a quarter-width and fade over 320ms, and fade out over 160ms.
+
+### Sound & Haptics (`GameFeel`)
+Synthesized WAVs in `res/raw` (made by `tools/make_sounds.py`), played on a SoundPool with game usage:
+- **Tap:** a card is played. Haptic: VIRTUAL_KEY.
+- **Tick:** at 3, 2 and 1 s left. Haptic: CLOCK_TICK.
+- **Correct / Wrong:** when the stamp lands (progress 0.5); immediately when motion is reduced. Haptic: CONFIRM / REJECT on API 30+, VIRTUAL_KEY / LONG_PRESS below.
+- **Finish:** once, on the result screen. Haptic: LONG_PRESS.
+
+Sound and haptics have separate switches in Profile → Feel, persisted.
+
+### Play-Mat Pieces
+- **VS Seal:** a 54dp yellow disc, a 2.5dp ink ring, rotated -10°, an 8dp shadow, hidden from accessibility.
+- **Fuse Bar:** a 10dp pill on a mat-shade track. The fill is signal and turns red at 3 s or less. The seconds counter is in CardFace 22sp (yellow when urgent). After a pick it freezes at the time you played.
+- **Round Pips:** five 19×27dp mini cards. Played rounds are yellow with a Check or red with a Close, the current round is a card back with a yellow frame, and future rounds are card backs at 45% alpha with a mat-line frame.
+- **Card Back:** mat-deep with a mat-line lattice, a foil edge, an inset frame (yellow by default) and a CD monogram in CardFace.
+- **Fanned Hand:** five 78×108dp mini logo cards fanned at 8° steps from a bottom pivot, with the middle card on top.
+
+### Cards / Containers
+- **PaperPanel:** paper with an 18dp corner, an 8dp shadow, 16dp padding and a foil edge. The edge becomes signal for a right verdict and red for a wrong one or an error.
+- **Player Card** (Home): the player's own collectible card, paper with a foil edge and a +0.8° tilt. Avatar, display name (or short wallet), the Genesis foil badge for holders, then label-value stat rows printed like a token's: DAY STREAK (highlighted strip), POINTS THIS WEEK, WEEKLY RANK. Tapping it opens Profile.
+- **Score Card:** a 20dp corner, a 12dp shadow, a -1.2° tilt and a mat header band (mode label in white, PERFECT/FINAL in signal). The score is in display, the round chips (34×44dp, 7dp) sit below, then a foil divider, then stats, then attribution on paper.
+- **List rows:** paper with a 14dp corner and a 4dp shadow, 60–62dp minimum. A rank block (paper-shade, signal for the podium), a name, then CardFace points. Your own row has a signal edge and an 8dp shadow.
+
+### Chips & Tags
+- **Tag:** an uppercase LabelFace stamp on signal with a 5dp corner (red for a miss). Only for state or mode: Your pick, Daily, Daily Duel, +points, Time's up, Right pick.
+- **Genesis Badge:** a foil gradient (foil → white → foil → #B8BEC8) with a 1dp ink-soft stroke and a 4dp corner, "SEEKER GENESIS" or "GENESIS".
+- **Streak Chip:** a mat-shade pill with a yellow flame, the count in CardFace and "days" in label-small.
+- **Filter chip** ("Misses only"): Material FilterChip, mat-shade with an on-mat-soft border, signal when selected.
+
+### Inputs / Fields
+- **Display-name dialog:** a paper container with an outlined field and 12dp corners. Focused border, label and cursor are mat. The error line is in red-ink. The confirm button is mat-filled.
+- **Switches:** checked uses a signal thumb on a mat track. Unchecked uses an ink-soft thumb on paper-shade.
+
+### Navigation
+A bottom bar on mat-shade, edge to edge, padded by the bottom safe-drawing inset. It has three tabs (Play, Leaderboard, Profile), each 58dp minimum, with a 22dp Lucide-derived vector glyph and a label-medium label. Active: a signal pill behind an ink glyph, and an on-mat label. Inactive: on-mat-soft. The tabs are disabled while busy. The period switch (Today, Week, All time) is a mat-shade tray with a signal selected segment. System Back returns to Home from any other view and closes onboarding (`BackHandler`). Loading is a 3dp signal `LinearProgressIndicator` under the status bar, and a 3dp spacer holds the same space when idle. Errors show as a red-edged paper banner with "Try again", announced as a polite live region.
+
+### Attribution (`SourceLine`)
+Every view that shows market data carries "Data provided by CoinGecko". "CoinGecko" is an underlined link to coingecko.com with UTM referral parameters, and it is followed by the snapshot time once revealed. It uses label-small: on-mat-soft on the mat, or ink-soft with an ink link on paper. It appears on the play screen (above the nav), the score card, the review and the leaderboard. The share bitmap prints "Market data provided by CoinGecko".
+
+### Off-app surfaces
+- **Widget** (`res/layout/duel_widget.xml`): the mat as a radial drawable with 24dp corners and 16dp padding. Wordmark, streak and headline are printed as CardFace bitmaps. The detail line is a 13sp on-mat-soft TextView. A flexible spacer anchors the 48dp signal button to the bottom; its label is printed as a CardFace bitmap too, so no system font shows.
+- **Share card** (`Share.kt`): a 1080×1350 bitmap drawn at runtime. The mat, a CardFace wordmark, a paper score card tilted -1.5° with a mat header band, round chips with a drawn check or cross, then the tagline and CoinGecko credit.
+- **Reminder notification:** small icon `ic_stat_duel`, accent color mat.
+- **Launcher icon:** a radial mat background (#2E4BFF → mat-deep) with two stylized coins (Solana bars, Seeker S) facing each other, foil-rimmed ink discs, and a yellow bolt between them. There is also a monochrome layer.
+
+### Raster provenance
+- **Token logos:** CoinGecko CDN artwork, loaded at runtime from the API's image URL. The bundled fallback list is `android/token-artwork.csv` (id, symbol, source URL).
+- **Share card and widget type:** drawn at runtime with Canvas and the bundled Archivo font.
+- **Everything else:** the icons, launcher icon, card backs, halftone and hatching are vectors or drawn in code. There are no generated images in the build.
+
+## Do's and Don'ts
+
+### Do:
+- **Do** take colors from `Ink` and faces from `CardFace` / `LabelFace` / `UiFace`. Bitmap, widget and launcher code mirror the same hex values by necessity.
+- **Do** put content on paper with `Modifier.paper()` (18dp, foil edge 1.5dp, navy 8dp shadow) or directly on the mat in on-mat / on-mat-soft.
+- **Do** give each view one signal-yellow primary action, with the rest as outlined secondary or underlined text actions.
+- **Do** pair every right/wrong color with a glyph or a word, and give every composite a merged content description.
+- **Do** keep interactive targets at 48dp or more (primary 56, secondary 52, nav 58, rows 60).
+- **Do** drive any new reveal-like sequence from one progress value with `segment()`, and snap to the end when animators are disabled.
+- **Do** carry the CoinGecko `SourceLine` on every surface that shows market data.
+- **Do** go edge to edge with transparent dark system bars and inset content by `safeDrawing`.
+
+### Don't:
+- **Don't** use dark gradients, glassmorphism, neon glow or black shadows. The mat is blue and the shadows are navy.
+- **Don't** stack answers as full-width rows. A duel is always two cards side by side.
+- **Don't** use red for anything but a wrong play, an error or the last 3 s of the fuse.
+- **Don't** set text in white on red (4.35:1 fails AA at tag sizes). Red fills carry icons; put the words in red-ink on paper.
+- **Don't** put a Tag above a heading as a section label. Tags mark state or mode only.
+- **Don't** use foil or mat-line as a text color.
+- **Don't** redraw official coin marks. The launcher coins stay stylized, and token logos come only from CoinGecko artwork.

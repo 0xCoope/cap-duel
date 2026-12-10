@@ -29,7 +29,7 @@ import androidx.compose.ui.unit.sp
 
 private fun nameLabel(value: String) = if (value.endsWith(".skr")) value else "@$value"
 
-@Composable private fun WalletAvatar(address: String, size: Int = 52) {
+@Composable internal fun WalletAvatar(address: String, size: Int = 52) {
     val hash = address.hashCode()
     val tint = listOf(Ink.mat, Ink.redInk, Ink.ink, Ink.matDeep)[(hash ushr 24) % 4]
     Box(Modifier.size(size.dp).clip(RoundedCornerShape((size / 4).dp)).background(Ink.paperShade)
@@ -80,7 +80,7 @@ private fun nameLabel(value: String) = if (value.endsWith(".skr")) value else "@
         .padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         Period.entries.forEach { option ->
             val selected = controller.period == option
-            Box(Modifier.weight(1f).heightIn(min = 44.dp).clip(RoundedCornerShape(10.dp))
+            Box(Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(10.dp))
                 .background(if (selected) Ink.signal else Color.Transparent)
                 .selectable(selected, enabled = !controller.busy, role = Role.Tab) { controller.board(option) },
                 contentAlignment = Alignment.Center) {
@@ -108,8 +108,8 @@ private fun nameLabel(value: String) = if (value.endsWith(".skr")) value else "@
             }
             if (board != null) {
                 // Pin your own line only while it is not already in the loaded rows.
-                if (board.rows.none { it.address == board.own.address }) stickyHeader {
-                    Column(Modifier.fillMaxWidth().background(Ink.mat).padding(vertical = 4.dp)) {
+                if (board.rows.none { it.address == controller.address }) stickyHeader {
+                    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                         StandingLine(board.own, true, !controller.busy) { controller.profile(controller.address) }
                     }
                 }
@@ -215,7 +215,7 @@ private fun nameLabel(value: String) = if (value.endsWith(".skr")) value else "@
             Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf(9, 13, 19, 21).forEach { hour ->
                     val selected = reminders.hour == hour
-                    Box(Modifier.weight(1f).heightIn(min = 44.dp).clip(RoundedCornerShape(10.dp))
+                    Box(Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(10.dp))
                         .background(if (selected) Ink.mat else Ink.paperShade)
                         .selectable(selected, role = Role.RadioButton) { reminders.at(hour) },
                         contentAlignment = Alignment.Center) {

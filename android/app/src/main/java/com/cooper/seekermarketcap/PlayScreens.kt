@@ -5,6 +5,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -17,13 +18,16 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import androidx.compose.animation.core.LinearEasing
 
-private val expoOut = CubicBezierEasing(.16f, 1f, .3f, 1f)
 
 @Composable internal fun Welcome(state: WalletAuthState, connect: () -> Unit, howTo: () -> Unit) {
     TopBar()
@@ -39,19 +43,9 @@ private val expoOut = CubicBezierEasing(.16f, 1f, .3f, 1f)
     TextAction("How to play", onClick = howTo)
 }
 
-@Composable private fun StreakChip(days: Int) {
-    Row(Modifier.background(Ink.matShade, RoundedCornerShape(50)).padding(start = 8.dp, end = 11.dp, top = 5.dp, bottom = 5.dp)
-        .semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        CapIcon(CapGlyph.Flame, Modifier.size(17.dp), Ink.signal)
-        Text("$days", style = cardStyle.copy(fontSize = 18.sp, lineHeight = 20.sp), color = Ink.onMat)
-        Text(if (days == 1) "day" else "days", style = MaterialTheme.typography.labelSmall, color = Ink.onMatSoft)
-    }
-}
-
 @Composable internal fun HomeScreen(controller: GameSession) {
     val home = controller.home
-    TopBar { if (home != null) StreakChip(home.player.streak) }
+    TopBar()
     FannedHand(home?.showcase?.takeIf { it.size >= 5 } ?: starterHand)
     Title("Which cap is bigger?")
     if (home == null) return
@@ -77,13 +71,31 @@ private val expoOut = CubicBezierEasing(.16f, 1f, .3f, 1f)
             }
         }
     }
-    PaperPanel {
-        Text("This week", style = MaterialTheme.typography.titleMedium, color = Ink.ink)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Stat("points", home.weekly.points.toString(), Modifier.weight(1f))
-            Stat("rank", home.weekly.rank?.let { "#$it" } ?: "—", Modifier.weight(1f))
-            Stat("games", home.weekly.games.toString(), Modifier.weight(1f))
+    PlayerCard(home, Modifier.clickable(enabled = !controller.busy, role = Role.Button) {
+        controller.profile(controller.address, View.Home)
+    })
+}
+
+/** The player's own collectible card: who you are, then your stats printed like a token's. */
+@Composable private fun PlayerCard(home: HomeInfo, modifier: Modifier = Modifier) {
+    val player = home.player
+    Column(Modifier.fillMaxWidth().graphicsLayer { rotationZ = .8f }.paper().then(modifier).padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            WalletAvatar(player.address, 46)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(player.displayName?.let { if (it.endsWith(".skr")) it else "@$it" } ?: shortWallet(player.address),
+                    style = MaterialTheme.typography.headlineSmall, color = Ink.ink, maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                if (player.genesis) GenesisBadge()
+                else Text(shortWallet(player.address), style = MaterialTheme.typography.labelSmall, color = Ink.inkSoft)
+            }
+            CapIcon(CapGlyph.Chevron, Modifier.size(16.dp), Ink.inkSoft)
         }
+        HorizontalDivider(color = Ink.foil, modifier = Modifier.padding(vertical = 2.dp))
+        CardStatRow("DAY STREAK", if (player.streak == 1) "1 day" else "${player.streak} days", big = true)
+        CardStatRow("POINTS THIS WEEK", home.weekly.points.toString())
+        CardStatRow("WEEKLY RANK", home.weekly.rank?.let { "#$it" } ?: "—")
     }
 }
 
@@ -128,8 +140,15 @@ private val expoOut = CubicBezierEasing(.16f, 1f, .3f, 1f)
     val reveal = remember(match.id, match.index) { Animatable(if (pick != null) 1f else 0f) }
     LaunchedEffect(match.id, match.index, pick != null) {
         if (pick == null || reveal.value >= 1f) return@LaunchedEffect
-        feel?.play(if (pick.correct) GameFeel.Cue.Correct else GameFeel.Cue.Wrong, view)
-        if (ValueAnimator.areAnimatorsEnabled()) reveal.animateTo(1f, tween(1200, easing = expoOut)) else reveal.snapTo(1f)
+        val cue = if (pick.correct) GameFeel.Cue.Correct else GameFeel.Cue.Wrong
+        if (!ValueAnimator.areAnimatorsEnabled()) {
+            feel?.play(cue, view)
+            reveal.snapTo(1f)
+            return@LaunchedEffect
+        }
+        // Each beat eases on its own (DuelCard); the sound and buzz land with the stamp.
+        launch { snapshotFlow { reveal.value >= .5f }.first { it }; feel?.play(cue, view) }
+        reveal.animateTo(1f, tween(1300, easing = LinearEasing))
     }
     val limit = match.timeLimitMs
     var leftMs by remember(match.id, match.index) { mutableLongStateOf(match.timeLeftMs() ?: 0L) }
@@ -152,10 +171,14 @@ private val expoOut = CubicBezierEasing(.16f, 1f, .3f, 1f)
     val enabled = pick == null && waiting == null && !controller.busy
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val viewport = maxHeight
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = viewport)
+        val cardWidth = (maxWidth - 44.dp) / 2
+        // Tall phones: no scrolling, the cards take every spare dp. Short screens and large fonts scroll.
+        val roomy = viewport >= 640.dp
+        Column(Modifier.fillMaxWidth()
+            .then(if (roomy) Modifier.fillMaxHeight() else Modifier.verticalScroll(rememberScrollState()).heightIn(min = viewport))
             .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp),
             verticalArrangement = Arrangement.SpaceBetween) {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.then(if (roomy) Modifier.weight(1f) else Modifier), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(Modifier.fillMaxWidth().heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
                     RoundPips(match)
                     Spacer(Modifier.weight(1f))
@@ -168,8 +191,10 @@ private val expoOut = CubicBezierEasing(.16f, 1f, .3f, 1f)
                     FuseBar(shown, limit, frozen = pick != null)
                 }
                 Text("Which has the bigger market cap?", style = MaterialTheme.typography.headlineSmall, color = Ink.onMat)
-                Box(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 10.dp)) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Box(Modifier.fillMaxWidth().then(if (roomy) Modifier.weight(1f) else Modifier).padding(top = 6.dp, bottom = 10.dp)) {
+                    Row(Modifier.fillMaxWidth()
+                        .then(if (roomy) Modifier.fillMaxHeight().heightIn(max = cardWidth / .45f) else Modifier.height(cardWidth / .58f)),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         listOf(pair.left, pair.right).forEachIndexed { side, coin ->
                             val chosen = (pick?.selected ?: waiting) == coin.id
                             TradingCard(
@@ -184,14 +209,16 @@ private val expoOut = CubicBezierEasing(.16f, 1f, .3f, 1f)
                                         controller.choose(coin.id)
                                     }
                                 },
-                                modifier = Modifier.weight(1f).aspectRatio(if (viewport > 720.dp) .5f else .58f),
+                                modifier = Modifier.weight(1f).fillMaxHeight(),
                             )
                         }
                     }
                     VsSeal(Modifier.align(Alignment.TopCenter).offset(y = 64.dp))
                 }
             }
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            // The footer keeps the reveal's height from the start, so the cards never resize mid-flip.
+            Column(Modifier.heightIn(min = if (roomy) 212.dp else 0.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.Bottom)) {
                 if (pick != null) {
                     Verdict(pick)
                     PrimaryAction(if (match.index == 5) "See result" else "Next round", !controller.busy, onClick = controller::next)

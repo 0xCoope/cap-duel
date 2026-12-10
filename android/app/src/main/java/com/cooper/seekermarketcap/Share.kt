@@ -107,7 +107,7 @@ private fun drawScoreCard(context: Context, match: Match): Bitmap {
     for (i in 1..5) {
         val pick = match.answers.find { it.index == i }
         val left = face.left + 50 + (i - 1) * 168f
-        val chip = RectF(left, face.top + 450, left + 140, face.top + 630)
+        val chip = RectF(left, face.top + 420, left + 140, face.top + 590)
         fill.color = when (pick?.correct) { true -> 0xFFFFD400; false -> 0xFFE5322D; null -> 0xFFE2E4E8 }.argb()
         c.drawRoundRect(chip, 22f, 22f, fill)
         c.drawRoundRect(chip, 22f, 22f, stroke)
@@ -122,13 +122,13 @@ private fun drawScoreCard(context: Context, match: Match): Bitmap {
         if (pick != null) {
             val p = label(30f, 0xFF4A505C)
             val t = "+${pick.points}"
-            c.drawText(t, cx - p.measureText(t) / 2, chip.bottom + 48, p)
+            c.drawText(t, cx - p.measureText(t) / 2, chip.bottom + 40, p)
         }
     }
-    c.drawText("Which cap is bigger?", face.left + 50, face.bottom - 70, card(64f, 0xFF14161A))
+    c.drawText("Which cap is bigger?", face.left + 50, face.bottom - 48, card(64f, 0xFF14161A))
     c.restore()
 
-    c.drawText("Five duels. Ten seconds each. Real market caps.", 80f, 1190f, label(34f, 0xFFFFFFFF, 500, 100))
-    c.drawText("Market data provided by CoinGecko", 80f, 1250f, label(28f, 0xFFD6DCFF, 500, 100))
+    c.drawText("Five duels. Ten seconds each. Real market caps.", 80f, 1190f, label(34f, 0xFFFFFFFF, 500, 100).apply { letterSpacing = 0f })
+    c.drawText("Market data provided by CoinGecko", 80f, 1250f, label(28f, 0xFFD6DCFF, 500, 100).apply { letterSpacing = 0f })
     return bitmap
 }
