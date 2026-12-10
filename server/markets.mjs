@@ -116,7 +116,7 @@ export const tagLists = [['meme-token','Meme'],['artificial-intelligence','AI'],
   ['layer-2','L2'],['layer-1','L1']];
 
 /** Builds id -> {chain, tag} from market lists fetched in chainLists and tagLists order (a failed list is null). */
-export function hintsFrom(chainRows, tagRows) {
+export function hintsFrom(chainRows, tagRows, nativeIds = []) {
   const hints = new Map();
   const mark = (rows, key, value) => {
     for (const c of Array.isArray(rows) ? rows : []) {
@@ -130,8 +130,10 @@ export function hintsFrom(chainRows, tagRows) {
   tagLists.forEach(([,label], i) => mark(tagRows[i], 'tag', label));
   // A layer-1 coin is its own chain: BNB or TON also sit in the Ethereum list as bridged
   // contracts, so their chain hint would mislead.
+  // The same goes for the native coin of any chain CoinGecko lists (/asset_platforms: ATOM, TON, AVAX…).
   const l1 = tagLists.findIndex(([category]) => category === 'layer-1');
   mark(tagRows[l1], 'native', true);
+  mark(nativeIds.filter(id => typeof id === 'string' && id).map(id => ({id})), 'native', true);
   return hints;
 }
 
@@ -141,7 +143,8 @@ export function withHints(coins, hints) {
   return coins.map(c => {
     const hint = hints.get(c.id) ?? {};
     const chain = solanaIds.has(c.id) ? 'Solana' : hint.native ? null : hint.chain ?? (c.sol ? 'Solana' : null);
-    return {...c, chain, tag:hint.tag ?? null};
+    // A chain's own coin with no category (ATOM, DOT) is still a base layer.
+    return {...c, chain, tag:hint.tag ?? (hint.native ? 'L1' : null)};
   });
 }
 
@@ -173,11 +176,10 @@ export function normalizeSnapshotCoins(lists, excludedIds = []) {
   return coins;
 }
 
-function marketsLoader({demoKey,proKey,fetchImpl=fetch}) {
+function marketsLoader({demoKey,proKey,fetchImpl=fetch}, path = 'coins/markets') {
   return async function loadMarkets(params) {
-    const url = new URL(proKey ? 'https://pro-api.coingecko.com/api/v3/coins/markets' :
-      'https://api.coingecko.com/api/v3/coins/markets');
-    url.search = new URLSearchParams({vs_currency:'usd', sparkline:'false', ...params});
+    const url = new URL((proKey ? 'https://pro-api.coingecko.com/api/v3/' : 'https://api.coingecko.com/api/v3/') + path);
+    url.search = new URLSearchParams(path === 'coins/markets' ? {vs_currency:'usd', sparkline:'false', ...params} : params);
     const headers = {accept:'application/json','user-agent':'Cap Duel/0.6 (Seeker market-cap game)'};
     if (proKey) headers['x-cg-pro-api-key'] = proKey;
     else if (demoKey) headers['x-cg-demo-api-key'] = demoKey;
@@ -196,8 +198,10 @@ export async function fetchHints(options) {
     try { return await loadMarkets({category, order:'market_cap_desc', per_page:'250', page:'1'}); }
     catch { return null; }
   };
-  const [chains, tags] = await Promise.all([Promise.all(chainLists.map(load)), Promise.all(tagLists.map(load))]);
-  return hintsFrom(chains, tags);
+  const loadPlatforms = marketsLoader(options, 'asset_platforms');
+  const [chains, tags, platforms] = await Promise.all([Promise.all(chainLists.map(load)), Promise.all(tagLists.map(load)),
+    loadPlatforms({}).catch(() => [])]);
+  return hintsFrom(chains, tags, platforms.map(p => p?.native_coin_id));
 }
 
 export async function fetchSnapshotCoins(options) {

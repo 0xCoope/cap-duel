@@ -64,6 +64,7 @@ test('same-day pool upgrade preserves previous snapshots, answers and reviews; t
   ranked[4] = listing('wrapped-thing', ranked[4].market_cap, {name:'Wrapped Thing'});
   const markets = marketData(db,{clock,fetchImpl:async url => {
     const p = url.searchParams;
+    if (url.pathname.endsWith('/asset_platforms')) { seen.push('platforms'); return Response.json([{id:'eth',native_coin_id:'global-3'}]); }
     assert.equal(p.get('vs_currency'), 'usd');
     const kind = p.get('category') ?? (p.has('ids') ? 'ids' : 'top');
     seen.push(kind);
@@ -78,7 +79,7 @@ test('same-day pool upgrade preserves previous snapshots, answers and reviews; t
   }});
   const [newSnapshot, concurrent] = await Promise.all([markets.ensure(),markets.ensure()]);
   const hintCategories = [...chainLists, ...tagLists].map(([category]) => category);
-  assert.deepEqual(seen.toSorted(), ['ids','solana-ecosystem','solana-meme-coins','top',...excludedCategories,...hintCategories].toSorted());
+  assert.deepEqual(seen.toSorted(), ['ids','platforms','solana-ecosystem','solana-meme-coins','top',...excludedCategories,...hintCategories].toSorted());
   assert.equal(newSnapshot.day, snapshotKey(clock()));
   assert.equal(newSnapshot.day,concurrent.day);
   const coins = JSON.parse(newSnapshot.coins);
@@ -101,7 +102,7 @@ test('same-day pool upgrade preserves previous snapshots, answers and reviews; t
   const fresh = await startGame(db,markets,'new','c',clock);
   assert.equal(fresh.snapshotAt,clock());
   assert.equal(db.prepare('SELECT day FROM games WHERE id=?').get(fresh.id).day,newSnapshot.day);
-  assert.equal(seen.length, 4 + excludedCategories.length + chainLists.length + tagLists.length);
+  assert.equal(seen.length, 5 + excludedCategories.length + chainLists.length + tagLists.length);
 });
 
 test('the first rounds deal well-known tokens from the top 100', () => {
@@ -123,10 +124,12 @@ test('hints: home chain order, layer-1 coins without a chain, failed lists skipp
   tags[tag('Meme')] = [{id:'pepe'},{id:'brett'},{id:'bonk'},{id:'useless'}];
   tags[tag('Exchange')] = [{id:'bnb'}];
   tags[tag('L1')] = [{id:'solana'},{id:'bnb'},{id:'btc'}];
+  chains[chain('BNB Chain')].push({id:'cosmos'});
   const coins = withHints([{id:'pepe'},{id:'link',sol:true},{id:'brett'},{id:'bonk',sol:true},{id:'solana',sol:true},{id:'btc'},
-    {id:'bnb'},{id:'useless',sol:true},{id:'render-token',sol:true},{id:'jup',sol:true},{id:'xyz'}], hintsFrom(chains, tags));
+    {id:'bnb'},{id:'useless',sol:true},{id:'render-token',sol:true},{id:'jup',sol:true},{id:'xyz'},{id:'cosmos'}],
+    hintsFrom(chains, tags, ['cosmos', null]));
   assert.deepEqual(coins.map(c => [c.id, c.chain, c.tag]), [
     ['pepe','Ethereum','Meme'], ['link','Ethereum',null], ['brett','Base','Meme'], ['bonk','Solana','Meme'],
     ['solana','Solana','L1'], ['btc',null,'L1'], ['bnb',null,'Exchange'], ['useless','Solana','Meme'],
-    ['render-token','Solana',null], ['jup','Solana',null], ['xyz',null,null]]);
+    ['render-token','Solana',null], ['jup','Solana',null], ['xyz',null,null], ['cosmos',null,'L1']]);
 });

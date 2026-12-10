@@ -139,7 +139,7 @@ internal fun dailyStanding(daily: DailyInfo?): String? {
                     color = Ink.inkSoft)
                 if (daily.completed) {
                     val parts = listOfNotNull(daily.score?.let { "$it/5" }, daily.points?.let { "$it pts" },
-                        daily.rank?.let { "#$it today" })
+                        daily.rank?.let { rank -> daily.players?.takeIf { it > 1 }?.let { "#$rank of $it today" } ?: "#$rank today" })
                     Text("Done · " + parts.joinToString(" · "), style = MaterialTheme.typography.labelLarge, color = Ink.ink)
                     nextDuel?.let { NextDuelLine(it) }
                 } else {

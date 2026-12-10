@@ -153,7 +153,7 @@ test('persistent idempotent five-question cycle, summaries, private reviews and 
   assert.deepEqual(history.games.map(x=>x.marks),[[false,false,false,false,false],[true,true,true,true,true]]);
   const me=await s.request('/me',a.token);
   assert.equal(me.daily.players,0);
-  assert.equal(s.calls(),4+excludedCategories.length+chainLists.length+tagLists.length);
+  assert.equal(s.calls(),5+excludedCategories.length+chainLists.length+tagLists.length);
 });
 
 test('day-boundary snapshot, weekly scoring, login streak reset, data outage and previous-day review access',async t=>{
