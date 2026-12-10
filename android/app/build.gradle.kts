@@ -18,11 +18,11 @@ android {
     androidResources.localeFilters += "en"
 
     defaultConfig {
-        applicationId = "com.cooper.seekermarketcap"
+        applicationId = "com.cooper.capduel"
         minSdk = 26
         targetSdk = 37
-        versionCode = 7
-        versionName = "0.6.0"
+        versionCode = 8
+        versionName = "0.6.1"
         buildConfigField("String", "API_BASE_URL", javaString(apiBaseUrl))
         buildConfigField("String", "AUTH_ORIGIN", javaString(authOrigin))
         buildConfigField("boolean", "LOCAL_GATEWAY", localGateway.toString())

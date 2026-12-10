@@ -19,6 +19,6 @@ class ExampleInstrumentedTest {
     fun useAppContext() {
         // Context of the app under test.
         val appContext = InstrumentationRegistry.getInstrumentation().targetContext
-        assertEquals("com.cooper.seekermarketcap", appContext.packageName)
+        assertEquals("com.cooper.capduel", appContext.packageName)
     }
 }

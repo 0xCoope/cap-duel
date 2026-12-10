@@ -70,24 +70,40 @@ sdk_dir="$ANDROID_HOME"
 cd "$project_dir/android"
 ./gradlew --console=plain "-PapiBaseUrl=$api_base" "-PauthOrigin=$origin" :app:assembleRelease
 build_tools="$(ls -d "$sdk_dir"/build-tools/* | sort -V | tail -1)"
-keys="$runtime_dir/signing"
-mkdir -p "$keys"
-chmod 700 "$keys"
-if [[ ! -e "$keys/beta.p12" ]]; then
-    if [[ "$mode" != "lan" ]]; then
-        echo "The existing Cap Duel signing key is required to update installed copies." >&2
+# Public builds are signed with the Cap Duel store key (dApp Store, GitHub releases).
+# Its password never touches disk: pass it for this one command, e.g.
+#   CAPDUEL_KS_PASS="$(bash ~/Documents/Claude_AI/.scripts/secret_get.sh capduel-signing)" scripts/build-apk.sh https://...
+# LAN test builds keep using the local beta key.
+store_ks="$HOME/Library/Application Support/CapDuel/signing/release.p12"
+if [[ "$mode" == "public" ]]; then
+    if [[ ! -e "$store_ks" ]]; then
+        echo "The Cap Duel store signing key is missing: $store_ks" >&2
         exit 1
     fi
-    (umask 077; openssl rand -base64 32 > "$keys/pass")
-    keytool -genkeypair -alias capduel -keystore "$keys/beta.p12" -storetype PKCS12 \
-        -storepass:file "$keys/pass" -keypass:file "$keys/pass" -keyalg RSA -keysize 3072 \
-        -validity 3650 -dname "CN=Cap Duel Local Beta"
-    chmod 600 "$keys/beta.p12"
+    if [[ -z "${CAPDUEL_KS_PASS:-}" ]]; then
+        echo "Set CAPDUEL_KS_PASS to the store key password for this command." >&2
+        exit 1
+    fi
+    ks="$store_ks"
+    ks_pass="env:CAPDUEL_KS_PASS"
+else
+    keys="$runtime_dir/signing"
+    mkdir -p "$keys"
+    chmod 700 "$keys"
+    if [[ ! -e "$keys/beta.p12" ]]; then
+        (umask 077; openssl rand -base64 32 > "$keys/pass")
+        keytool -genkeypair -alias capduel -keystore "$keys/beta.p12" -storetype PKCS12 \
+            -storepass:file "$keys/pass" -keypass:file "$keys/pass" -keyalg RSA -keysize 3072 \
+            -validity 3650 -dname "CN=Cap Duel Local Beta"
+        chmod 600 "$keys/beta.p12"
+    fi
+    ks="$keys/beta.p12"
+    ks_pass="file:$keys/pass"
 fi
 temp_dir="$(mktemp -d)"
 trap 'rm -rf "$temp_dir"' EXIT
 "$build_tools/zipalign" -P 16 -f 4 app/build/outputs/apk/release/app-release-unsigned.apk "$temp_dir/aligned.apk"
-"$build_tools/apksigner" sign --ks "$keys/beta.p12" --ks-key-alias capduel --ks-pass "file:$keys/pass" \
+"$build_tools/apksigner" sign --ks "$ks" --ks-key-alias capduel --ks-pass "$ks_pass" \
     --out "$temp_dir/cap-duel.apk" "$temp_dir/aligned.apk"
 "$build_tools/apksigner" verify --verbose --print-certs "$temp_dir/cap-duel.apk"
 mkdir -p "$(dirname "$output")"

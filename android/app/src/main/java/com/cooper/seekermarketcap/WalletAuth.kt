@@ -52,7 +52,7 @@ internal class AndroidWalletAuth(private val host: ComponentActivity) : WalletAu
     // The SDK targets the certified wallet, then uses generic MWA on other Android devices.
     // Its MWA authorization is kept in memory; only the verified app session persists.
     private val client = SeekerConnect(
-        SeekerConnectConfig(DappIdentity("Cap Duel", BuildConfig.AUTH_ORIGIN), chain = "solana:devnet"),
+        SeekerConnectConfig(DappIdentity("Cap Duel", BuildConfig.AUTH_ORIGIN, "icon.png"), chain = "solana:devnet"),
         MwaSeekerLink(host.applicationContext), presenter = dialogs,
     )
 

@@ -1,3 +1,4 @@
+import {landingPage,privacyPage,termsPage,iconResponse} from './site.mjs';
 import {ApiError, pagination} from '../../server/util.mjs';
 import {authenticate, session, newChallenge, visit, logout, updateName, refreshNames, refreshGenesis} from './identity.mjs';
 import {home, getGame, startGame, nextQuestion, answerGame, review, profile, leaderboard, history} from './game.mjs';
@@ -5,7 +6,7 @@ import {marketSource} from './markets.mjs';
 import {cutover} from './cutover.mjs';
 import {readBody} from './request.mjs';
 
-const release = '0.6.0';
+const release = '0.6.1';
 // The public origin is bound into every Sign In With Solana message, so it comes from config.
 const originOf = (env, url) => (env.PUBLIC_ORIGIN || url.origin).replace(/\/$/,'');
 const clock = () => new Date().toISOString();
@@ -102,7 +103,8 @@ export default {
       const url = new URL(request.url);
       const read = request.method === 'GET' || request.method === 'HEAD';
       if (url.pathname === '/cap-duel.apk' && read) return await apk(request,env);
-      if (url.pathname === '/' && read) return new Response(request.method === 'HEAD' ? null : installPage,{headers:{'content-type':'text/html; charset=utf-8'}});
+      if (read && (url.pathname === '/icon.png' || url.pathname === '/favicon.ico')) return iconResponse(request.method === 'HEAD');
+      if (read && sitePages[url.pathname]) return new Response(request.method === 'HEAD' ? null : sitePages[url.pathname](),{headers:{'content-type':'text/html; charset=utf-8','cache-control':'public, max-age=300'}});
       if (url.pathname === '/.well-known/assetlinks.json' && read) return json([{relation:['delegate_permission/common.handle_all_urls'],target:{namespace:'android_app',package_name:'com.cooper.seekermarketcap',sha256_cert_fingerprints:['42:B1:11:F7:36:3A:78:8A:DB:65:A0:13:20:6F:4E:53:57:75:69:81:83:E9:FB:39:7A:B8:D3:1D:E3:84:C3:53']}}]);
       const db = primary(env.DB);
       if (__CAP_DUEL_MAINTENANCE__ && url.pathname.startsWith('/_ops/')) return await cutover(request,env,db,url.pathname);
@@ -123,4 +125,4 @@ export default {
   }
 };
 
-const installPage = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#100c1d"><title>Cap Duel for Seeker</title><style>*{box-sizing:border-box}body{margin:0;min-height:100svh;display:grid;align-items:center;background:radial-gradient(ellipse at 100% 5%,#392352,transparent 66%),#100c1d;color:#faf8ff;font:18px/1.5 system-ui,sans-serif}main{max-width:34rem;padding:2rem;margin:auto}h1{font-size:clamp(3rem,15vw,6rem);line-height:1;letter-spacing:-.06em;margin:0}p{color:#d9d1e5}a{display:inline-block;background:#c5ff74;color:#161a10;text-decoration:none;font-weight:750;padding:.8rem 1.3rem;border-radius:.85rem}small{display:block;margin-top:1rem;color:#bfb3ce}</style></head><body><main><h1>Cap Duel</h1><p>Two tokens. Which has the bigger market cap? Pick your winner across five rounds using CoinGecko market data.</p><a href="/cap-duel.apk" download>Download for Seeker</a><small>Android APK · v${release} · Data provided by <a style="all:unset;text-decoration:underline;cursor:pointer" href="https://www.coingecko.com/?utm_source=cap-duel&utm_medium=referral">CoinGecko</a></small></main></body></html>`;
+const sitePages = {'/':() => landingPage(release),'/privacy':() => privacyPage,'/terms':() => termsPage};
