@@ -27,7 +27,7 @@ test('restricted atomic import, checksum-bound artifact and wallet-scoped QA cle
   assert.equal((await request('import','POST',JSON.stringify({tables:invalid}))).status,409);
   assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM profiles').get().n,0);
   assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM cutover_state').get().n,0);
-  sqlite.prepare('INSERT INTO profiles VALUES(?,?,1,1)').run('existing-user','2026-12-05');
+  sqlite.prepare('INSERT INTO profiles(address,last_day,streak,best_streak) VALUES(?,?,1,1)').run('existing-user','2026-12-05');
   assert.equal((await request('import','POST',JSON.stringify({tables}))).status,409);
   sqlite.prepare('DELETE FROM profiles WHERE address=?').run('existing-user');
   const imports=await Promise.all([1,2].map(()=>request('import','POST',JSON.stringify({tables})).then(r=>r.json())));
@@ -38,7 +38,7 @@ test('restricted atomic import, checksum-bound artifact and wallet-scoped QA cle
   const info=await (await request('status','GET')).json();
   assert.equal(info.counts.profiles,1); assert.equal(info.marker,'cap-duel-lan-v1');
   assert.deepEqual(info.apk,{size:bytes.byteLength,sha256:sha});
-  sqlite.prepare('INSERT INTO profiles VALUES(?,?,1,1)').run('9kNVr2m2X5FzE4L3Nde5KgrR4ZDWUuztc8qzS56Z1wES','2026-12-05');
+  sqlite.prepare('INSERT INTO profiles(address,last_day,streak,best_streak) VALUES(?,?,1,1)').run('9kNVr2m2X5FzE4L3Nde5KgrR4ZDWUuztc8qzS56Z1wES','2026-12-05');
   assert.equal((await request('qa-clean','POST',JSON.stringify({address:'real-user'}))).status,200);
   assert.deepEqual(sqlite.prepare('SELECT address FROM profiles').all().map(x=>x.address),['real-user']);
   delete env.CAP_DUEL_DEPLOY_TOKEN;

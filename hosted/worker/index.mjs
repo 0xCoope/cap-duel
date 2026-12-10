@@ -3,10 +3,9 @@ import {authenticate, session, newChallenge, visit, logout, updateName, refreshN
 import {home, getGame, startGame, nextQuestion, answerGame, review, profile, leaderboard, history} from './game.mjs';
 import {marketSource} from './markets.mjs';
 import {cutover} from './cutover.mjs';
-import {receiveMarketFeed} from './feed.mjs';
 import {readBody} from './request.mjs';
 
-const release = '0.5.1';
+const release = '0.6.0';
 // The public origin is bound into every Sign In With Solana message, so it comes from config.
 const originOf = (env, url) => (env.PUBLIC_ORIGIN || url.origin).replace(/\/$/,'');
 const clock = () => new Date().toISOString();
@@ -70,7 +69,7 @@ async function api(request, env, ctx, url, db) {
       const body = await jsonBody(request);
       const at = clock();
       await visit(db,address,at);
-      if (parts.length === 2) return startGame(db,marketSource(db,env,clock),address,body.requestId,clock);
+      if (parts.length === 2) return startGame(db,marketSource(db,env,clock),address,body.requestId,clock,body.mode);
       if (parts.length === 4 && action === 'answer') return answerGame(db,id,address,body,at);
       if (parts.length === 4 && action === 'next') return nextQuestion(db,id,address,body.index,at);
     }
@@ -104,7 +103,6 @@ export default {
       if (url.pathname === '/' && read) return new Response(request.method === 'HEAD' ? null : installPage,{headers:{'content-type':'text/html; charset=utf-8'}});
       if (url.pathname === '/.well-known/assetlinks.json' && read) return json([{relation:['delegate_permission/common.handle_all_urls'],target:{namespace:'android_app',package_name:'com.cooper.seekermarketcap',sha256_cert_fingerprints:['42:B1:11:F7:36:3A:78:8A:DB:65:A0:13:20:6F:4E:53:57:75:69:81:83:E9:FB:39:7A:B8:D3:1D:E3:84:C3:53']}}]);
       const db = primary(env.DB);
-      if (url.pathname === '/feeds/coingecko' && request.method === 'POST') return await receiveMarketFeed(request,env,db,clock);
       if (__CAP_DUEL_MAINTENANCE__ && url.pathname.startsWith('/_ops/')) return await cutover(request,env,db,url.pathname);
       return json(await api(request,env,ctx,url,db));
     } catch (error) {
@@ -117,7 +115,6 @@ export default {
   },
   // Cron Trigger: take the UTC day's CoinGecko snapshot before the first game asks for it.
   async scheduled(event,env,ctx) {
-    if (env.CAP_DUEL_FEED_TOKEN) return;
     ctx.waitUntil(marketSource(primary(env.DB),env,clock).ensure()
       .then(row => console.log('CoinGecko snapshot ready for',row.day))
       .catch(error => console.warn('Scheduled CoinGecko snapshot failed:',error.code ?? error.message)));

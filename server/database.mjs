@@ -62,5 +62,29 @@ export function openDB(path) {
       PRIMARY KEY (address, request_key)
     );
   `);
+  migrate(db);
   return db;
+}
+
+// Same steps as hosted/drizzle/0002_daily_timer.sql for databases created earlier.
+export const upgradeSql = `
+  ALTER TABLE games ADD COLUMN mode TEXT NOT NULL DEFAULT 'free' CHECK (mode IN ('free','daily'));
+  ALTER TABLE games ADD COLUMN points INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE games ADD COLUMN asked TEXT;
+  ALTER TABLE games ADD COLUMN timings TEXT NOT NULL DEFAULT '[]';
+  UPDATE games SET points=score*100;
+  ALTER TABLE profiles ADD COLUMN genesis INTEGER;
+  ALTER TABLE profiles ADD COLUMN genesis_checked INTEGER;
+  CREATE UNIQUE INDEX one_daily ON games(address, day) WHERE mode='daily';
+  CREATE INDEX daily_board ON games(day, mode, finished);
+  CREATE INDEX leaderboard_points ON games(finished, address, points);
+  CREATE TABLE daily_duels (day TEXT PRIMARY KEY, pairs TEXT NOT NULL);
+`;
+
+function migrate(db) {
+  const columns = new Set(db.prepare('PRAGMA table_info(games)').all().map(column => column.name));
+  if (columns.has('mode')) return;
+  db.exec('BEGIN');
+  try { db.exec(upgradeSql); db.exec('COMMIT'); }
+  catch (error) { db.exec('ROLLBACK'); throw error; }
 }

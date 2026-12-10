@@ -1,42 +1,49 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { openDB } from '../database.mjs';
-import { makePairs, marketData } from '../markets.mjs';
+import { BANDS, excludedCategories, makePairs, marketData, seededRandom, snapshotKey } from '../markets.mjs';
 import { answerGame, getGame, nextQuestion, review, startGame } from '../game.mjs';
 
 const ratio = (caps, [a, b]) => Math.max(caps.get(a), caps.get(b)) / Math.min(caps.get(a), caps.get(b));
+// A realistic pool: caps fall about 3% per rank from $2T, with some jitter.
+const pool = Array.from({length:300}, (_, i) => ({id:'c'+i, cap:Math.round(2e12 / 1.03 ** i * (1 + (i * 7919 % 13) / 100)), sol:i % 3 === 0}));
 
-test('opening gaps, close finals, champion rotation, sparse closest-pair fallback', () => {
-  for (const values of [[1,2,4,8,16,32,36,100], [1,2,4,8,16,32,39,100]]) {
-    const coins = values.map((v, i) => ({id:String(i), cap:v * 1e6}));
-    const caps = new Map(coins.map(c => [c.id,c.cap]));
-    for (let i = 0; i < 50; i++) {
-      const pairs = makePairs(coins);
-      assert.ok(ratio(caps, pairs[0]) >= 2);
-      assert.equal(ratio(caps, pairs[4]), values[6] / values[5]);
-      assert.equal(new Set(pairs.map(p => p.toSorted().join('/'))).size, 5);
-      let champion = null, wins = 0, prior = [];
-      for (const pair of pairs) {
-        if (champion) assert.ok(pair.includes(champion));
-        else assert.ok(pair.every(id => !prior.includes(id)));
-        const winner = caps.get(pair[0]) > caps.get(pair[1]) ? pair[0] : pair[1];
-        wins = winner === champion ? wins+1 : 1;
-        champion = wins === 2 ? null : winner;
-        prior = pair;
-      }
-    }
+test('five disjoint matchups that get closer every round, reproducible for the Daily Duel', () => {
+  const caps = new Map(pool.map(c => [c.id, c.cap]));
+  for (let i = 0; i < 200; i++) {
+    const pairs = makePairs(pool);
+    assert.equal(pairs.length, 5);
+    assert.equal(new Set(pairs.flat()).size, 10);
+    pairs.forEach((pair, round) => {
+      const [lo, hi] = BANDS[round];
+      const r = ratio(caps, pair);
+      assert.ok(r > lo && r <= hi, `round ${round + 1} ratio ${r}`);
+    });
   }
+  assert.deepEqual(makePairs(pool, seededRandom('2026-12-10/pool-v2')), makePairs(pool, seededRandom('2026-12-10/pool-v2')));
+  assert.notDeepEqual(makePairs(pool, seededRandom('2026-12-10/pool-v2')), makePairs(pool, seededRandom('2026-12-11/pool-v2')));
 });
 
-test('same-day expansion preserves previous snapshots, answers and reviews', async t => {
+test('sparse pools fall back to the closest free neighbours; tiny or tied pools are rejected', () => {
+  const sparse = Array.from({length:12}, (_, i) => ({id:'s'+i, cap:3 ** i * 1e6}));
+  for (let i = 0; i < 50; i++) {
+    const pairs = makePairs(sparse);
+    assert.equal(new Set(pairs.flat()).size, 10);
+  }
+  assert.equal(makePairs(sparse.slice(0, 9)), null);
+  assert.equal(makePairs(Array.from({length:12}, (_, i) => ({id:'t'+i, cap:1e9 + i}))), null);
+});
+
+test('same-day pool upgrade preserves previous snapshots, answers and reviews; the new pool filters mirrors', async t => {
   const db = openDB(':memory:');
   t.after(() => db.close());
   const day = '2026-12-05', clock = () => day + 'T11:00:00.000Z';
-  const oldCoins = Array.from({length:8}, (_,i) => ({
+  const oldCoins = Array.from({length:12}, (_,i) => ({
     id:'old-'+i, name:'Old '+i, symbol:'OLD'+i, image:null, cap:(i+1)*1e6,
   }));
-  const old = {day, taken:day+'T10:00:00.000Z', coins:JSON.stringify(oldCoins)};
-  db.prepare('INSERT INTO snapshots (day,taken,coins) VALUES(?,?,?)').run(day,old.taken,old.coins);
+  const oldKey = day + '/global100-v1';
+  const old = {day:oldKey, taken:day+'T10:00:00.000Z', coins:JSON.stringify(oldCoins)};
+  db.prepare('INSERT INTO snapshots (day,taken,coins) VALUES(?,?,?)').run(oldKey,old.taken,old.coins);
   const oldMarkets = {ensure:async () => old};
   for (const wallet of ['pending','completed','new'])
     db.prepare('INSERT INTO profiles(address,last_day,streak,best_streak) VALUES(?,?,1,1)').run(wallet,day);
@@ -49,32 +56,43 @@ test('same-day expansion preserves previous snapshots, answers and reviews', asy
   }
   const savedReview = review(db,past.id,'completed',clock());
 
-  let calls = 0;
-  const listing = (id, market_cap) => ({id,name:id,symbol:id,image:'https://example.com/'+id,market_cap});
-  const ranked = Array.from({length:100}, (_,i) => listing(i===0?'solana':'global-'+i, Math.floor(100e6 / (i+1))));
+  const seen = [];
+  const listing = (id, market_cap, extra={}) => ({id,name:id,symbol:id,image:'https://example.com/'+id,market_cap,
+    current_price:1.5,price_change_percentage_24h:-2.5,market_cap_rank:7,...extra});
+  const ranked = Array.from({length:200}, (_,i) => listing(i===0?'solana':'global-'+i, Math.floor(100e9 / 1.03 ** i)));
+  ranked[3] = listing('tether', ranked[3].market_cap);
+  ranked[4] = listing('wrapped-thing', ranked[4].market_cap, {name:'Wrapped Thing'});
   const markets = marketData(db,{clock,fetchImpl:async url => {
-    calls++;
-    assert.equal(url.searchParams.get('vs_currency'), 'usd');
-    if (url.searchParams.has('ids')) return Response.json([listing('solana',7),listing('bonk',123456)]);
-    assert.equal(url.searchParams.get('page'), '1');
-    assert.equal(url.searchParams.get('per_page'), '100');
-    assert.equal(url.searchParams.get('order'), 'market_cap_desc');
-    return Response.json(ranked);
+    const p = url.searchParams;
+    assert.equal(p.get('vs_currency'), 'usd');
+    const kind = p.get('category') ?? (p.has('ids') ? 'ids' : 'top');
+    seen.push(kind);
+    if (kind === 'top') { assert.equal(p.get('per_page'), '200'); return Response.json(ranked); }
+    if (kind === 'ids') { assert.ok(p.get('ids').split(',').includes('seeker')); return Response.json([listing('seeker',123456789)]); }
+    if (kind === 'solana-ecosystem') return Response.json([listing('solana',1),listing('jupiter',999999999)]);
+    if (kind === 'solana-meme-coins') return Response.json([listing('bonk',1234567890)]);
+    if (kind === 'stablecoins') return Response.json([listing('tether',1)]);
+    return Response.json([]);
   }});
   const [newSnapshot, concurrent] = await Promise.all([markets.ensure(),markets.ensure()]);
-  assert.equal(calls,2);
+  assert.deepEqual(seen.toSorted(), ['ids','solana-ecosystem','solana-meme-coins','top',...excludedCategories].toSorted());
+  assert.equal(newSnapshot.day, snapshotKey(clock()));
   assert.equal(newSnapshot.day,concurrent.day);
-  const coins=JSON.parse(newSnapshot.coins);
-  assert.equal(coins.length,101);
-  assert.equal(coins.find(c=>c.id==='solana').cap,ranked[0].market_cap);
-  assert.ok(coins.some(c=>c.id==='bonk'));
-  assert.ok(ranked.every(r=>coins.some(c=>c.id===r.id)));
-  assert.equal(db.prepare('SELECT coins FROM snapshots WHERE day=?').get(day).coins,old.coins);
+  const coins = JSON.parse(newSnapshot.coins);
+  const byId = new Map(coins.map(c => [c.id, c]));
+  assert.equal(coins.length, 198 + 3);
+  assert.ok(!byId.has('tether') && !byId.has('wrapped-thing'));
+  assert.equal(byId.get('solana').cap, ranked[0].market_cap);
+  assert.equal(byId.get('solana').sol, true);
+  assert.equal(byId.get('global-1').sol, false);
+  assert.equal(byId.get('seeker').sol, true);
+  assert.deepEqual([byId.get('bonk').price, byId.get('bonk').change24h, byId.get('bonk').rank], [1.5, -2.5, 7]);
+  assert.equal(db.prepare('SELECT coins FROM snapshots WHERE day=?').get(oldKey).coins,old.coins);
   assert.deepEqual((await startGame(db,markets,'pending','resume',clock)).answers,saved.answers);
   assert.deepEqual(getGame(db,open.id,'pending',clock()).question,saved.question);
   assert.deepEqual(review(db,past.id,'completed',clock()),savedReview);
-  const fresh=await startGame(db,markets,'new','c',clock);
+  const fresh = await startGame(db,markets,'new','c',clock);
   assert.equal(fresh.snapshotAt,clock());
   assert.equal(db.prepare('SELECT day FROM games WHERE id=?').get(fresh.id).day,newSnapshot.day);
-  assert.equal(calls,2);
+  assert.equal(seen.length, 4 + excludedCategories.length);
 });

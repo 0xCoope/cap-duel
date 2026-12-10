@@ -7,11 +7,6 @@ function fetchCoins(env, fetchImpl) {
 }
 
 export async function diagnostic(env, fetchImpl = fetch, db, clock = () => new Date().toISOString()) {
-  if (env.CAP_DUEL_FEED_TOKEN) {
-    const snapshot = await db.prepare('SELECT json_array_length(coins) AS coinCount FROM snapshots WHERE day=?')
-      .bind(snapshotKey(clock())).first();
-    return snapshot ? {ok:true,coinCount:snapshot.coinCount} : {ok:false,upstreamStatus:null};
-  }
   try {
     const coins = await fetchCoins(env,fetchImpl);
     return {ok:true, coinCount:coins.length};
@@ -30,7 +25,6 @@ export function marketSource(db, env, clock = () => new Date().toISOString(), fe
     const day = snapshotKey(started);
     const stored = await row(day);
     if (stored && snapshotKey(clock()) === day) return stored;
-    if (env.CAP_DUEL_FEED_TOKEN) throw unavailable();
     const now = Date.parse(started);
     const owner = crypto.randomUUID();
     const lease = await db.prepare(`INSERT INTO market_refresh(day,retry_after,owner) VALUES(?,?,?)

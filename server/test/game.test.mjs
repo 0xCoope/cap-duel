@@ -7,10 +7,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { api } from '../app.mjs';
 import { openDB } from '../database.mjs';
-import { makePairs, marketData } from '../markets.mjs';
+import { excludedCategories, makePairs, marketData } from '../markets.mjs';
 import { messageFor } from '../auth.mjs';
 
-const ids=['solana','jupiter-exchange-solana','jito-governance-token','bonk','pyth-network','raydium','helium','render-token'];
+const ids=['solana','jupiter-exchange-solana','jito-governance-token','bonk','pyth-network','raydium','helium','render-token',
+  'dogwifcoin','orca','tensor','kamino'];
+const mirrors=excludedCategories;
 const marketsResponse=ids.map((id,i)=>({id,name:'Token '+i,symbol:'t'+i,image:null,market_cap:(i+1)*1234567}));
 const caps=new Map(marketsResponse.map(r=>[r.id,r.market_cap]));
 
@@ -34,9 +36,10 @@ async function setup(t) {
   const clock=()=>now;
   async function open() {
     db=openDB(file);
-    const markets=marketData(db,{clock, fetchImpl:async ()=>{
+    const markets=marketData(db,{clock, fetchImpl:async url=>{
       calls++;
-      return Response.json(available?marketsResponse:[],{status:available?200:503});
+      if (!available) return Response.json([],{status:503});
+      return Response.json(mirrors.includes(url.searchParams.get('category'))?[]:marketsResponse);
     }});
     server=api({db,markets,clock,origin:'https://cap.example',chain:'devnet'});
     server.listen(0,'127.0.0.1');
@@ -63,15 +66,15 @@ async function setup(t) {
     const body={address:key.address,challengeId:challenge.challengeId,signature:sign(null,bytes,key.privateKey).toString('base64'),signedMessage:bytes.toString('base64')};
     return {...await request('/auth/verify',null,body),key,body};
   }
-  const start=(token,id=randomUUID())=>request('/games',token,{requestId:id});
+  const start=(token,id=randomUUID(),mode)=>request('/games',token,{requestId:id,...(mode?{mode}:{})});
   const answer=(g,token,correct=true)=>{
     const {left,right}=g.question;
     const id=(caps.get(left.id)>caps.get(right.id))===correct?left.id:right.id;
     return request('/games/'+g.id+'/answer',token,{index:g.index,tokenId:id});
   };
   const next=(g,token)=>request('/games/'+g.id+'/next',token,{index:g.index});
-  async function complete(token,score){
-    let g=await start(token);
+  async function complete(token,score,mode){
+    let g=await start(token,randomUUID(),mode);
     for(let i=1;i<=5;i++){
       g=await answer(g,token,i<=score);
       if(i<5) g=await next(g,token);
@@ -146,7 +149,7 @@ test('persistent idempotent five-question cycle, summaries, private reviews and 
   assert.equal(page.nextOffset,2);
   assert.equal((await s.request('/leaderboard?offset=2',a.token)).rows[0].address,c.address);
   assert.equal((await s.request('/profiles/'+a.address+'/games',a.token)).total,2);
-  assert.equal(s.calls(),2);
+  assert.equal(s.calls(),4+excludedCategories.length);
 });
 
 test('day-boundary snapshot, weekly scoring, login streak reset, data outage and previous-day review access',async t=>{
@@ -154,13 +157,20 @@ test('day-boundary snapshot, weekly scoring, login streak reset, data outage and
   const a=await s.auth(), b=await s.auth();
   s.at('2026-12-06T23:58:00.000Z'); // Sunday
   let g=await s.start(a.token);
-  for(let i=1;i<5;i++){g=await s.answer(g,a.token,true);g=await s.next(g,a.token);}
+  for(let i=1;i<5;i++){
+    g=await s.answer(g,a.token,true);
+    if(i===4) s.at('2026-12-06T23:59:55.000Z');
+    g=await s.next(g,a.token);
+  }
   const finishedBefore=await s.complete(b.token,2);
-  s.at('2026-12-07T00:01:00.000Z'); // Monday
+  s.at('2026-12-07T00:00:01.000Z'); // Monday, six seconds into the last question
   s.offline();
   g=await s.answer(g,a.token,true);
   assert.equal(g.snapshotAt.slice(0,10),'2026-12-06');
-  assert.equal(g.weekly.points,5);
+  assert.equal(g.answers[4].elapsedMs,6000);
+  assert.equal(g.answers[4].points,120);
+  assert.equal(g.weekly.points,4*150+120);
+  assert.equal(g.score,5);
   await s.next(g,a.token);
   assert.equal((await s.request('/visit',a.token,{})).profile.currentStreak,3);
   const w=await s.request('/leaderboard?period=week',b.token);
@@ -177,20 +187,76 @@ test('day-boundary snapshot, weekly scoring, login streak reset, data outage and
   assert.equal(reopened.profile.bestStreak,3);
 });
 
-test('five distinct pairs, actual champion rotation, compact-value tie exclusion',()=>{
+test('five distinct pairs over ten tokens and compact-value tie exclusion',()=>{
   const coins=[...caps].map(([id,cap])=>({id,cap}));
   for(let i=0;i<100;i++){
     const pairs=makePairs(coins);
-    assert.equal(new Set(pairs.map(pair=>[...pair].sort().join(','))).size,5);
-    let previous=null,streak=0,last=null;
-    for(const pair of pairs) {
-      if(previous) assert.ok(pair.includes(previous));
-      else if(last) assert.ok(pair.every(id=>!last.includes(id)));
-      const winner=caps.get(pair[0])>caps.get(pair[1])?pair[0]:pair[1];
-      streak=previous===winner?streak+1:1;
-      previous=streak===2?null:winner;
-      last=pair;
-    }
+    assert.equal(pairs.length,5);
+    assert.equal(new Set(pairs.flat()).size,10);
   }
   assert.equal(makePairs(coins.map((c,i)=>({...c,cap:1e9+i}))),null);
+});
+
+test('ten-second timer: speed bonus, server-side lateness, explicit timeout and remaining time',async t=>{
+  const s=await setup(t), a=await s.auth();
+  s.at('2026-12-05T12:00:00.000Z');
+  let g=await s.start(a.token);
+  assert.equal(g.question.timeLimitMs,10000);
+  assert.equal(g.question.remainingMs,10000);
+  s.at('2026-12-05T12:00:04.000Z');
+  assert.equal((await s.request('/games/'+g.id,a.token)).question.remainingMs,6000);
+  s.at('2026-12-05T12:00:05.000Z');
+  g=await s.answer(g,a.token,true);
+  assert.deepEqual([g.answers[0].correct,g.answers[0].elapsedMs,g.answers[0].points,g.points],[true,5000,125,125]);
+  assert.equal(g.question.remainingMs,null);
+  const {leftStats}=g.answers[0];
+  assert.deepEqual(Object.keys(leftStats).sort(),['change24h','price','rank']);
+  g=await s.next(g,a.token);
+  s.at('2026-12-05T12:00:16.000Z'); // 11 s: inside the network grace, no bonus
+  g=await s.answer(g,a.token,true);
+  assert.deepEqual([g.answers[1].correct,g.answers[1].points],[true,100]);
+  g=await s.next(g,a.token);
+  s.at('2026-12-05T12:00:29.000Z'); // 13 s: too late even with the right token
+  g=await s.answer(g,a.token,true);
+  assert.deepEqual([g.answers[2].selectedId,g.answers[2].timedOut,g.answers[2].correct,g.answers[2].points],[null,true,false,0]);
+  g=await s.next(g,a.token);
+  g=await s.request('/games/'+g.id+'/answer',a.token,{index:4,tokenId:null});
+  assert.deepEqual([g.answers[3].timedOut,g.answers[3].points],[true,0]);
+  await s.request('/games/'+g.id+'/answer',a.token,{index:5,tokenId:42},'POST',400);
+  assert.equal(g.score,2);
+  assert.equal(g.points,225);
+});
+
+test('Daily Duel: same five pairs for everyone, one attempt per day, own daily board',async t=>{
+  const s=await setup(t), a=await s.auth(), b=await s.auth(), c=await s.auth();
+  const home=await s.request('/me',a.token);
+  assert.equal(home.daily.status,'available');
+  assert.ok(home.showcase.length===0 || home.showcase[0].id);
+  const da=await s.complete(a.token,4,'daily');
+  assert.equal(da.mode,'daily');
+  let db=await s.start(b.token,randomUUID(),'daily');
+  assert.deepEqual(db.question,da.answers[0].left.id===db.question.left.id||da.answers[0].right.id===db.question.left.id?db.question:null);
+  await s.next(await s.answer(db,b.token,true),b.token);
+  const resumed=await s.start(b.token,randomUUID(),'free');
+  assert.equal(resumed.id,db.id); // one unfinished game per wallet
+  for(let i=2;i<=5;i++){
+    db=await s.answer(resumed.index===i?resumed:db,b.token,true);
+    if(i<5) db=await s.next(db,b.token);
+  }
+  await s.next(db,b.token);
+  const pairs=g=>g.answers.map(x=>[x.left.id,x.right.id].sort().join('/'));
+  assert.deepEqual(pairs(db),pairs(da));
+  const again=await s.start(a.token,randomUUID(),'daily');
+  assert.equal(again.id,da.id);
+  assert.equal((await s.request('/me',a.token)).daily.status,'completed');
+  await s.complete(c.token,5,'free');
+  const day=await s.request('/leaderboard?period=day',c.token);
+  assert.deepEqual(day.rows.map(r=>r.address),[b.address,a.address]);
+  assert.equal(day.own.rank,null);
+  assert.equal(day.total,2);
+  const meA=await s.request('/me',a.token);
+  assert.deepEqual([meA.daily.status,meA.daily.score,meA.daily.rank],['completed',4,2]);
+  assert.equal((await s.request('/leaderboard?period=week',c.token)).total,3);
+  await s.request('/games',a.token,{requestId:'x',mode:'blitz'},'POST',400);
+  assert.ok((await s.request('/me',a.token)).showcase.length>0);
 });

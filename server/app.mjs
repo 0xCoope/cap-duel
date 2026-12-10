@@ -64,7 +64,7 @@ export function api({db,markets,origin,chain='devnet',clock=()=>new Date().toISO
         const body=await jsonBody(req);
         const actionAt=clock();
         visit(db,address,actionAt);
-        if (parts.length===2) return startGame(db,markets,address,body.requestId,clock);
+        if (parts.length===2) return startGame(db,markets,address,body.requestId,clock,body.mode);
         if (parts.length===4 && parts[3]==='answer') return answerGame(db,parts[2],address,body,actionAt);
         if (parts.length===4 && parts[3]==='next') return nextQuestion(db,parts[2],address,body.index,actionAt);
       }

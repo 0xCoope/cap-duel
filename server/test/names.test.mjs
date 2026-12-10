@@ -17,7 +17,7 @@ test('existing profiles can edit only their own public name, including a verifie
   const owner='2c43Cag8oYcLKdSDKde9dj632LpejDAXB6DF32z9Ef7P', other='11111111111111111111111111111111';
   const old=new DatabaseSync(file);
   old.exec('CREATE TABLE profiles(address TEXT PRIMARY KEY,last_day TEXT NOT NULL,streak INTEGER NOT NULL,best_streak INTEGER NOT NULL)');
-  const insert=old.prepare("INSERT INTO profiles VALUES(?,'2026-12-05',3,5)");
+  const insert=old.prepare("INSERT INTO profiles(address,last_day,streak,best_streak) VALUES(?,'2026-12-05',3,5)");
   for (const a of [owner,other]) insert.run(a);
   old.close();
 
@@ -41,7 +41,7 @@ test('existing profiles can edit only their own public name, including a verifie
   const a=token(owner),b=token(other);
   db.prepare('INSERT INTO snapshots(day,taken,coins) VALUES(?,?,?)').run('2026-12-05',now,'[]');
   for (const [id,address,score] of [['one',owner,4],['two',other,3]]) {
-    db.prepare("INSERT INTO games(id,address,day,started,finished,position,phase,pairs,answers,score) VALUES(?,?,'2026-12-05',?,?,5,'result','[]','[]',?)").run(id,address,now,now,score);
+    db.prepare("INSERT INTO games(id,address,day,started,finished,position,phase,pairs,answers,score,points) VALUES(?,?,'2026-12-05',?,?,5,'result','[]','[]',?,?)").run(id,address,now,now,score,score*100);
   }
   async function request(path,bearer,body,status=200) {
     const res=await fetch('http://127.0.0.1:'+app.address().port+'/v1'+path,{method:body?'POST':'GET',
@@ -62,7 +62,7 @@ test('existing profiles can edit only their own public name, including a verifie
   assert.equal((await get()).displayName,'COOper');
   for (const period of ['week','all']) {
     const board=await request('/leaderboard?period='+period,a);
-    assert.deepEqual(board.rows.map(r=>[r.rank,r.displayName,r.points]),[[1,'COOper',4],[2,'Tester',3]]);
+    assert.deepEqual(board.rows.map(r=>[r.rank,r.displayName,r.points]),[[1,'COOper',400],[2,'Tester',300]]);
     assert.equal(board.own.displayName,'COOper');
   }
   for (const bad of ['a','foo.com','x\ny','not.a.skr','@pretend']) await save(a,bad,400);
