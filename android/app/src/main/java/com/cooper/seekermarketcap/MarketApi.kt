@@ -10,40 +10,80 @@ import java.net.URL
 
 internal data class Coin(val id: String, val name: String, val symbol: String, val image: String? = null)
 internal data class Pairing(val left: Coin, val right: Coin)
+internal data class TokenStats(val price: Double?, val change24h: Double?, val rank: Int?)
 internal data class Pick(
     val index: Int, val pair: Pairing, val leftCap: Double, val rightCap: Double,
-    val selected: String, val winner: String, val correct: Boolean, val difference: Double
+    val selected: String?, val winner: String, val correct: Boolean, val difference: Double,
+    val leftStats: TokenStats? = null, val rightStats: TokenStats? = null,
+    val elapsedMs: Long? = null, val timedOut: Boolean = false, val points: Int = 0
 )
-internal data class Standing(val address: String, val rank: Int?, val points: Int, val games: Int, val displayName: String?)
-internal data class Player(val address: String, val streak: Int, val best: Int, val games: Int, val accuracy: Double?, val perfect: Int, val displayName: String?)
+internal data class Standing(val address: String, val rank: Int?, val points: Int, val games: Int, val displayName: String?, val genesis: Boolean = false)
+internal data class Player(
+    val address: String, val streak: Int, val best: Int, val games: Int, val accuracy: Double?, val perfect: Int,
+    val displayName: String?, val points: Int = 0, val genesis: Boolean = false
+)
 internal data class Match(
     val id: String, val phase: String, val index: Int, val score: Int, val snapshot: String,
-    val question: Pairing?, val answers: List<Pick>, val weekly: Standing?
+    val question: Pairing?, val answers: List<Pick>, val weekly: Standing?,
+    val mode: String = "free", val points: Int = 0, val timeLimitMs: Long? = null, val remainingMs: Long? = null,
+    /** SystemClock.elapsedRealtime() when this response arrived; the countdown runs from here. */
+    val receivedAt: Long = android.os.SystemClock.elapsedRealtime()
+) {
+    val daily get() = mode == "daily"
+    /** Time left on the current question right now, or null when the question is untimed. */
+    fun timeLeftMs(now: Long = android.os.SystemClock.elapsedRealtime()): Long? =
+        remainingMs?.let { (it - (now - receivedAt)).coerceAtLeast(0) }
+}
+internal data class DailyInfo(val status: String, val gameId: String?, val score: Int?, val points: Int?, val rank: Int?) {
+    val available get() = status == "available"
+    val completed get() = status == "completed"
+}
+internal data class HomeInfo(
+    val player: Player, val weekly: Standing, val active: Match?,
+    val daily: DailyInfo? = null, val showcase: List<Coin> = emptyList()
 )
-internal data class HomeInfo(val player: Player, val weekly: Standing, val active: Match?)
 internal data class GameEntry(
-    val id: String, val finished: Boolean, val whenPlayed: String, val score: Int, val answered: Int, val canReview: Boolean
+    val id: String, val finished: Boolean, val whenPlayed: String, val score: Int, val answered: Int, val canReview: Boolean,
+    val mode: String = "free", val points: Int = 0
 )
-internal data class Review(val address: String, val score: Int, val snapshot: String, val answers: List<Pick>)
+internal data class Review(val address: String, val score: Int, val snapshot: String, val answers: List<Pick>, val points: Int = 0, val mode: String = "free")
 internal data class HistoryPage(val games: List<GameEntry>, val next: Int?)
 internal data class Rankings(val rows: List<Standing>, val own: Standing, val next: Int?)
+internal enum class Period(val key: String, val label: String) { Day("day", "Today"), Week("week", "This week"), All("all", "All time") }
 internal class MarketFailure(val status: Int, val code: String, val explanation: String? = null) : IOException(code)
 
-private fun JSONObject.optionalInt(key: String): Int? = if (isNull(key)) null else getInt(key)
+private fun JSONObject.optionalInt(key: String): Int? = if (!has(key) || isNull(key)) null else getInt(key)
+private fun JSONObject.optionalLong(key: String): Long? = if (!has(key) || isNull(key)) null else getLong(key)
+private fun JSONObject.optionalDouble(key: String): Double? = if (!has(key) || isNull(key)) null else getDouble(key)
+private fun JSONObject.optionalString(key: String): String? = if (!has(key) || isNull(key)) null else getString(key)
+private fun JSONObject.stats(key: String): TokenStats? = optJSONObject(key)?.let {
+    TokenStats(it.optionalDouble("price"), it.optionalDouble("change24h"), it.optionalInt("rank"))
+}
 private fun JSONArray.objects() = List(length()) { getJSONObject(it) }
 private fun JSONObject.coin() = Coin(getString("id"), getString("name"), getString("symbol").uppercase(),
     if (isNull("image")) null else optString("image").takeIf { it.isNotBlank() })
 private fun JSONObject.pairing() = Pairing(getJSONObject("left").coin(), getJSONObject("right").coin())
 private fun JSONObject.displayName(): String? = if (isNull("displayName")) null else getString("displayName")
-private fun JSONObject.standing() = Standing(getString("address"), optionalInt("rank"), getInt("points"), getInt("games"), displayName())
+private fun JSONObject.flag(key: String) = when (val value = opt(key)) { is Boolean -> value; is Number -> value.toInt() == 1; else -> false }
+private fun JSONObject.standing() = Standing(getString("address"), optionalInt("rank"), getInt("points"), getInt("games"), displayName(), flag("genesis"))
 private fun JSONObject.player() = Player(getString("address"), getInt("currentStreak"), getInt("bestStreak"),
-    getInt("games"), if (isNull("accuracy")) null else getDouble("accuracy"), getInt("perfectGames"), displayName())
+    getInt("games"), optionalDouble("accuracy"), getInt("perfectGames"), displayName(),
+    optionalInt("points") ?: 0, flag("genesis"))
 private fun JSONObject.picks() = getJSONArray("answers").objects().map {
     Pick(it.getInt("index"), it.pairing(), it.getDouble("leftCap"), it.getDouble("rightCap"),
-        it.getString("selectedId"), it.getString("winnerId"), it.getBoolean("correct"), it.getDouble("differencePct"))
+        it.optionalString("selectedId"), it.getString("winnerId"), it.getBoolean("correct"), it.getDouble("differencePct"),
+        it.stats("leftStats"), it.stats("rightStats"), it.optionalLong("elapsedMs"), it.optBoolean("timedOut", false),
+        it.optionalInt("points") ?: if (it.getBoolean("correct")) 100 else 0)
 }
-private fun JSONObject.match() = Match(getString("id"), getString("phase"), getInt("index"), getInt("score"),
-    getString("snapshotAt"), optJSONObject("question")?.pairing(), picks(), optJSONObject("weekly")?.standing())
+private fun JSONObject.match(): Match {
+    val question = optJSONObject("question")
+    return Match(getString("id"), getString("phase"), getInt("index"), getInt("score"),
+        getString("snapshotAt"), question?.pairing(), picks(), optJSONObject("weekly")?.standing(),
+        optString("mode", "free"), optionalInt("points") ?: 0,
+        question?.optionalLong("timeLimitMs"), question?.optionalLong("remainingMs"))
+}
+private fun JSONObject.daily() = DailyInfo(getString("status"), optionalString("gameId"), optionalInt("score"),
+    optionalInt("points"), optionalInt("rank"))
 
 internal class MarketApi(private val session: String) {
     private suspend fun request(path: String, body: JSONObject? = null): JSONObject = withContext(Dispatchers.IO) {
@@ -76,15 +116,19 @@ internal class MarketApi(private val session: String) {
 
     suspend fun visit(): HomeInfo {
         val json = request("/visit", JSONObject())
-        return HomeInfo(json.getJSONObject("profile").player(), json.getJSONObject("weekly").standing(), json.optJSONObject("activeGame")?.match())
+        return HomeInfo(json.getJSONObject("profile").player(), json.getJSONObject("weekly").standing(),
+            json.optJSONObject("activeGame")?.match(), json.optJSONObject("daily")?.daily(),
+            json.optJSONArray("showcase")?.objects()?.map { it.coin() } ?: emptyList())
     }
-    suspend fun start(requestId: String) = request("/games", JSONObject().put("requestId", requestId)).match()
+    suspend fun start(requestId: String, mode: String) =
+        request("/games", JSONObject().put("requestId", requestId).put("mode", mode)).match()
     suspend fun getGame(id: String) = request("/games/" + id).match()
-    suspend fun answer(id: String, index: Int, coin: String) =
-        request("/games/" + id + "/answer", JSONObject().put("index", index).put("tokenId", coin)).match()
+    /** A null coin reports that the question's time ran out. */
+    suspend fun answer(id: String, index: Int, coin: String?) =
+        request("/games/" + id + "/answer", JSONObject().put("index", index).put("tokenId", coin ?: JSONObject.NULL)).match()
     suspend fun advance(id: String, index: Int) = request("/games/" + id + "/next", JSONObject().put("index", index)).match()
-    suspend fun standings(weekly: Boolean, offset: Int): Rankings {
-        val json = request("/leaderboard?period=" + (if (weekly) "week" else "all") + "&offset=" + offset + "&limit=25")
+    suspend fun standings(period: Period, offset: Int): Rankings {
+        val json = request("/leaderboard?period=" + period.key + "&offset=" + offset + "&limit=25")
         return Rankings(json.getJSONArray("rows").objects().map { it.standing() }, json.getJSONObject("own").standing(), json.optionalInt("nextOffset"))
     }
     suspend fun setDisplayName(value: String) = request("/me/name", JSONObject().put("displayName", value)).player()
@@ -94,12 +138,14 @@ internal class MarketApi(private val session: String) {
         val entries = json.getJSONArray("games").objects().map {
             val completed = it.getString("status") == "completed"
             GameEntry(it.getString("id"), completed, it.getString(if (completed) "finishedAt" else "startedAt"),
-                it.getInt("score"), it.getInt("answered"), it.getBoolean("canReview"))
+                it.getInt("score"), it.getInt("answered"), it.getBoolean("canReview"),
+                it.optString("mode", "free"), it.optionalInt("points") ?: it.getInt("score") * 100)
         }
         return HistoryPage(entries, json.optionalInt("nextOffset"))
     }
     suspend fun review(id: String): Review {
         val json = request("/games/" + id + "/review")
-        return Review(json.getString("address"), json.getInt("score"), json.getString("snapshotAt"), json.picks())
+        return Review(json.getString("address"), json.getInt("score"), json.getString("snapshotAt"), json.picks(),
+            json.optionalInt("points") ?: 0, json.optString("mode", "free"))
     }
 }

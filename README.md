@@ -105,4 +105,4 @@ node --test server/test/*.test.mjs hosted/test/*.test.mjs
 
 ## Credits
 
-Market data provided by [CoinGecko](https://www.coingecko.com/?utm_source=cap-duel&utm_medium=referral). Icons by Lucide and Feather, display font Barlow Condensed; license notices ship in the APK under [`assets/licenses`](android/app/src/main/assets/licenses/). The original game specification is in [SPEC.md](SPEC.md) (in Russian).
+Market data provided by [CoinGecko](https://www.coingecko.com/?utm_source=cap-duel&utm_medium=referral). Icons by Lucide and Feather, typeface Archivo (SIL OFL); license notices ship in the APK under [`assets/licenses`](android/app/src/main/assets/licenses/). The original game specification is in [SPEC.md](SPEC.md) (in Russian).

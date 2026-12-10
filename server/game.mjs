@@ -29,8 +29,9 @@ const rankedSql = filter => `WITH totals AS (
   SELECT address, SUM(points) AS points, SUM(score) AS correct, COUNT(*) AS games FROM games
   WHERE ${filter} GROUP BY address
 ), ranks AS (
-  SELECT totals.*, n.label AS displayName, RANK() OVER(ORDER BY points DESC) AS rank
+  SELECT totals.*, n.label AS displayName, coalesce(p.genesis,0) AS genesis, RANK() OVER(ORDER BY points DESC) AS rank
   FROM totals LEFT JOIN player_names n ON n.address=totals.address AND (n.valid_until IS NULL OR n.valid_until>?)
+  LEFT JOIN profiles p ON p.address=totals.address
 )`;
 const periodFilters = {
   week: ['finished >= ?', weekStart],
@@ -43,7 +44,7 @@ export function period(name, now) {
   if (!entry) throw new ApiError(400,'invalid_period','Unknown leaderboard period.');
   return {sql:rankedSql(entry[0]), filter:entry[0], start:entry[1](now)};
 }
-export const emptyStanding = (address, displayName) => ({address,displayName,rank:null,points:0,correct:0,games:0});
+export const emptyStanding = (address, displayName) => ({address,displayName,genesis:0,rank:null,points:0,correct:0,games:0});
 
 export function weekly(db, address, now, name='week') {
   const {sql,start} = period(name,now);
@@ -67,7 +68,7 @@ export const statsSql = `SELECT COUNT(*) AS games, coalesce(SUM(score),0) AS cor
   COUNT(*) FILTER(WHERE score=5) AS perfectGames FROM games WHERE address=? AND finished IS NOT NULL`;
 export function profileResponse(address, displayName, user, stats, now) {
   return {address, displayName, currentStreak:daysBetween(user.last_day,dayOf(now)) <= 1 ? user.streak : 0,
-    bestStreak:user.best_streak, games:stats.games, points:stats.points,
+    bestStreak:user.best_streak, genesis:user.genesis===1, games:stats.games, points:stats.points,
     accuracy:stats.games ? stats.correct * 20 / stats.games : null, perfectGames:stats.perfectGames};
 }
 

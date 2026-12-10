@@ -1,5 +1,6 @@
 import { createSolanaRpc, getAddressEncoder, isAddress } from '@solana/kit';
 import { normalizeSkrName, resolveSkrDomain } from '@solana-mobile/skr-domain';
+import { hasSeekerGenesisToken } from '@solana-mobile/skr-genesis-token';
 
 const dayMs = 86400000;
 const utf8 = new TextEncoder();
@@ -186,4 +187,21 @@ export async function refreshNames(db, now, rpcUrl) {
       await sql(db,'DELETE FROM player_names WHERE address=? AND label=? AND next_check=?',address,label,lease).run();
     }
   }));
+}
+
+// Seeker Genesis Token ownership is read from mainnet at most once a day per
+// wallet. The claim on genesis_checked doubles as a lease across isolates.
+export async function refreshGenesis(db, address, nowMs, rpcUrl, check = hasSeekerGenesisToken) {
+  const claim = await sql(db,`UPDATE profiles SET genesis_checked=? WHERE address=?
+    AND (genesis_checked IS NULL OR genesis_checked<?)`,nowMs,address,nowMs - dayMs).run();
+  if (!claim.meta.changes) return null;
+  try {
+    const owns = await check(createSolanaRpc(rpcUrl || defaultRpc), address, {abortSignal:AbortSignal.timeout(6500)});
+    await sql(db,'UPDATE profiles SET genesis=? WHERE address=?',owns ? 1 : 0,address).run();
+    return owns;
+  } catch {
+    // Retry in about four hours rather than tomorrow.
+    await sql(db,'UPDATE profiles SET genesis_checked=? WHERE address=?',nowMs - dayMs + 4 * 3600000,address).run();
+    return null;
+  }
 }

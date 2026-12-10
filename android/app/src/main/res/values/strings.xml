@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">Cap Duel</string>
+    <string name="widget_description">Your streak and today’s Daily Duel at a glance.</string>
 </resources>

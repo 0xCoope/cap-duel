@@ -1,5 +1,5 @@
 import {ApiError, pagination} from '../../server/util.mjs';
-import {authenticate, session, newChallenge, visit, logout, updateName, refreshNames} from './identity.mjs';
+import {authenticate, session, newChallenge, visit, logout, updateName, refreshNames, refreshGenesis} from './identity.mjs';
 import {home, getGame, startGame, nextQuestion, answerGame, review, profile, leaderboard, history} from './game.mjs';
 import {marketSource} from './markets.mjs';
 import {cutover} from './cutover.mjs';
@@ -43,6 +43,8 @@ async function api(request, env, ctx, url, db) {
   if (path === '/v1/auth/logout' && method === 'POST') return logout(db,authorization);
   if (path === '/v1/visit' && method === 'POST') {
     await visit(db,address,now);
+    ctx.waitUntil(refreshGenesis(primary(env.DB),address,Date.parse(now),env.SOLANA_RPC_URL)
+      .catch(() => console.warn('Seeker Genesis check unavailable.')));
     if (Date.now() - lastRefresh > 60000) {
       lastRefresh = Date.now();
       ctx.waitUntil(refreshNames(primary(env.DB),now,env.SOLANA_RPC_URL).catch(() => console.warn('Seeker name refresh unavailable.')));

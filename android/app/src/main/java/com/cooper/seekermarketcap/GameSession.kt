@@ -20,7 +20,7 @@ internal class GameSession(
     var busy by mutableStateOf(false); private set
     var issue by mutableStateOf<String?>(null); private set
     var pendingChoice by mutableStateOf<String?>(null); private set
-    var weekly by mutableStateOf(true); private set
+    var period by mutableStateOf(Period.Week); private set
     var standings by mutableStateOf<Rankings?>(null); private set
     var player by mutableStateOf<Player?>(null); private set
     var editingName by mutableStateOf(false); private set
@@ -37,7 +37,8 @@ internal class GameSession(
         }
 
     private var actionToRetry: (suspend () -> Unit)? = null
-    private var startKey: String? = null
+    private val startKeys = mutableMapOf<String, String>()
+    private var answering = false
     private var lastVisitDay = -1L
 
     private suspend fun recordVisit() {
@@ -69,7 +70,7 @@ internal class GameSession(
                 } else "Can’t reach the game server. Check your connection and try again."
             } catch (e: org.json.JSONException) {
                 issue = "Couldn’t read the server response. Try again."
-            } finally { busy = false }
+            } finally { busy = false; if (issue != null) answering = false }
         }
     }
     fun retry() { actionToRetry?.let(::run) }
@@ -85,21 +86,30 @@ internal class GameSession(
             }
         }
     }
+    private var finishedId: String? = null
+    /** True once, right after this game's last round was played here. */
+    fun consumeFinish(id: String): Boolean = (finishedId == id).also { if (it) finishedId = null }
     private fun showGame(next: Match) {
+        val before = game
+        if (before?.id == next.id && before.phase != "result" && next.phase == "result") finishedId = next.id
         game = next
         pendingChoice = null
+        answering = false
         view = View.Play
         home = home?.let { it.copy(active = next.takeUnless { g -> g.phase == "result" }, weekly = next.weekly ?: it.weekly) }
     }
-    fun play() {
+    /** Resumes the unfinished game, or starts Free Play ("free") or today's Daily Duel ("daily"). */
+    fun play(mode: String = "free") {
         val active = home?.active
         if (active != null) { run { showGame(api.getGame(active.id)) }; return }
-        val key = startKey ?: UUID.randomUUID().toString().also { startKey = it }
-        run { showGame(api.start(key)); startKey = null }
+        val key = startKeys.getOrPut(mode) { UUID.randomUUID().toString() }
+        run { showGame(api.start(key, mode)); startKeys.remove(mode) }
     }
-    fun choose(coinId: String) {
+    /** A null coin means the ten seconds ran out. */
+    fun choose(coinId: String?) {
         val match = game ?: return
-        if (busy || pendingChoice != null || match.phase != "question") return
+        if (busy || answering || match.phase != "question") return
+        answering = true
         pendingChoice = coinId
         run {
             val next = try { api.answer(match.id, match.index, coinId) }
@@ -117,17 +127,17 @@ internal class GameSession(
         }
     }
     fun goHome() { if (!busy) { view = View.Home; run { recordVisit() } } }
-    fun board(isWeek: Boolean = weekly) {
+    fun board(next: Period = period) {
         if (busy) return
-        if (view != View.Board || weekly != isWeek) standings = null
-        weekly = isWeek; view = View.Board
-        run { standings = api.standings(isWeek, 0) }
+        if (view != View.Board || period != next) standings = null
+        period = next; view = View.Board
+        run { standings = api.standings(next, 0) }
     }
     fun moreRankings() {
         val old = standings ?: return
         val offset = old.next ?: return
         run {
-            val page = api.standings(weekly, offset)
+            val page = api.standings(period, offset)
             standings = page.copy(rows = (old.rows + page.rows).distinctBy { it.address })
         }
     }

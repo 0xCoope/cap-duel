@@ -20,7 +20,7 @@ const poolLists = [
 // another asset's value, so they would make dull or confusing matchups.
 export const excludedCategories = ['stablecoins','wrapped-tokens','bridged-tokens','liquid-staking-tokens',
   'liquid-restaking-tokens','yield-bearing-stablecoins','tokenized-products','tokenized-stock','tokenized-btc',
-  'tokenized-commodities'];
+  'tokenized-commodities','yield-bearing-tokens'];
 const mirrorName = /\b(wrapped|bridged|staked|restaked)\b/i;
 const mirrorSymbol = /USD|EUR|^.+(BTC|ETH)$/i;
 

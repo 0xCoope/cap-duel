@@ -2,84 +2,116 @@ package com.cooper.seekermarketcap
 
 import android.animation.ValueAnimator
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.zIndex
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LifecycleResumeEffect
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import kotlin.math.PI
-import kotlin.math.cos
-import kotlin.math.sin
+import kotlinx.coroutines.isActive
 
-@Composable internal fun Welcome(state: WalletAuthState, connect: () -> Unit) {
-    BrandBar("SOLANA SEEKER")
-    HomeHero()
+private val expoOut = CubicBezierEasing(.16f, 1f, .3f, 1f)
+
+@Composable internal fun Welcome(state: WalletAuthState, connect: () -> Unit, howTo: () -> Unit) {
+    TopBar()
+    FannedHand(starterHand, Modifier.padding(top = 6.dp))
     Title("Which cap is bigger?")
-    BodyText("Pick the token with the higher market cap. Five matchups, one point for each correct pick.")
-    PrimaryAction(if (state.busy) "Waiting for wallet…" else "Sign in with Seeker", !state.busy, connect)
-    BodyText("Sign a message to connect your wallet. Playing is free.")
-    if (!state.error.isNullOrBlank()) Text(state.error.orEmpty(), color = Ink.red, style = MaterialTheme.typography.bodyMedium)
+    BodyText("Two real tokens, ten seconds, five rounds. Pick the one with the bigger market cap and climb the board.",
+        Ink.onMat)
+    PrimaryAction(if (state.busy) "Waiting for wallet…" else "Sign in with Seeker", !state.busy, onClick = connect)
+    BodyText("You sign a message to connect your wallet. No transaction, and playing is free.")
+    if (!state.error.isNullOrBlank()) {
+        PaperPanel(edge = Ink.red) { BodyText(state.error.orEmpty(), Ink.redInk) }
+    }
+    TextAction("How to play", onClick = howTo)
+}
+
+@Composable private fun StreakChip(days: Int) {
+    Row(Modifier.background(Ink.matShade, RoundedCornerShape(50)).padding(start = 8.dp, end = 11.dp, top = 5.dp, bottom = 5.dp)
+        .semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        CapIcon(CapGlyph.Flame, Modifier.size(17.dp), Ink.signal)
+        Text("$days", style = cardStyle.copy(fontSize = 18.sp, lineHeight = 20.sp), color = Ink.onMat)
+        Text(if (days == 1) "day" else "days", style = MaterialTheme.typography.labelSmall, color = Ink.onMatSoft)
+    }
 }
 
 @Composable internal fun HomeScreen(controller: GameSession) {
     val home = controller.home
-    BrandBar("SOLANA SEEKER")
-    HomeHero()
+    TopBar { if (home != null) StreakChip(home.player.streak) }
+    FannedHand(home?.showcase?.takeIf { it.size >= 5 } ?: starterHand)
     Title("Which cap is bigger?")
-    BodyText("Pick the larger market cap in five head-to-head matchups.")
-    if (home != null) {
-        val active = home.active
-        PrimaryAction(when {
-            active == null -> "Start game"
-            active.phase == "reveal" -> "Resume · answer " + active.index + " of 5"
-            else -> "Resume · question " + active.index + " of 5"
-        }, !controller.busy, controller::play)
-        Plate {
-            SectionLabel("This week")
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Stat("points", home.weekly.points.toString(), Modifier.weight(1f))
-                Stat("rank", home.weekly.rank?.let { "#$it" } ?: "—", Modifier.weight(1f))
-                Stat("streak (days)", home.player.streak.toString(), Modifier.weight(1f))
+    if (home == null) return
+    val active = home.active
+    val daily = home.daily
+    if (active != null) {
+        PaperPanel {
+            Tag(if (active.daily) "Daily Duel" else "Free play")
+            Text("Round ${active.index} of 5", style = MaterialTheme.typography.headlineSmall, color = Ink.ink)
+            BodyText("Your game is waiting where you left it. The clock restarts when the next card is dealt.", Ink.inkSoft)
+        }
+        PrimaryAction("Resume game", !controller.busy) { controller.play(active.mode) }
+    } else {
+        if (daily != null) DailyPanel(daily)
+        when {
+            daily?.available == true -> {
+                PrimaryAction("Play Daily Duel", !controller.busy) { controller.play("daily") }
+                SecondaryAction("Free play", !controller.busy) { controller.play("free") }
+            }
+            else -> {
+                PrimaryAction("Free play", !controller.busy) { controller.play("free") }
+                if (daily?.completed == true) SecondaryAction("Today’s board", !controller.busy) { controller.board(Period.Day) }
+            }
+        }
+    }
+    PaperPanel {
+        Text("This week", style = MaterialTheme.typography.titleMedium, color = Ink.ink)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Stat("points", home.weekly.points.toString(), Modifier.weight(1f))
+            Stat("rank", home.weekly.rank?.let { "#$it" } ?: "—", Modifier.weight(1f))
+            Stat("games", home.weekly.games.toString(), Modifier.weight(1f))
+        }
+    }
+}
+
+@Composable private fun DailyPanel(daily: DailyInfo) {
+    PaperPanel {
+        Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            CardBack(Modifier.size(58.dp, 82.dp).graphicsLayer { rotationZ = -5f }, monogram = 20.sp)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text("Daily Duel", style = MaterialTheme.typography.headlineSmall, color = Ink.ink)
+                Text("${todayLabel()} · the same five duels for every player", style = MaterialTheme.typography.bodySmall,
+                    color = Ink.inkSoft)
+                if (daily.completed) {
+                    val parts = listOfNotNull(daily.score?.let { "$it/5" }, daily.points?.let { "$it pts" },
+                        daily.rank?.let { "#$it today" })
+                    Text("Done · " + parts.joinToString(" · "), style = MaterialTheme.typography.labelLarge, color = Ink.ink)
+                } else {
+                    Text("One run a day. A new deal at 00:00 UTC.", style = MaterialTheme.typography.labelMedium, color = Ink.ink)
+                }
             }
         }
     }
 }
 
-// Pin the two choices to the midpoint. On a short screen or at large font sizes,
-// the header and the feedback panel set natural bounds and the column scrolls.
-private object DuelArrangement : Arrangement.Vertical {
-    override fun Density.arrange(totalSize: Int, sizes: IntArray, outPositions: IntArray) {
-        val footer = totalSize - sizes[2]
-        outPositions[0] = 0
-        outPositions[1] = ((totalSize - sizes[1]) / 2).coerceIn(sizes[0], maxOf(sizes[0], footer - sizes[1]))
-        outPositions[2] = footer
+@Composable private fun Points(points: Int) {
+    Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = Modifier.semantics(mergeDescendants = true) {}) {
+        Text("$points", style = cardStyle.copy(fontSize = 26.sp, lineHeight = 26.sp), color = Ink.onMat)
+        Text("PTS", style = tagStyle, color = Ink.onMatSoft, modifier = Modifier.padding(bottom = 3.dp))
     }
 }
 
@@ -89,89 +121,82 @@ private object DuelArrangement : Arrangement.Vertical {
         ScrollPage { Results(controller, match) }
         return
     }
+    val feel = LocalFeel.current
+    val view = LocalView.current
     val pick = match.answers.find { it.index == match.index && match.phase == "reveal" }
     val pair = pick?.pair ?: match.question ?: return
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val haptics = LocalHapticFeedback.current
-    val progress = remember(match.id, match.index) { Animatable(1f) }
-    var submitted by remember(match.id, match.index) { mutableStateOf<String?>(null) }
-    var moving by remember(match.id, match.index) { mutableStateOf(false) }
-    LifecycleResumeEffect(match.id, match.index) {
-        onPauseOrDispose { submitted = null; moving = false }
+    val reveal = remember(match.id, match.index) { Animatable(if (pick != null) 1f else 0f) }
+    LaunchedEffect(match.id, match.index, pick != null) {
+        if (pick == null || reveal.value >= 1f) return@LaunchedEffect
+        feel?.play(if (pick.correct) GameFeel.Cue.Correct else GameFeel.Cue.Wrong, view)
+        if (ValueAnimator.areAnimatorsEnabled()) reveal.animateTo(1f, tween(1200, easing = expoOut)) else reveal.snapTo(1f)
     }
-    LaunchedEffect(match.id, match.index, pick?.selected) {
-        if (pick == null || submitted != pick.selected) return@LaunchedEffect
-        submitted = null
-        if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return@LaunchedEffect
-        haptics.performHapticFeedback(if (pick.correct) HapticFeedbackType.Confirm else HapticFeedbackType.Reject)
-        if (!ValueAnimator.areAnimatorsEnabled()) return@LaunchedEffect
-        progress.snapTo(0f)
-        moving = true
-        try {
-            progress.animateTo(1f, tween(if (pick.correct) 760 else 340, easing = LinearEasing))
-        } finally {
-            moving = false
+    val limit = match.timeLimitMs
+    var leftMs by remember(match.id, match.index) { mutableLongStateOf(match.timeLeftMs() ?: 0L) }
+    LaunchedEffect(match.id, match.index, match.phase, match.receivedAt) {
+        if (match.phase != "question" || limit == null) return@LaunchedEffect
+        var lastTick = Long.MAX_VALUE
+        while (isActive) {
+            val left = match.timeLeftMs() ?: break
+            leftMs = left
+            val second = (left + 999) / 1000
+            if (second in 1..3 && second < lastTick && controller.pendingChoice == null) {
+                lastTick = second
+                feel?.play(GameFeel.Cue.Tick, view)
+            }
+            if (left <= 0L) { controller.choose(null); break }
+            withFrameMillis { }
         }
     }
     val waiting = controller.pendingChoice
     val enabled = pick == null && waiting == null && !controller.busy
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val viewport = maxHeight
-        Column(
-            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = viewport)
-                .padding(start = 21.dp, end = 21.dp, top = 10.dp, bottom = 14.dp),
-            verticalArrangement = DuelArrangement,
-        ) {
-            Column(Modifier.fillMaxWidth().padding(bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                BrandBar("QUESTION " + match.index + " / 5")
-                RoundProgress(match)
-                Text("Which has the bigger market cap?", fontFamily = DisplayFace, fontWeight = FontWeight.Bold,
-                    color = Ink.text, fontSize = 38.sp, lineHeight = 39.sp, letterSpacing = (-0.4).sp)
-                SectionLabel("Score " + match.score + " / 5")
-            }
-            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                val choices = listOf(pair.left to pick?.leftCap, pair.right to pick?.rightCap)
-                choices.forEachIndexed { side, (coin, value) ->
-                    if (side == 1) VersusDivider()
-                    val winner = pick?.winner == coin.id
-                    val wrongPick = pick != null && !pick.correct && pick.selected == coin.id
-                    val tag = when {
-                        winner -> "✓  Correct answer"
-                        wrongPick -> "×  Your pick"
-                        waiting == coin.id -> "Your pick"
-                        else -> null
-                    }
-                    val tone = when {
-                        wrongPick -> Ink.red
-                        winner -> Ink.lime
-                        pick != null -> Color(0xFFCCCBD6)
-                        side == 0 -> Ink.lime
-                        else -> Ink.purple
-                    }
-                    Box(Modifier.fillMaxWidth().zIndex(if (moving && winner) 1f else 0f).graphicsLayer {
-                        if (moving && wrongPick) {
-                            val t = progress.value
-                            translationX = sin(t * PI * 6).toFloat() * (1 - t) * 8.dp.toPx()
-                        }
-                    }) {
-                        CoinCard(coin, tone, value, tag, enabled) {
-                            if (enabled && submitted == null) {
-                                submitted = coin.id
-                                controller.choose(coin.id)
-                            }
-                        }
-                        if (moving && winner && pick?.correct == true) {
-                            WinSparks(Modifier.matchParentSize()) { progress.value }
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = viewport)
+            .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp),
+            verticalArrangement = Arrangement.SpaceBetween) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(Modifier.fillMaxWidth().heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
+                    RoundPips(match)
+                    Spacer(Modifier.weight(1f))
+                    if (match.daily) { Tag("Daily Duel"); Spacer(Modifier.width(10.dp)) }
+                    Points(match.points)
+                }
+                if (limit != null) {
+                    // After the reveal the fuse stays put, frozen at the time the card was played.
+                    val shown = if (pick == null) leftMs else (limit - (pick.elapsedMs ?: limit)).coerceAtLeast(0L)
+                    FuseBar(shown, limit, frozen = pick != null)
+                }
+                Text("Which has the bigger market cap?", style = MaterialTheme.typography.headlineSmall, color = Ink.onMat)
+                Box(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 10.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        listOf(pair.left, pair.right).forEachIndexed { side, coin ->
+                            val chosen = (pick?.selected ?: waiting) == coin.id
+                            TradingCard(
+                                coin = coin, cap = pick?.let { if (side == 0) it.leftCap else it.rightCap },
+                                stats = pick?.let { if (side == 0) it.leftStats else it.rightStats },
+                                reveal = reveal.value, picked = chosen, winner = pick?.winner == coin.id,
+                                missed = chosen && pick?.correct == false, enabled = enabled,
+                                tilt = if (side == 0) 1.5f else -1.5f,
+                                onTap = {
+                                    if (enabled) {
+                                        feel?.play(GameFeel.Cue.Tap, view)
+                                        controller.choose(coin.id)
+                                    }
+                                },
+                                modifier = Modifier.weight(1f).aspectRatio(if (viewport > 720.dp) .5f else .58f),
+                            )
                         }
                     }
+                    VsSeal(Modifier.align(Alignment.TopCenter).offset(y = 64.dp))
                 }
             }
-            Column(Modifier.fillMaxWidth().padding(top = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (pick != null) {
-                    RoundVerdict(pick)
-                    PrimaryAction(if (match.index == 5) "See result" else "Next", !controller.busy, controller::next)
-                } else if (waiting != null && controller.busy) {
-                    BodyText("Saving your pick…")
+                    Verdict(pick)
+                    PrimaryAction(if (match.index == 5) "See result" else "Next round", !controller.busy, onClick = controller::next)
+                } else {
+                    BodyText(if (waiting != null) "Locking in your pick…" else "Tap the card you think is bigger.")
                 }
                 SourceLine(if (pick != null) match.snapshot else null)
             }
@@ -179,95 +204,70 @@ private object DuelArrangement : Arrangement.Vertical {
     }
 }
 
-@Composable private fun RoundProgress(match: Match) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-        for (index in 1..5) {
-            val answered = match.answers.find { it.index == index }
-            val tint = when {
-                answered?.correct == true -> Ink.lime
-                answered != null -> Ink.red
-                index == match.index -> Ink.purple
-                else -> Ink.line
-            }
-            Spacer(Modifier.weight(1f).height(4.dp).clip(CircleShape).background(tint))
-        }
+@Composable private fun Verdict(pick: Pick) {
+    val title = when {
+        pick.correct -> "Trumps! +${pick.points}"
+        pick.timedOut || pick.selected == null -> "Time’s up"
+        else -> "Not this time"
     }
-}
-
-@Composable private fun VersusDivider() {
-    Row(Modifier.fillMaxWidth().height(26.dp), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center) {
-        HorizontalDivider(Modifier.width(28.dp), color = Ink.line)
-        Text("VS", Modifier.padding(horizontal = 9.dp), color = Ink.soft, fontFamily = DisplayFace,
-            fontWeight = FontWeight.Bold, fontSize = 13.sp, letterSpacing = 1.sp)
-        HorizontalDivider(Modifier.width(28.dp), color = Ink.line)
-    }
-}
-
-@Composable private fun RoundVerdict(pick: Pick) {
-    val accent = if (pick.correct) Ink.lime else Ink.red
-    Row(Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }
-        .background(Ink.surface, RoundedCornerShape(16.dp)).padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Box(Modifier.size(34.dp).background(accent.copy(alpha = .12f), CircleShape), contentAlignment = Alignment.Center) {
-            CapIcon(if (pick.correct) CapGlyph.Check else CapGlyph.Close, Modifier.size(20.dp), accent)
-        }
-        Column(Modifier.weight(1f)) {
-            Text(if (pick.correct) "Correct!" else "Incorrect", color = accent, fontWeight = FontWeight.Bold,
-                style = MaterialTheme.typography.titleMedium)
-            BodyText(marketCapComparison(pick))
-        }
-    }
-}
-
-@Composable private fun WinSparks(modifier: Modifier, progress: () -> Float) {
-    val colors = listOf(Ink.lime, Ink.purple, Color(0xFFFFC584), Ink.text)
-    Canvas(modifier) {
-        val t = progress()
-        // Two staggered bursts originate on the winning card. Only this
-        // draw pass updates each frame; it has no input or accessibility node.
-        for (burst in 0..1) {
-            val local = ((t - burst * .12f) / .88f).coerceIn(0f, 1f)
-            if (local == 0f || local == 1f) continue
-            val origin = Offset(size.width * if (burst == 0) .16f else .83f, size.height * if (burst == 0) .34f else .25f)
-            for (i in 0 until 24) {
-                val angle = (2 * PI * i / 24 + (i % 4) * .05 + burst * .17)
-                val unit = Offset(cos(angle).toFloat(), sin(angle).toFloat())
-                val speed = (48 + i * 19 % 65).dp.toPx()
-                val travel = speed * (1f - (1f - local) * (1f - local))
-                val point = origin + unit * travel + Offset(0f, 34.dp.toPx() * local * local)
-                val color = colors[(i + burst) % colors.size].copy(alpha = (1f - local * local))
-                if (i % 4 == 0) drawCircle(color, 2.dp.toPx() * (1 - local * .7f), point)
-                else drawLine(color, point, point + unit * (8.dp.toPx() * (1 - local)), 2.4.dp.toPx(), StrokeCap.Round)
+    PaperPanel(Modifier.semantics { liveRegion = LiveRegionMode.Polite }, edge = if (pick.correct) Ink.signal else Ink.red) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(title, style = MaterialTheme.typography.headlineSmall, color = if (pick.correct) Ink.ink else Ink.redInk,
+                modifier = Modifier.weight(1f))
+            pick.elapsedMs?.takeIf { !pick.timedOut }?.let {
+                Text(String.format(java.util.Locale.US, "%.1fs", it / 1000.0), style = cardStyle.copy(fontSize = 18.sp),
+                    color = Ink.inkSoft)
             }
         }
+        BodyText(marketCapComparison(pick), Ink.inkSoft)
     }
 }
 
 @Composable private fun Results(controller: GameSession, match: Match) {
-    BrandBar("GAME COMPLETE")
-    Title(if (match.score == 5) "Perfect game!" else "Game result")
-    val rank = (match.weekly ?: controller.home?.weekly)?.rank
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Ink.surface)
-        .border(1.dp, Ink.line, RoundedCornerShape(24.dp)).padding(22.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Row(Modifier.weight(1f), verticalAlignment = Alignment.Bottom) {
-                Text(match.score.toString(), fontFamily = DisplayFace, fontWeight = FontWeight.Bold, color = Ink.lime,
-                    fontSize = 72.sp, lineHeight = 76.sp)
-                Text(" / 5", fontFamily = DisplayFace, fontWeight = FontWeight.Bold, color = Ink.soft,
-                    fontSize = 36.sp, lineHeight = 52.sp)
-            }
-            CapIcon(CapGlyph.Trophy, Modifier.size(40.dp), Ink.purple)
-        }
-        Badges(match.answers)
-        HorizontalDivider(color = Ink.line)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            Stat("points earned", "+" + match.score, Modifier.weight(1f))
-            Stat("weekly rank", rank?.let { "#$it" } ?: "—", Modifier.weight(1f))
+    val feel = LocalFeel.current
+    val view = LocalView.current
+    val context = LocalContext.current
+    LaunchedEffect(match.id) { if (controller.consumeFinish(match.id)) feel?.play(GameFeel.Cue.Finish, view) }
+    TopBar()
+    ScoreCard(match)
+    if (match.daily) BodyText("That’s today’s Daily Duel. A new deal lands at 00:00 UTC.", Ink.onMat)
+    PrimaryAction("Share result", !controller.busy) { shareResult(context, match) }
+    SecondaryAction("Free play", !controller.busy) { controller.play("free") }
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        SecondaryAction("Review", !controller.busy, Modifier.weight(1f)) { controller.openReview(match.id) }
+        SecondaryAction("Leaderboard", !controller.busy, Modifier.weight(1f)) {
+            controller.board(if (match.daily) Period.Day else Period.Week)
         }
     }
-    PrimaryAction("Play again", !controller.busy, controller::play)
-    SecondaryAction("Game review", !controller.busy) { controller.openReview(match.id) }
-    SecondaryAction("Leaderboard", !controller.busy) { controller.board() }
+}
+
+@Composable internal fun ScoreCard(match: Match) {
+    val rank = match.weekly?.rank
+    Column(Modifier.fillMaxWidth().graphicsLayer { rotationZ = -1.2f }.paper(RoundedCornerShape(20.dp), 12.dp)) {
+        Row(Modifier.fillMaxWidth().background(Ink.mat).padding(horizontal = 16.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Text((if (match.daily) "DAILY DUEL · " + todayLabel().uppercase() else "FREE PLAY"), style = tagStyle,
+                color = Ink.onMat, modifier = Modifier.weight(1f))
+            Text(if (match.score == 5) "PERFECT" else "FINAL", style = tagStyle, color = Ink.signal)
+        }
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text("${match.score}", style = MaterialTheme.typography.displayLarge, color = Ink.ink)
+                Text("/5", style = MaterialTheme.typography.headlineMedium, color = Ink.inkSoft,
+                    modifier = Modifier.padding(bottom = 10.dp, start = 2.dp))
+                Spacer(Modifier.weight(1f))
+                Column(horizontalAlignment = Alignment.End) {
+                    Text("${match.points}", style = MaterialTheme.typography.headlineLarge, color = Ink.ink)
+                    Text("POINTS", style = tagStyle, color = Ink.inkSoft)
+                }
+            }
+            Badges(match.answers, showPoints = true)
+            HorizontalDivider(color = Ink.foil)
+            Row(Modifier.fillMaxWidth()) {
+                Stat("weekly rank", rank?.let { "#$it" } ?: "—", Modifier.weight(1f))
+                Stat("points this week", (match.weekly?.points ?: 0).toString(), Modifier.weight(1f))
+            }
+            SourceLine(match.snapshot, onPaper = true)
+        }
+    }
 }

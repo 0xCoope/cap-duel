@@ -32,11 +32,12 @@ private fun listingArtwork(url: String?): String? {
 }
 
 @Composable
-internal fun TokenLogo(id: String, size: Dp, imageUrl: String? = null, symbol: String = id) {
+internal fun TokenLogo(id: String, size: Dp, imageUrl: String? = null, symbol: String = id,
+    shape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(24)) {
     val artwork = bundledTokenArtwork(id)
     val source = remember(imageUrl) { listingArtwork(imageUrl) }
     // Card text names the token. Keep its decorative image out of the accessibility tree.
-    Box(Modifier.size(size).clip(RoundedCornerShape(24)).background(Color(0xFFF5F4EF))
+    Box(Modifier.size(size).clip(shape).background(Color.White)
         .clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
         if (artwork != null) {
             Image(painterResource(artwork), contentDescription = null,
@@ -56,7 +57,7 @@ internal fun TokenLogo(id: String, size: Dp, imageUrl: String? = null, symbol: S
 @Composable
 private fun TokenInitials(symbol: String, size: Dp) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Text(symbol.take(2).uppercase(), color = Ink.dark, fontWeight = FontWeight.Bold,
+        Text(symbol.take(2).uppercase(), color = Ink.ink, fontWeight = FontWeight.Bold,
             fontSize = (size.value * 0.34f).sp, maxLines = 1)
     }
 }

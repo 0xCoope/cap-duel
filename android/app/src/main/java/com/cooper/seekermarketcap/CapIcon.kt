@@ -28,6 +28,6 @@ internal enum class CapGlyph(val drawable: Int) {
     Layers(R.drawable.glyph_layers)
 }
 
-@Composable internal fun CapIcon(glyph: CapGlyph, modifier: Modifier = Modifier.size(24.dp), tint: Color = Ink.soft) {
+@Composable internal fun CapIcon(glyph: CapGlyph, modifier: Modifier = Modifier.size(24.dp), tint: Color = Ink.onMatSoft) {
     Icon(painterResource(glyph.drawable), contentDescription = null, modifier = modifier, tint = tint)
 }

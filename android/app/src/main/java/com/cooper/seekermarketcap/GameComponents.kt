@@ -1,172 +1,155 @@
 package com.cooper.seekermarketcap
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
-import androidx.compose.ui.text.font.Font
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import java.text.NumberFormat
-import java.text.SimpleDateFormat
-import java.util.Locale
-import java.util.TimeZone
 
-internal object Ink {
-    val bg = Color(0xFF0F1019)
-    val surface = Color(0xFF1B1E2B)
-    val raised = Color(0xFF252937)
-    val line = Color(0xFF3A3F50)
-    val text = Color(0xFFF9F6EC)
-    val soft = Color(0xFFB7BBCC)
-    val lime = Color(0xFFDDFA72)
-    val purple = Color(0xFFB9AAFF)
-    val peach = Color(0xFFFFBD91)
-    val dark = Color(0xFF171921)
-    val red = Color(0xFFFFA395)
-}
+internal val LocalFeel = staticCompositionLocalOf<GameFeel?> { null }
 
-internal val gameColors = darkColorScheme(
-    primary = Ink.lime, onPrimary = Ink.dark, primaryContainer = Color(0xFF333D25), onPrimaryContainer = Ink.lime,
-    secondary = Ink.purple, onSecondary = Ink.dark, secondaryContainer = Color(0xFF343048), onSecondaryContainer = Ink.purple,
-    background = Ink.bg, onBackground = Ink.text, surface = Ink.surface, onSurface = Ink.text,
-    surfaceVariant = Ink.raised, onSurfaceVariant = Ink.soft, surfaceContainerHigh = Ink.raised,
-    outline = Ink.line, outlineVariant = Ink.line.copy(alpha = .68f), error = Ink.red
-)
+/** Printed card stock: paper face, foil edge, a soft offset shadow onto the mat. */
+internal fun Modifier.paper(shape: Shape = RoundedCornerShape(18.dp), elevation: Dp = 8.dp, edge: Color = Ink.foil) =
+    this.shadow(elevation, shape, ambientColor = Ink.shadow, spotColor = Ink.shadow)
+        .clip(shape).background(Ink.paper).border(1.5.dp, edge, shape)
 
-internal val DisplayFace = FontFamily(Font(R.font.barlow_condensed_bold, weight = FontWeight.Bold))
-internal val gameTypography = Typography(
-    headlineLarge = TextStyle(fontFamily = DisplayFace, fontWeight = FontWeight.Bold, fontSize = 44.sp, lineHeight = 46.sp),
-    headlineMedium = TextStyle(fontFamily = DisplayFace, fontWeight = FontWeight.Bold, fontSize = 36.sp, lineHeight = 39.sp),
-    headlineSmall = TextStyle(fontFamily = DisplayFace, fontWeight = FontWeight.Bold, fontSize = 28.sp, lineHeight = 31.sp),
-    titleLarge = TextStyle(fontFamily = DisplayFace, fontWeight = FontWeight.Bold, fontSize = 25.sp, lineHeight = 28.sp)
-)
-
-internal fun shortWallet(s: String) = if (s.length > 13) s.take(5) + "…" + s.takeLast(5) else s
-internal fun dollars(value: Double): String = NumberFormat.getCurrencyInstance(Locale.US).apply { maximumFractionDigits = 0 }.format(value)
-internal fun percent(value: Double): String = NumberFormat.getNumberInstance(Locale.US).apply { maximumFractionDigits = 1 }.format(value) + "%"
-internal fun marketCapComparison(pick: Pick): String {
-    val (winner, runnerUp) = if (pick.leftCap > pick.rightCap) {
-        pick.pair.left to pick.pair.right
-    } else {
-        pick.pair.right to pick.pair.left
-    }
-    val ratio = maxOf(pick.leftCap, pick.rightCap) / minOf(pick.leftCap, pick.rightCap)
-    if (ratio >= 2) {
-        val multiple = NumberFormat.getNumberInstance(Locale.US).apply {
-            maximumFractionDigits = if (ratio < 100) 2 else 0
-        }.format(ratio)
-        return "${winner.symbol}’s market cap is ${multiple}× as large as ${runnerUp.symbol}’s."
-    }
-    val gap = if (pick.difference < 0.1) "less than 0.1%" else percent(pick.difference)
-    return "${winner.symbol}’s market cap is $gap higher than ${runnerUp.symbol}’s."
-}
-internal fun whenText(iso: String): String {
-    val utc = TimeZone.getTimeZone("UTC")
-    return runCatching {
-        val parser = SimpleDateFormat(if (iso.contains('.')) "yyyy-MM-dd'T'HH:mm:ss.SSSX" else "yyyy-MM-dd'T'HH:mm:ssX", Locale.US)
-        parser.timeZone = utc
-        val result = SimpleDateFormat("MMM d · HH:mm 'UTC'", Locale.US).apply { timeZone = utc }
-        result.format(requireNotNull(parser.parse(iso)))
-    }.getOrElse { iso }
-}
-
-@Composable internal fun BrandBar(trailing: String? = null) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 32.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(painterResource(R.drawable.cap_duel_mark), contentDescription = null, tint = Ink.lime, modifier = Modifier.size(23.dp))
-        Spacer(Modifier.width(7.dp))
-        Text("CAP DUEL", color = Ink.text, fontFamily = DisplayFace, fontSize = 22.sp, lineHeight = 24.sp,
-            fontWeight = FontWeight.Bold, letterSpacing = .5.sp)
+@Composable internal fun TopBar(trailing: @Composable RowScope.() -> Unit = {}) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
+        Image(painterResource(R.drawable.duel_coins), contentDescription = null, modifier = Modifier.size(42.dp, 26.dp))
+        Spacer(Modifier.width(8.dp))
+        Text("CAP DUEL", style = cardStyle.copy(fontSize = 25.sp, lineHeight = 26.sp, letterSpacing = .6.sp), color = Ink.onMat,
+            modifier = Modifier.semantics { heading() })
         Spacer(Modifier.weight(1f))
-        if (trailing != null) Text(trailing, color = Ink.soft, style = MaterialTheme.typography.labelMedium)
+        trailing()
     }
 }
+
+@Composable internal fun BrandBar() = TopBar()
 
 @Composable internal fun Title(text: String) {
-    Text(text, color = Ink.text, style = MaterialTheme.typography.headlineLarge)
+    Text(text, color = Ink.onMat, style = MaterialTheme.typography.headlineLarge, modifier = Modifier.semantics { heading() })
 }
 
-@Composable internal fun SectionLabel(text: String) {
-    Text(text, color = Ink.soft, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium)
+@Composable internal fun BodyText(text: String, color: Color = Ink.onMatSoft, modifier: Modifier = Modifier) {
+    Text(text, color = color, style = MaterialTheme.typography.bodyMedium, modifier = modifier)
 }
 
-@Composable internal fun BodyText(text: String) {
-    Text(text, color = Ink.soft, style = MaterialTheme.typography.bodyMedium)
+@Composable internal fun Tag(text: String, background: Color = Ink.signal, color: Color = Ink.ink, modifier: Modifier = Modifier) {
+    Text(text.uppercase(), style = tagStyle, color = color, maxLines = 1,
+        modifier = modifier.clip(RoundedCornerShape(5.dp)).background(background).padding(horizontal = 7.dp, vertical = 3.dp))
 }
 
 // CoinGecko attribution guide: approved wording plus a link, next to the market data.
 private const val COINGECKO_URL = "https://www.coingecko.com/?utm_source=cap-duel&utm_medium=referral"
 
-@Composable internal fun SourceLine(snapshot: String? = null) {
+@Composable internal fun SourceLine(snapshot: String? = null, onPaper: Boolean = false) {
+    val strong = if (onPaper) Ink.ink else Ink.onMat
     Text(buildAnnotatedString {
         append("Data provided by ")
         withLink(LinkAnnotation.Url(COINGECKO_URL,
-            TextLinkStyles(SpanStyle(color = Ink.text, textDecoration = TextDecoration.Underline)))) { append("CoinGecko") }
+            TextLinkStyles(SpanStyle(color = strong, textDecoration = TextDecoration.Underline)))) { append("CoinGecko") }
         snapshot?.let { append("  ·  " + whenText(it)) }
-    }, color = Ink.soft, style = MaterialTheme.typography.labelSmall)
+    }, color = if (onPaper) Ink.inkSoft else Ink.onMatSoft, style = MaterialTheme.typography.labelSmall)
 }
 
-@Composable internal fun PrimaryAction(label: String, enabled: Boolean = true, onClick: () -> Unit) {
-    Button(onClick, enabled = enabled, modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp), shape = RoundedCornerShape(15.dp),
-        colors = ButtonDefaults.buttonColors(containerColor = Ink.lime, contentColor = Ink.dark)) {
-        Text(label, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+@Composable internal fun PrimaryAction(label: String, enabled: Boolean = true, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(14.dp)
+    Button(onClick, enabled = enabled, shape = shape,
+        modifier = modifier.fillMaxWidth().heightIn(min = 56.dp)
+            .shadow(if (enabled) 6.dp else 0.dp, shape, ambientColor = Ink.shadow, spotColor = Ink.shadow),
+        colors = ButtonDefaults.buttonColors(containerColor = Ink.signal, contentColor = Ink.ink,
+            disabledContainerColor = Ink.matShade, disabledContentColor = Ink.onMatSoft)) {
+        Text(label, style = cardStyle.copy(fontSize = 21.sp, lineHeight = 22.sp, letterSpacing = .3.sp))
     }
 }
 
-@Composable internal fun SecondaryAction(label: String, enabled: Boolean = true, onClick: () -> Unit) {
-    OutlinedButton(onClick, enabled = enabled, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-        shape = RoundedCornerShape(15.dp), border = BorderStroke(1.dp, Ink.line),
-        colors = ButtonDefaults.outlinedButtonColors(contentColor = Ink.text)) {
-        Text(label, fontWeight = FontWeight.SemiBold)
+@Composable internal fun SecondaryAction(label: String, enabled: Boolean = true, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    OutlinedButton(onClick, enabled = enabled, modifier = modifier.fillMaxWidth().heightIn(min = 52.dp),
+        shape = RoundedCornerShape(14.dp), border = BorderStroke(1.5.dp, if (enabled) Ink.onMat else Ink.matLine),
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = Ink.onMat, disabledContentColor = Ink.onMatSoft)) {
+        Text(label, style = MaterialTheme.typography.labelLarge)
     }
 }
 
-@Composable internal fun Plate(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    val shape = RoundedCornerShape(20.dp)
-    Column(modifier.fillMaxWidth().clip(shape).background(Ink.surface).border(1.dp, Ink.line.copy(alpha = .65f), shape)
-        .padding(17.dp), verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
+@Composable internal fun TextAction(label: String, enabled: Boolean = true, color: Color = Ink.onMat, onClick: () -> Unit) {
+    TextButton(onClick, enabled = enabled, modifier = Modifier.heightIn(min = 48.dp)) {
+        Text(label, color = color, style = MaterialTheme.typography.labelLarge, textDecoration = TextDecoration.Underline)
+    }
+}
+
+@Composable internal fun PaperPanel(modifier: Modifier = Modifier, edge: Color = Ink.foil, content: @Composable ColumnScope.() -> Unit) {
+    Column(modifier.fillMaxWidth().paper(edge = edge).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
 }
 
 @Composable internal fun Stat(label: String, value: String, modifier: Modifier = Modifier) {
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(value, color = Ink.text, fontFamily = DisplayFace, fontWeight = FontWeight.Bold, fontSize = 30.sp, lineHeight = 32.sp)
-        Text(label, color = Ink.soft, style = MaterialTheme.typography.labelMedium)
+    Column(modifier.semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(1.dp)) {
+        Text(value, color = Ink.ink, style = cardStyle.copy(fontSize = 30.sp, lineHeight = 32.sp), maxLines = 1)
+        Text(label.uppercase(), color = Ink.inkSoft, style = tagStyle)
     }
 }
 
-@Composable internal fun Badges(answers: List<Pick>) {
+/** Five chips, one per round: yellow for a right pick, red for a miss. */
+@Composable internal fun Badges(answers: List<Pick>, showPoints: Boolean = false) {
     Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
         for (i in 1..5) {
             val pick = answers.find { it.index == i }
-            val color = when(pick?.correct) { true -> Ink.lime; false -> Ink.red; null -> Ink.soft }
-            val verdict = when(pick?.correct) { true -> "correct"; false -> "incorrect"; null -> "unanswered" }
-            Box(Modifier.size(34.dp).clip(RoundedCornerShape(11.dp)).background(color.copy(alpha = .15f))
-                .clearAndSetSemantics { contentDescription = "Question $i, $verdict" }, contentAlignment = Alignment.Center) {
-                if (pick == null) Text(i.toString(), color = color)
-                else CapIcon(if (pick.correct) CapGlyph.Check else CapGlyph.Close, Modifier.size(18.dp), color)
+            val verdict = when (pick?.correct) { true -> "right, ${pick.points} points"; false -> "missed"; null -> "not played" }
+            Column(horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.clearAndSetSemantics { contentDescription = "Round $i, $verdict" }) {
+                val fill = when (pick?.correct) { true -> Ink.signal; false -> Ink.red; null -> Ink.paperShade }
+                Box(Modifier.size(34.dp, 44.dp).clip(RoundedCornerShape(7.dp)).background(fill)
+                    .border(1.5.dp, if (pick == null) Ink.foil else Ink.ink, RoundedCornerShape(7.dp)),
+                    contentAlignment = Alignment.Center) {
+                    if (pick == null) Text(i.toString(), style = cardStyle.copy(fontSize = 16.sp), color = Ink.inkSoft)
+                    else CapIcon(if (pick.correct) CapGlyph.Check else CapGlyph.Close, Modifier.size(18.dp),
+                        if (pick.correct) Ink.ink else Ink.onMat)
+                }
+                if (showPoints) Text(if (pick == null) "–" else "+${pick.points}", style = tagStyle, color = Ink.inkSoft,
+                    modifier = Modifier.padding(top = 3.dp))
             }
         }
     }
+}
+
+/** Foil badge for wallets holding the Seeker Genesis Token. */
+@Composable internal fun GenesisBadge(compact: Boolean = false) {
+    val foil = Brush.linearGradient(listOf(Ink.foil, Color.White, Ink.foil, Color(0xFFB8BEC8)))
+    Text(if (compact) "GENESIS" else "SEEKER GENESIS", style = tagStyle.copy(fontSize = if (compact) 9.sp else 11.sp),
+        color = Ink.ink, maxLines = 1,
+        modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(foil).border(1.dp, Ink.inkSoft, RoundedCornerShape(4.dp))
+            .padding(horizontal = 6.dp, vertical = 2.dp)
+            .semantics { contentDescription = "Seeker Genesis holder" })
+}
+
+@Composable internal fun ScrollPage(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    Column(modifier.fillMaxSize().verticalScroll(androidx.compose.foundation.rememberScrollState())
+        .padding(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp), content = content)
 }
