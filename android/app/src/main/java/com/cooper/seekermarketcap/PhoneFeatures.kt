@@ -170,7 +170,7 @@ class ReminderReceiver : BroadcastReceiver() {
             else "Five duels, ten seconds each. Same deal for every player."
         manager.notify(7, NotificationCompat.Builder(context, Reminders.CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_duel)
-            .setColor(0xFF2340FF.toInt())
+            .setColor(0xFF2C2D30.toInt())
             .setContentTitle("Today’s Daily Duel is dealt")
             .setContentText(text)
             .setContentIntent(openApp(context))

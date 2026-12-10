@@ -1,13 +1,13 @@
 ---
 name: Cap Duel
-description: Market-cap duels dealt as printed stat cards on a royal-blue play mat.
+description: Market-cap duels dealt as printed stat cards on a graphite play mat.
 colors:
-  mat: "#2340FF"
-  mat-deep: "#1A2FC4"
-  mat-shade: "#15259A"
-  mat-line: "#4F67FF"
+  mat: "#2C2D30"
+  mat-deep: "#222326"
+  mat-shade: "#1B1C1E"
+  mat-line: "#44464B"
   on-mat: "#FFFFFF"
-  on-mat-soft: "#D6DCFF"
+  on-mat-soft: "#C9CBCF"
   paper: "#F2F2F0"
   paper-shade: "#E2E4E8"
   ink: "#14161A"
@@ -16,7 +16,7 @@ colors:
   signal: "#FFD400"
   red: "#E5322D"
   red-ink: "#C21F1A"
-  shadow: "#07104F"
+  shadow: "#0A0A0B"
 typography:
   display:
     fontFamily: "Archivo Italic"
@@ -195,23 +195,23 @@ Source of truth: `android/app/src/main/java/com/cooper/seekermarketcap/Theme.kt`
 
 **Creative North Star: "Stat Card Showdown"**
 
-Every duel is two collectible stat cards dealt onto a royal-blue play mat. Things on the mat are physical objects: printed paper cards with a foil-silver edge, card backs with a lattice and a yellow CD monogram, a round VS seal, a rubber TRUMPS stamp. The mat is the screen and never gets covered by a "surface". Anything you read sits either directly on the mat in white, or on paper in ink.
+Every duel is two collectible stat cards dealt onto a graphite play mat. Things on the mat are physical objects: printed paper cards with a foil-silver edge, card backs with a lattice and a yellow CD monogram, a round VS seal, a rubber TRUMPS stamp. The mat is the screen and never gets covered by a "surface". Anything you read sits either directly on the mat in white, or on paper in ink.
 
 Signal yellow means "your move" or "you won": the primary button, the selected tab, a right pick, the stamp. Red only marks a wrong play or an error. Type has two voices from one variable family. Names, numbers and headlines are printed in Archivo at black weight, extra-condensed width and italic. Everything you read is in Archivo at regular width.
 
 **Key Characteristics:**
-- A royal-blue radial mat (lit at 38% height, darker toward the edges) under every screen, the share card and the widget.
-- Paper cards with an 18dp die-cut corner, a 1.5dp foil edge and a soft navy shadow.
+- A graphite radial mat (lit at 38% height, darker toward the edges) under every screen, the share card and the widget.
+- Paper cards with an 18dp die-cut corner, a 1.5dp foil edge and a soft near-black shadow.
 - Signal yellow for exactly one next action per view, plus win states.
 - Stats print face down as hatched bars and flip over on reveal.
 - Sound and haptics on every decisive beat, and both can be switched off.
 
 ## Colors
 
-A saturated blue field with one hot accent, plus paper and ink for content.
+A neutral graphite field with one hot accent, plus paper and ink for content. (The mat was royal blue #2340FF until 10 Dec 2026; the owner asked for a neutral grey, and graphite was chosen over a mid grey #55585E because paper and yellow stand out most on it.)
 
 ### Primary
-- **Royal Mat** (`mat`): the play mat, the score-card header band, the selected reminder hour, focused fields, the notification accent color.
+- **Graphite Mat** (`mat`): the play mat, the score-card header band, the selected reminder hour, focused fields, the notification accent color.
 - **Mat Deep** (`mat-deep`): the mat's edge falloff, card backs, face-down stat bars.
 - **Mat Shade** (`mat-shade`): the bottom navigation, segmented-control trays, the fuse track, disabled primary buttons.
 - **Mat Line** (`mat-line`): hatching on card backs and face-down stats, inactive pager dots, disabled outline borders (2.7:1 on mat-shade, used for disabled states only).
@@ -231,7 +231,7 @@ A saturated blue field with one hot accent, plus paper and ink for content.
 - **Ink** (`ink`): text on paper and on yellow (16:1 on paper).
 - **Ink Soft** (`ink-soft`): secondary text and stat labels on paper (7.2:1).
 - **Foil** (`foil`): the card edge, the art-window border and halftone dots, dividers on paper. Decorative only, never text (1.4:1 on paper).
-- **Shadow Navy** (`shadow`): ambient and spot color for every elevation. Shadows on the mat are navy, never black.
+- **Shadow** (`shadow`): ambient and spot color for every elevation, a near-black #0A0A0B one step below the mat.
 
 ### Named Rules
 **The One Hot Color Rule.** Signal yellow marks the single next action on a view and the win states. Two yellow buttons never share a view: a second action is the outlined white secondary.
@@ -263,7 +263,7 @@ The app is a single column, edge to edge, inside `WindowInsets.safeDrawing`. Scr
 
 ## Elevation & Depth
 
-Depth is physical. Paper objects cast a soft navy shadow (Compose `shadow`, ambient and spot `shadow`) onto the mat. Nothing is glassy or blurred, and nothing glows. The mat itself has a radial light falloff instead of a shadow.
+Depth is physical. Paper objects cast a soft near-black shadow (Compose `shadow`, ambient and spot `shadow`) onto the mat. Nothing is glassy or blurred, and nothing glows. The mat itself has a radial light falloff instead of a shadow.
 
 ### Shadow Vocabulary
 - **List row** (4dp): leaderboard and history rows (8dp for your own row), the error banner.
@@ -271,10 +271,10 @@ Depth is physical. Paper objects cast a soft navy shadow (Compose `shadow`, ambi
 - **Card at rest** (8dp): trading cards, paper panels, the VS seal.
 - **Winner lift** (8 → 18dp): the winning card during the reveal.
 - **Score card** (12dp): the result card, tilted -1.2°.
-- **Share bitmap**: a navy offset shadow (+8, +22 px, `#07104F` at 33% alpha) under the printed card.
+- **Share bitmap**: a dark offset shadow (+8, +22 px, `#0A0A0B` at 40% alpha) under the printed card.
 
 ### Named Rules
-**The Navy Shadow Rule.** Every shadow uses `Ink.shadow` (#07104F), never black, so cards read as sitting on blue felt. A disabled primary button drops its shadow to 0.
+**The Shadow Rule.** Every shadow uses `Ink.shadow` (#0A0A0B), so cards read as sitting on graphite felt. A disabled primary button drops its shadow to 0.
 
 ## Shapes
 
@@ -283,7 +283,7 @@ Everything has die-cut rounded corners and there are no sharp rectangles. The fa
 ## Components
 
 ### Buttons
-- **Primary** (`PrimaryAction`): a full-width signal-yellow slab, 56dp minimum, 14dp corners, a 6dp navy shadow, with a CardFace 21sp label. Disabled: mat-shade fill, on-mat-soft label, no shadow. Loading uses a disabled state with a progress label ("Waiting for wallet…").
+- **Primary** (`PrimaryAction`): a full-width signal-yellow slab, 56dp minimum, 14dp corners, a 6dp shadow, with a CardFace 21sp label. Disabled: mat-shade fill, on-mat-soft label, no shadow. Loading uses a disabled state with a progress label ("Waiting for wallet…").
 - **Secondary** (`SecondaryAction`): an outlined 1.5dp white border on the mat, transparent, 52dp, with a UiFace label-large label. Disabled: the border turns `mat-line` and the label `on-mat-soft`.
 - **Text** (`TextAction`): an underlined label-large label, 48dp minimum height, for low-weight options (How to play, Skip, Edit display name).
 - **Pressed:** Material ripple on buttons. Trading cards scale to 0.96.
@@ -361,7 +361,7 @@ Every view that shows market data carries "Data provided by CoinGecko". "CoinGec
 
 ### Do:
 - **Do** take colors from `Ink` and faces from `CardFace` / `LabelFace` / `UiFace`. Bitmap, widget and launcher code mirror the same hex values by necessity.
-- **Do** put content on paper with `Modifier.paper()` (18dp, foil edge 1.5dp, navy 8dp shadow) or directly on the mat in on-mat / on-mat-soft.
+- **Do** put content on paper with `Modifier.paper()` (18dp, foil edge 1.5dp, 8dp shadow) or directly on the mat in on-mat / on-mat-soft.
 - **Do** give each view one signal-yellow primary action, with the rest as outlined secondary or underlined text actions.
 - **Do** pair every right/wrong color with a glyph or a word, and give every composite a merged content description.
 - **Do** keep interactive targets at 48dp or more (primary 56, secondary 52, nav 58, rows 60).
@@ -370,7 +370,7 @@ Every view that shows market data carries "Data provided by CoinGecko". "CoinGec
 - **Do** go edge to edge with transparent dark system bars and inset content by `safeDrawing`.
 
 ### Don't:
-- **Don't** use dark gradients, glassmorphism, neon glow or black shadows. The mat is blue and the shadows are navy.
+- **Don't** use glassmorphism, neon glow or coloured gradients. The mat is flat graphite with one soft radial falloff, and colour lives only in yellow, red and the token logos.
 - **Don't** stack answers as full-width rows. A duel is always two cards side by side.
 - **Don't** use red for anything but a wrong play, an error or the last 3 s of the fuse.
 - **Don't** set text in white on red (4.35:1 fails AA at tag sizes). Red fills carry icons; put the words in red-ink on paper.

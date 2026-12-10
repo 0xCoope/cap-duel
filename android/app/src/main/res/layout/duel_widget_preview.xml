@@ -18,7 +18,7 @@
         android:fontFamily="sans-serif-condensed" android:textStyle="bold|italic" android:text="Daily Duel ready"
         android:textColor="#FFFFFF" android:textSize="24sp" />
     <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:text="The same five duels for every player." android:textColor="#D6DCFF" android:textSize="13sp" />
+        android:text="The same five duels for every player." android:textColor="#C9CBCF" android:textSize="13sp" />
     <FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" />
     <TextView android:layout_width="match_parent" android:layout_height="48dp" android:layout_marginTop="8dp"
         android:background="@drawable/widget_button" android:fontFamily="sans-serif-condensed" android:gravity="center"

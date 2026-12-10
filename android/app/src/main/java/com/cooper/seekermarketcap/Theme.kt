@@ -23,12 +23,12 @@ import kotlin.math.abs
  * signal yellow for the one thing to do next. See DESIGN.md.
  */
 internal object Ink {
-    val mat = Color(0xFF2340FF)
-    val matDeep = Color(0xFF1A2FC4)
-    val matShade = Color(0xFF15259A)
-    val matLine = Color(0xFF4F67FF)
+    val mat = Color(0xFF2C2D30)
+    val matDeep = Color(0xFF222326)
+    val matShade = Color(0xFF1B1C1E)
+    val matLine = Color(0xFF44464B)
     val onMat = Color(0xFFFFFFFF)
-    val onMatSoft = Color(0xFFD6DCFF)
+    val onMatSoft = Color(0xFFC9CBCF)
     val paper = Color(0xFFF2F2F0)
     val paperShade = Color(0xFFE2E4E8)
     val ink = Color(0xFF14161A)
@@ -37,7 +37,7 @@ internal object Ink {
     val signal = Color(0xFFFFD400)
     val red = Color(0xFFE5322D)
     val redInk = Color(0xFFC21F1A)
-    val shadow = Color(0xFF07104F)
+    val shadow = Color(0xFF0A0A0B)
     val bg = mat
 }
 
@@ -112,8 +112,14 @@ internal fun priceText(price: Double): String = when {
     else -> "$0"
 }
 
-internal fun changeText(change: Double) =
-    (if (change >= 0) "+" else "−") + String.format(Locale.US, "%.1f", abs(change)) + "%"
+/** Rounds first, so a tiny move reads "0.0%" with no sign rather than "−0.0%". */
+internal fun changeText(change: Double): String {
+    val shown = String.format(Locale.US, "%.1f", abs(change))
+    return if (shown == "0.0") "0.0%" else (if (change > 0) "+" else "−") + shown + "%"
+}
+
+/** A fall worth showing: anything that still reads as negative after rounding. */
+internal fun isDown(change: Double?) = change != null && change < 0 && changeText(change) != "0.0%"
 
 internal fun marketCapComparison(pick: Pick): String {
     val (winner, runnerUp) = if (pick.leftCap > pick.rightCap) pick.pair.left to pick.pair.right

@@ -65,23 +65,23 @@ private fun drawScoreCard(context: Context, match: Match): Bitmap {
     val fill = Paint(Paint.ANTI_ALIAS_FLAG)
 
     // The mat.
-    fill.shader = RadialGradient(w / 2, h * .38f, h * .8f, 0xFF2340FF.argb(), 0xFF1A2FC4.argb(), Shader.TileMode.CLAMP)
+    fill.shader = RadialGradient(w / 2, h * .38f, h * .8f, 0xFF2C2D30.argb(), 0xFF1B1C1E.argb(), Shader.TileMode.CLAMP)
     c.drawRect(0f, 0f, w, h, fill)
     fill.shader = null
     c.drawText("CAP DUEL", 80f, 150f, card(84f, 0xFFFFFFFF))
-    c.drawText("SOLANA SEEKER", 80f, 200f, label(30f, 0xFFD6DCFF))
+    c.drawText("SOLANA SEEKER", 80f, 200f, label(30f, 0xFFC9CBCF))
 
     // The printed score card, tilted a little on the mat.
     c.save()
     c.rotate(-1.5f, w / 2, 700f)
     val face = RectF(80f, 280f, w - 80f, 1090f)
-    fill.color = 0x5507104FL.argb()
+    fill.color = 0x660A0A0BL.argb()
     c.drawRoundRect(RectF(face.left + 8, face.top + 22, face.right + 8, face.bottom + 22), 44f, 44f, fill)
     fill.color = 0xFFF2F2F0.argb()
     c.drawRoundRect(face, 44f, 44f, fill)
     c.save()
     c.clipRect(face.left, face.top, face.right, face.top + 92)
-    fill.color = 0xFF2340FF.argb()
+    fill.color = 0xFF2C2D30.argb()
     c.drawRoundRect(RectF(face.left, face.top, face.right, face.top + 140), 44f, 44f, fill)
     c.restore()
     c.drawText(if (match.daily) "DAILY DUEL · " + todayLabel().uppercase() else "FREE PLAY", face.left + 44, face.top + 60,
@@ -129,6 +129,6 @@ private fun drawScoreCard(context: Context, match: Match): Bitmap {
     c.restore()
 
     c.drawText("Five duels. Ten seconds each. Real market caps.", 80f, 1190f, label(34f, 0xFFFFFFFF, 500, 100).apply { letterSpacing = 0f })
-    c.drawText("Market data provided by CoinGecko", 80f, 1250f, label(28f, 0xFFD6DCFF, 500, 100).apply { letterSpacing = 0f })
+    c.drawText("Market data provided by CoinGecko", 80f, 1250f, label(28f, 0xFFC9CBCF, 500, 100).apply { letterSpacing = 0f })
     return bitmap
 }

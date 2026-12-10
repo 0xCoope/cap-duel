@@ -11,9 +11,9 @@ Scope: the whole app shell (home, play, result, review, leaderboard, profile, on
 
 ## Direction contract
 
-THESIS: Every duel is two collectible stat cards dealt side by side on a royal-blue play mat. The market-cap stat is face down; you play one card and the bigger number trumps. Refuses the crypto default (dark gradient, glass, neon glow) and stacked full-width answer rows.
+THESIS: Every duel is two collectible stat cards dealt side by side on a graphite play mat (royal blue until 10 Dec 2026, changed at the owner's request). The market-cap stat is face down; you play one card and the bigger number trumps. Refuses the crypto default (dark gradient, glass, neon glow) and stacked full-width answer rows.
 
-OWN-WORLD: Royal-blue mat #2340FF (deeper #1A2FC4 at the edges) owns the screen. Cards are printed stock #F2F2F0 with ink #14161A, a thin foil-silver edge #C9CED6, die-cut 18dp corners, an art window carrying the real CoinGecko logo, and stat rows (MARKET CAP, PRICE, 24H, RANK) printed face down as patterned bars. Signal yellow #FFD400 is the primary action and the TRUMPS stamp; red #E5322D only for a wrong play. Archivo: extra-condensed black italic for names and numbers, regular widths for UI. Card backs: blue with a yellow CD monogram.
+OWN-WORLD: Graphite mat #2C2D30 (deeper #222326 at the edges) owns the screen. Cards are printed stock #F2F2F0 with ink #14161A, a thin foil-silver edge #C9CED6, die-cut 18dp corners, an art window carrying the real CoinGecko logo, and stat rows (MARKET CAP, PRICE, 24H, RANK) printed face down as patterned bars. Signal yellow #FFD400 is the primary action and the TRUMPS stamp; red #E5322D only for a wrong play. Archivo: extra-condensed black italic for names and numbers, regular widths for UI. Card backs: graphite with a yellow CD monogram.
 
 STORY: In one look the player sees two tokens and one question. They play a card, both flip, the winner is stamped, the real numbers (cap, price, 24h, rank) back it up. Five rounds get closer; the final score card is shareable; the Daily Duel brings them back.
 

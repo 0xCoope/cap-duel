@@ -107,7 +107,7 @@ private fun easeOut(t: Float) = 1f - (1f - t) * (1f - t) * (1f - t)
             StatRow("MARKET CAP", cap?.let { compactDollars(it * (.35 + .65 * countUp)) }, reveal.segment(0f, .3f), big = true)
             StatRow("PRICE", stats?.price?.let(::priceText), reveal.segment(.1f, .4f))
             StatRow("24H", stats?.change24h?.let(::changeText), reveal.segment(.18f, .48f),
-                tone = if ((stats?.change24h ?: 0.0) < 0) Ink.redInk else Ink.ink)
+                tone = if (isDown(stats?.change24h)) Ink.redInk else Ink.ink)
             StatRow("RANK", stats?.rank?.let { "#$it" }, reveal.segment(.26f, .56f))
         }
         if (picked) {

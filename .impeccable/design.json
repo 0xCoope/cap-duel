@@ -1,67 +1,67 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-10T10:34:10+00:00",
+  "generatedAt": "2026-12-10T10:55:12+00:00",
   "title": "Design System: Cap Duel",
   "extensions": {
     "colorMeta": {
       "mat": {
         "role": "primary",
         "displayName": "Royal Mat",
-        "canonical": "#2340FF",
+        "canonical": "#2C2D30",
         "tonalRamp": [
-          "oklch(15.0% 0.138 266.6)",
-          "oklch(26.4% 0.177 266.6)",
-          "oklch(37.9% 0.217 266.6)",
-          "oklch(49.3% 0.256 266.6)",
-          "oklch(60.7% 0.256 266.6)",
-          "oklch(72.1% 0.217 266.6)",
-          "oklch(83.6% 0.177 266.6)",
-          "oklch(95.0% 0.138 266.6)"
+          "oklch(15.0% 0.003 271.2)",
+          "oklch(26.4% 0.004 271.2)",
+          "oklch(37.9% 0.004 271.2)",
+          "oklch(49.3% 0.005 271.2)",
+          "oklch(60.7% 0.005 271.2)",
+          "oklch(72.1% 0.004 271.2)",
+          "oklch(83.6% 0.004 271.2)",
+          "oklch(95.0% 0.003 271.2)"
         ]
       },
       "mat-deep": {
         "role": "primary",
         "displayName": "Mat Deep",
-        "canonical": "#1A2FC4",
+        "canonical": "#222326",
         "tonalRamp": [
-          "oklch(15.0% 0.113 266.9)",
-          "oklch(26.4% 0.145 266.9)",
-          "oklch(37.9% 0.178 266.9)",
-          "oklch(49.3% 0.21 266.9)",
-          "oklch(60.7% 0.21 266.9)",
-          "oklch(72.1% 0.178 266.9)",
-          "oklch(83.6% 0.145 266.9)",
-          "oklch(95.0% 0.113 266.9)"
+          "oklch(15.0% 0.003 271.2)",
+          "oklch(26.4% 0.004 271.2)",
+          "oklch(37.9% 0.005 271.2)",
+          "oklch(49.3% 0.005 271.2)",
+          "oklch(60.7% 0.005 271.2)",
+          "oklch(72.1% 0.005 271.2)",
+          "oklch(83.6% 0.004 271.2)",
+          "oklch(95.0% 0.003 271.2)"
         ]
       },
       "mat-shade": {
         "role": "primary",
         "displayName": "Mat Shade",
-        "canonical": "#15259A",
+        "canonical": "#1B1C1E",
         "tonalRamp": [
-          "oklch(15.0% 0.093 267.4)",
-          "oklch(26.4% 0.12 267.4)",
-          "oklch(37.9% 0.146 267.4)",
-          "oklch(49.3% 0.173 267.4)",
-          "oklch(60.7% 0.173 267.4)",
-          "oklch(72.1% 0.146 267.4)",
-          "oklch(83.6% 0.12 267.4)",
-          "oklch(95.0% 0.093 267.4)"
+          "oklch(15.0% 0.002 264.5)",
+          "oklch(26.4% 0.003 264.5)",
+          "oklch(37.9% 0.003 264.5)",
+          "oklch(49.3% 0.004 264.5)",
+          "oklch(60.7% 0.004 264.5)",
+          "oklch(72.1% 0.003 264.5)",
+          "oklch(83.6% 0.003 264.5)",
+          "oklch(95.0% 0.002 264.5)"
         ]
       },
       "mat-line": {
         "role": "primary",
         "displayName": "Mat Line",
-        "canonical": "#4F67FF",
+        "canonical": "#44464B",
         "tonalRamp": [
-          "oklch(15.0% 0.113 270.8)",
-          "oklch(26.4% 0.145 270.8)",
-          "oklch(37.9% 0.177 270.8)",
-          "oklch(49.3% 0.209 270.8)",
-          "oklch(60.7% 0.209 270.8)",
-          "oklch(72.1% 0.177 270.8)",
-          "oklch(83.6% 0.145 270.8)",
-          "oklch(95.0% 0.113 270.8)"
+          "oklch(15.0% 0.004 268.4)",
+          "oklch(26.4% 0.006 268.4)",
+          "oklch(37.9% 0.007 268.4)",
+          "oklch(49.3% 0.008 268.4)",
+          "oklch(60.7% 0.008 268.4)",
+          "oklch(72.1% 0.007 268.4)",
+          "oklch(83.6% 0.006 268.4)",
+          "oklch(95.0% 0.004 268.4)"
         ]
       },
       "on-mat": {
@@ -82,16 +82,16 @@
       "on-mat-soft": {
         "role": "neutral",
         "displayName": "On Mat Soft",
-        "canonical": "#D6DCFF",
+        "canonical": "#C9CBCF",
         "tonalRamp": [
-          "oklch(15.0% 0.024 277.7)",
-          "oklch(26.4% 0.031 277.7)",
-          "oklch(37.9% 0.038 277.7)",
-          "oklch(49.3% 0.045 277.7)",
-          "oklch(60.7% 0.045 277.7)",
-          "oklch(72.1% 0.038 277.7)",
-          "oklch(83.6% 0.031 277.7)",
-          "oklch(95.0% 0.024 277.7)"
+          "oklch(15.0% 0.003 264.5)",
+          "oklch(26.4% 0.004 264.5)",
+          "oklch(37.9% 0.005 264.5)",
+          "oklch(49.3% 0.006 264.5)",
+          "oklch(60.7% 0.006 264.5)",
+          "oklch(72.1% 0.005 264.5)",
+          "oklch(83.6% 0.004 264.5)",
+          "oklch(95.0% 0.003 264.5)"
         ]
       },
       "paper": {
@@ -217,16 +217,16 @@
       "shadow": {
         "role": "neutral",
         "displayName": "Shadow Navy",
-        "canonical": "#07104F",
+        "canonical": "#0A0A0B",
         "tonalRamp": [
-          "oklch(15.0% 0.057 267.7)",
-          "oklch(26.4% 0.073 267.7)",
-          "oklch(37.9% 0.089 267.7)",
-          "oklch(49.3% 0.106 267.7)",
-          "oklch(60.7% 0.106 267.7)",
-          "oklch(72.1% 0.089 267.7)",
-          "oklch(83.6% 0.073 267.7)",
-          "oklch(95.0% 0.057 267.7)"
+          "oklch(15.0% 0.001 286.1)",
+          "oklch(26.4% 0.001 286.1)",
+          "oklch(37.9% 0.002 286.1)",
+          "oklch(49.3% 0.002 286.1)",
+          "oklch(60.7% 0.002 286.1)",
+          "oklch(72.1% 0.002 286.1)",
+          "oklch(83.6% 0.001 286.1)",
+          "oklch(95.0% 0.001 286.1)"
         ]
       }
     },
@@ -433,10 +433,10 @@
   ],
   "narrative": {
     "northStar": "Stat Card Showdown",
-    "overview": "**Creative North Star: \"Stat Card Showdown\"**\n\nEvery duel is two collectible stat cards dealt onto a royal-blue play mat. Things on the mat are physical objects: printed paper cards with a foil-silver edge, card backs with a lattice and a yellow CD monogram, a round VS seal, a rubber TRUMPS stamp. The mat is the screen and never gets covered by a \"surface\". Anything you read sits either directly on the mat in white, or on paper in ink.\n\nSignal yellow means \"your move\" or \"you won\": the primary button, the selected tab, a right pick, the stamp. Red only marks a wrong play or an error. Type has two voices from one variable family. Names, numbers and headlines are printed in Archivo at black weight, extra-condensed width and italic. Everything you read is in Archivo at regular width.",
+    "overview": "**Creative North Star: \"Stat Card Showdown\"**\n\nEvery duel is two collectible stat cards dealt onto a graphite play mat. Things on the mat are physical objects: printed paper cards with a foil-silver edge, card backs with a lattice and a yellow CD monogram, a round VS seal, a rubber TRUMPS stamp. The mat is the screen and never gets covered by a \"surface\". Anything you read sits either directly on the mat in white, or on paper in ink.\n\nSignal yellow means \"your move\" or \"you won\": the primary button, the selected tab, a right pick, the stamp. Red only marks a wrong play or an error. Type has two voices from one variable family. Names, numbers and headlines are printed in Archivo at black weight, extra-condensed width and italic. Everything you read is in Archivo at regular width.",
     "keyCharacteristics": [
-      "A royal-blue radial mat (lit at 38% height, darker toward the edges) under every screen, the share card and the widget.",
-      "Paper cards with an 18dp die-cut corner, a 1.5dp foil edge and a soft navy shadow.",
+      "A graphite radial mat (lit at 38% height, darker toward the edges) under every screen, the share card and the widget.",
+      "Paper cards with an 18dp die-cut corner, a 1.5dp foil edge and a soft near-black shadow.",
       "Signal yellow for exactly one next action per view, plus win states.",
       "Stats print face down as hatched bars and flip over on reveal.",
       "Sound and haptics on every decisive beat, and both can be switched off."
@@ -458,14 +458,14 @@
         "section": "typography"
       },
       {
-        "name": "The Navy Shadow Rule",
-        "body": "Every shadow uses `Ink.shadow` (#07104F), never black, so cards read as sitting on blue felt. A disabled primary button drops its shadow to 0.",
+        "name": "The Shadow Rule",
+        "body": "Every shadow uses `Ink.shadow` (#0A0A0B), so cards read as sitting on graphite felt. A disabled primary button drops its shadow to 0.",
         "section": "elevation"
       }
     ],
     "dos": [
       "Do take colors from `Ink` and faces from `CardFace` / `LabelFace` / `UiFace`. Bitmap, widget and launcher code mirror the same hex values by necessity.",
-      "Do put content on paper with `Modifier.paper()` (18dp, foil edge 1.5dp, navy 8dp shadow) or directly on the mat in on-mat / on-mat-soft.",
+      "Do put content on paper with `Modifier.paper()` (18dp, foil edge 1.5dp, 8dp shadow) or directly on the mat in on-mat / on-mat-soft.",
       "Do give each view one signal-yellow primary action, with the rest as outlined secondary or underlined text actions.",
       "Do pair every right/wrong color with a glyph or a word, and give every composite a merged content description.",
       "Do keep interactive targets at 48dp or more (primary 56, secondary 52, nav 58, rows 60).",
@@ -474,7 +474,7 @@
       "Do go edge to edge with transparent dark system bars and inset content by `safeDrawing`."
     ],
     "donts": [
-      "Don't use dark gradients, glassmorphism, neon glow or black shadows. The mat is blue and the shadows are navy.",
+      "Don't use glassmorphism, neon glow or coloured gradients. The mat is flat graphite with one soft radial falloff, and colour lives only in yellow, red and the token logos.",
       "Don't stack answers as full-width rows. A duel is always two cards side by side.",
       "Don't use red for anything but a wrong play, an error or the last 3 s of the fuse.",
       "Don't set text in white on red (4.35:1 fails AA at tag sizes). Red fills carry icons; put the words in red-ink on paper.",
