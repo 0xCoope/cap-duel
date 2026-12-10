@@ -116,13 +116,25 @@ export function detailedAnswers(game, coins) {
   });
 }
 
-// Today's Daily Duel for one wallet: available, active or completed with its rank.
-export function dailySummary(key, game, standing) {
-  if (!game) return {day:key, status:'available', gameId:null, score:null, points:null, rank:null};
+// Today's Daily Duel for one wallet: available, active or completed with its rank
+// among the players who have finished it so far.
+export function dailySummary(key, game, standing, players = null) {
+  if (!game) return {day:key, status:'available', gameId:null, score:null, points:null, rank:null, players};
   return {day:key, status:game.finished ? 'completed' : 'active', gameId:game.id, score:game.score,
-    points:game.points, rank:game.finished ? standing?.rank ?? null : null};
+    points:game.points, rank:game.finished ? standing?.rank ?? null : null, players};
 }
 export const dailyGameSql = "SELECT * FROM games WHERE address=? AND mode='daily' AND day=?";
+export const dailyPlayersSql = "SELECT COUNT(DISTINCT address) AS n FROM games WHERE mode='daily' AND day=? AND finished IS NOT NULL";
+
+/** Right (true) or wrong (false) for each answered round, judged on the game's own snapshot. */
+export function answerMarks(game, coins) {
+  const pairs = JSON.parse(game.pairs);
+  return JSON.parse(game.answers).map((choice, i) => {
+    if (choice === null) return false;
+    const other = pairs[i].find(id => id !== choice);
+    return (coins.get(choice)?.cap ?? 0) > (coins.get(other)?.cap ?? 0);
+  });
+}
 
 function ownGame(db,id,address) {
   const game = db.prepare('SELECT * FROM games WHERE id=? AND address=?').get(id,address);
@@ -156,7 +168,7 @@ export function home(db,address,now) {
   const key=snapshotKey(now);
   const daily=db.prepare(dailyGameSql).get(address,key);
   return {profile:profile(db,address,now),weekly:weekly(db,address,now),activeGame:current?viewGame(db,current,now):null,
-    daily:dailySummary(key,daily,daily?.finished ? weekly(db,address,now,'day') : null),
+    daily:dailySummary(key,daily,daily?.finished ? weekly(db,address,now,'day') : null,db.prepare(dailyPlayersSql).get(key).n),
     showcase:showcaseFrom(db.prepare(showcaseSql).get())};
 }
 
@@ -260,9 +272,11 @@ export function history(db,address,viewer,now,{offset,limit}) {
   const unlocked=own || canSeeToday(db,viewer,now);
   const where=' WHERE g.address=?' + (own ? '' : ' AND g.finished IS NOT NULL');
   const total=db.prepare('SELECT COUNT(*) AS n FROM games g'+where).get(address).n;
+  const snapshots=new Map();
+  const coinsOf=day=>snapshots.get(day) ?? snapshots.set(day,snapshotCoins(db,{day}).coins).get(day);
   const games=db.prepare('SELECT g.*,s.taken FROM games g JOIN snapshots s ON g.day=s.day'+where+' ORDER BY g.started DESC,g.rowid DESC LIMIT ? OFFSET ?')
     .all(address,limit,offset).map(g=>({id:g.id,mode:g.mode,status:g.finished?'completed':'active',startedAt:g.started,finishedAt:g.finished,score:g.score,points:g.points,
-      answered:JSON.parse(g.answers).length,snapshotAt:g.taken,canReview:!!g.finished && (unlocked || dayOf(g.finished)<dayOf(now))}));
+      answered:JSON.parse(g.answers).length,marks:answerMarks(g,coinsOf(g.day)),snapshotAt:g.taken,canReview:!!g.finished && (unlocked || dayOf(g.finished)<dayOf(now))}));
   return {games,total,nextOffset:nextOffset(offset,limit,total)};
 }
 

@@ -1,6 +1,6 @@
 import { dayOf, nextOffset, ApiError } from '../../server/util.mjs';
 import { makePairs, seededRandom, snapshotKey, unavailable } from '../../server/markets.mjs';
-import { dailyGameSql, dailySummary, detailedAnswers, emptyStanding, gameResponse, judge, period, profileResponse,
+import { answerMarks, dailyGameSql, dailyPlayersSql, dailySummary, detailedAnswers, emptyStanding, gameResponse, judge, period, profileResponse,
   showcaseFrom, showcaseSql, statsSql, validChoice, validIndex, validMode } from '../../server/game.mjs';
 
 const notFound = () => new ApiError(404, 'not_found', 'Not found.');
@@ -67,8 +67,9 @@ export async function home(db,address,now) {
     const {taken,coins} = await snapshot(db,active);
     activeGame = gameResponse(active,taken,coins,standing,now);
   }
-  const dailyStanding = daily?.finished ? await weekly(db,address,now,'day') : null;
-  return {profile:player,weekly:standing,activeGame,daily:dailySummary(key,daily,dailyStanding),showcase:showcaseFrom(latest)};
+  const [dailyStanding, players] = await Promise.all([daily?.finished ? weekly(db,address,now,'day') : null,
+    db.prepare(dailyPlayersSql).bind(key).first()]);
+  return {profile:player,weekly:standing,activeGame,daily:dailySummary(key,daily,dailyStanding,players.n),showcase:showcaseFrom(latest)};
 }
 
 export async function startGame(db,markets,address,requestId,clock,requestedMode) {
@@ -167,8 +168,14 @@ export async function history(db,address,viewer,now,{offset,limit}) {
       ' ORDER BY g.started DESC,g.rowid DESC LIMIT ? OFFSET ?').bind(address,limit,offset).all()
   ]);
   if (!player) throw notFound();
+  // One snapshot per distinct day on the page judges each round for the history marks.
+  const days = [...new Set(page.results.map(g=>g.day))];
+  const snaps = days.length ? (await db.prepare('SELECT day,coins FROM snapshots WHERE day IN ('+days.map(()=>'?').join(',')+')')
+    .bind(...days).all()).results : [];
+  const coinsByDay = new Map(snaps.map(r=>[r.day,new Map(JSON.parse(r.coins).map(c=>[c.id,c]))]));
   const games = page.results.map(g=>({id:g.id,mode:g.mode,status:g.finished?'completed':'active',startedAt:g.started,finishedAt:g.finished,
-    score:g.score,points:g.points,answered:JSON.parse(g.answers).length,snapshotAt:g.taken,canReview:!!g.finished && (unlocked || dayOf(g.finished)<dayOf(now))}));
+    score:g.score,points:g.points,answered:JSON.parse(g.answers).length,marks:answerMarks(g,coinsByDay.get(g.day) ?? new Map()),
+    snapshotAt:g.taken,canReview:!!g.finished && (unlocked || dayOf(g.finished)<dayOf(now))}));
   return {games,total:count.n,nextOffset:nextOffset(offset,limit,count.n)};
 }
 

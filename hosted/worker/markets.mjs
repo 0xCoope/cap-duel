@@ -1,4 +1,4 @@
-import { fetchSnapshotCoins, snapshotKey, unavailable } from '../../server/markets.mjs';
+import { fetchHints, fetchSnapshotCoins, snapshotKey, unavailable, withHints } from '../../server/markets.mjs';
 
 function fetchCoins(env, fetchImpl) {
   return fetchSnapshotCoins({
@@ -55,4 +55,18 @@ export function marketSource(db, env, clock = () => new Date().toISOString(), fe
     }
   }
   return {ensure};
+}
+
+// A second cron adds the card hints (chain and category) to today's snapshot.
+// It runs on its own so the extra CoinGecko lists can never delay or break the snapshot itself.
+export async function enrichSnapshot(db, env, clock = () => new Date().toISOString(), fetchImpl = fetch) {
+  const day = snapshotKey(clock());
+  const row = await db.prepare('SELECT coins FROM snapshots WHERE day=?').bind(day).first();
+  if (!row) return null;
+  const coins = JSON.parse(row.coins);
+  if (coins.some(c => c.tag !== undefined)) return day;
+  const hints = await fetchHints({demoKey:env.COINGECKO_DEMO_API_KEY, proKey:env.COINGECKO_PRO_API_KEY, fetchImpl});
+  if (!hints.size) throw new Error('CoinGecko hint lists unavailable');
+  await db.prepare('UPDATE snapshots SET coins=? WHERE day=?').bind(JSON.stringify(withHints(coins,hints)),day).run();
+  return day;
 }

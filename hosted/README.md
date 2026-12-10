@@ -10,6 +10,7 @@ Production runs at https://cap-duel.cap-duel-hosted.workers.dev on the Cloudflar
 - `APK_URL`: where `/cap-duel.apk` redirects.
 - `DB`: the D1 binding. Migrations are in `drizzle/`.
 - Cron Trigger `5 0 * * *`: takes the UTC day's CoinGecko snapshot.
+- Cron Trigger `20 0 * * *`: adds the card hints (home chain and category) to that snapshot. A failure here never blocks games; cards just show no hints.
 
 Secrets are set with `wrangler secret put` and never committed:
 

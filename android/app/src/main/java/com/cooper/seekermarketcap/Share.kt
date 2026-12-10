@@ -21,6 +21,17 @@ private const val SHARE_HANDLE = "x.com/0xC00per"
 
 private fun Long.argb() = this.toInt()
 
+/** The public page with the download link; the invite points here. */
+internal const val APP_URL = "https://cap-duel.cap-duel-hosted.workers.dev"
+
+/** Shares a plain invite to the app from the leaderboard. */
+internal fun shareInvite(context: Context) {
+    val text = "Play Cap Duel with me: two tokens, ten seconds, which market cap is bigger? " +
+        "Free on Solana Seeker 👉 $APP_URL"
+    val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
+    context.startActivity(Intent.createChooser(send, "Invite a friend"))
+}
+
 /** Hands the result to the Android share sheet: a printed score card plus a short text. */
 internal fun shareResult(context: Context, match: Match) {
     val grid = (1..5).joinToString("") { i ->

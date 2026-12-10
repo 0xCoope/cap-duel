@@ -21,7 +21,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -29,19 +32,32 @@ import androidx.compose.ui.unit.sp
 
 private fun nameLabel(value: String) = if (value.endsWith(".skr")) value else "@$value"
 
+/** Avatar plates from the app palette: signal, the two launcher coins, foil, bronze and paper. */
+private val avatarFaces = listOf(Ink.signal, Ink.teal, Ink.pink, Ink.foil, Ink.bronze, Ink.paperShade)
+
+/** A 5x5 mirrored identicon printed in ink on a colored plate; both come from the wallet address. */
 @Composable internal fun WalletAvatar(address: String, size: Int = 52) {
     val hash = address.hashCode()
-    val tint = listOf(Ink.mat, Ink.redInk, Ink.ink, Ink.matDeep)[(hash ushr 24) % 4]
-    Box(Modifier.size(size.dp).clip(RoundedCornerShape((size / 4).dp)).background(Ink.paperShade)
-        .border(1.dp, Ink.foil, RoundedCornerShape((size / 4).dp)), contentAlignment = Alignment.Center) {
+    val face = avatarFaces[(hash ushr 25) % avatarFaces.size]
+    val shape = RoundedCornerShape((size / 4).dp)
+    Box(Modifier.size(size.dp).clip(shape).background(face).border(1.dp, Ink.ink.copy(alpha = .35f), shape),
+        contentAlignment = Alignment.Center) {
         Canvas(Modifier.size((size * .6f).dp)) {
             val cell = this.size.minDimension / 5
             for (x in 0..4) for (y in 0..4) {
                 val index = y * 3 + minOf(x, 4 - x)
-                if ((x == 2 && y == 2) || (hash ushr index) and 1 == 1) drawRect(tint, Offset(x * cell, y * cell), Size(cell, cell))
+                if ((x == 2 && y == 2) || (hash ushr index) and 1 == 1) drawRect(Ink.ink, Offset(x * cell, y * cell), Size(cell, cell))
             }
         }
     }
+}
+
+/** Gold, silver and bronze plates for the top three; everyone else gets plain paper. */
+private fun podiumPlate(rank: Int?): Brush? = when (rank) {
+    1 -> Brush.linearGradient(listOf(Ink.signal, Color(0xFFFFEC80), Ink.signal))
+    2 -> Brush.linearGradient(listOf(Ink.foil, Color.White, Ink.foil))
+    3 -> Brush.linearGradient(listOf(Ink.bronze, Color(0xFFF0B988), Ink.bronze))
+    else -> null
 }
 
 @Composable private fun StandingLine(row: Standing, me: Boolean, enabled: Boolean, onOpen: () -> Unit) {
@@ -50,17 +66,20 @@ private fun nameLabel(value: String) = if (value.endsWith(".skr")) value else "@
         .clickable(enabled = enabled, role = Role.Button, onClick = onOpen).heightIn(min = 62.dp)
         .padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(11.dp)) {
-        val podium = row.rank != null && row.rank <= 3
-        Box(Modifier.widthIn(min = 42.dp).heightIn(min = 36.dp).clip(RoundedCornerShape(8.dp))
-            .background(if (podium) Ink.signal else Ink.paperShade).padding(horizontal = 5.dp), contentAlignment = Alignment.Center) {
+        val plate = podiumPlate(row.rank)
+        val plateShape = RoundedCornerShape(8.dp)
+        Box(Modifier.widthIn(min = 42.dp).heightIn(min = 36.dp).clip(plateShape)
+            .then(if (plate != null) Modifier.background(plate).border(1.5.dp, Ink.ink, plateShape) else Modifier.background(Ink.paperShade))
+            .padding(horizontal = 5.dp), contentAlignment = Alignment.Center) {
             Text(row.rank?.let { "#$it" } ?: "—", style = cardStyle.copy(fontSize = 20.sp, lineHeight = 22.sp), color = Ink.ink)
         }
         WalletAvatar(row.address, 34)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            val title = row.displayName?.let(::nameLabel) ?: if (me) "You" else shortWallet(row.address)
+            val name = row.displayName?.let(::nameLabel)
+            val title = if (me) listOfNotNull("You", name).joinToString(" · ") else name ?: shortWallet(row.address)
             Text(title, color = Ink.ink, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            val detail = listOfNotNull("You".takeIf { me && row.displayName != null },
-                shortWallet(row.address).takeIf { row.displayName != null || me }, "Unranked".takeIf { me && row.rank == null })
+            val detail = listOfNotNull(shortWallet(row.address).takeIf { row.displayName != null || me },
+                "Unranked".takeIf { me && row.rank == null })
             if (detail.isNotEmpty() || row.genesis) Row(horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 if (row.genesis) GenesisBadge(compact = true)
@@ -121,8 +140,20 @@ private fun nameLabel(value: String) = if (value.endsWith(".skr")) value else "@
                     StandingLine(row, row.address == controller.address, !controller.busy) { controller.profile(row.address) }
                 }
                 if (board.next != null) item { SecondaryAction("Show more", !controller.busy, onClick = controller::moreRankings) }
+                // A young board: ask players to bring rivals until there are ten.
+                if (board.total < 10) item { InvitePanel(board.total) }
             }
         }
+    }
+}
+
+@Composable private fun InvitePanel(players: Int) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    PaperPanel(Modifier.padding(top = 6.dp)) {
+        Text("Bring a rival", style = MaterialTheme.typography.titleLarge, color = Ink.ink)
+        BodyText(if (players <= 1) "The board is wide open. Send a friend the game and see who reads the market better."
+            else "Only $players players here so far. Send a friend the game and see who reads the market better.", Ink.inkSoft)
+        PrimaryAction("Invite a friend") { shareInvite(context) }
     }
 }
 
@@ -130,7 +161,8 @@ private fun nameLabel(value: String) = if (value.endsWith(".skr")) value else "@
     var draft by rememberSaveable(player.address) { mutableStateOf(player.displayName.orEmpty()) }
     AlertDialog(
         onDismissRequest = { controller.editName(false) }, containerColor = Ink.paper,
-        title = { Text("Display name", style = MaterialTheme.typography.headlineMedium, color = Ink.ink) },
+        title = { Text(if (player.displayName == null) "Claim your name" else "Display name",
+            style = MaterialTheme.typography.headlineMedium, color = Ink.ink) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(11.dp)) {
                 OutlinedTextField(
@@ -146,34 +178,56 @@ private fun nameLabel(value: String) = if (value.endsWith(".skr")) value else "@
         },
         confirmButton = {
             Button(onClick = { controller.saveName(draft) }, enabled = !controller.busy,
-                colors = ButtonDefaults.buttonColors(containerColor = Ink.mat, contentColor = Ink.onMat)) {
-                Text(if (controller.busy) "Saving…" else "Save")
+                colors = ButtonDefaults.buttonColors(containerColor = Ink.signal, contentColor = Ink.ink,
+                    disabledContainerColor = Ink.paperShade, disabledContentColor = Ink.inkSoft)) {
+                Text(if (controller.busy) "Saving…" else "Save", style = MaterialTheme.typography.labelLarge)
             }
         },
         dismissButton = { TextButton({ controller.editName(false) }, enabled = !controller.busy) { Text("Cancel", color = Ink.ink) } }
     )
 }
 
+/** Five small squares, one per round: yellow check for right, red cross for a miss, blank if not played. */
+@Composable private fun RoundMarks(marks: List<Boolean>) {
+    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        for (i in 0 until 5) {
+            val mark = marks.getOrNull(i)
+            val shape = RoundedCornerShape(4.dp)
+            Box(Modifier.size(18.dp).clip(shape).background(when (mark) { true -> Ink.signal; false -> Ink.red; null -> Ink.paperShade })
+                .border(1.dp, if (mark == null) Ink.foil else Ink.ink, shape), contentAlignment = Alignment.Center) {
+                if (mark != null) CapIcon(if (mark) CapGlyph.Check else CapGlyph.Close, Modifier.size(12.dp), if (mark) Ink.ink else Ink.onMat)
+            }
+        }
+    }
+}
+
 @Composable private fun HistoryLine(entry: GameEntry, own: Boolean, busy: Boolean, open: () -> Unit) {
     val openable = entry.canReview || (!entry.finished && own)
+    val right = entry.marks.count { it }
+    val spoken = buildString {
+        append(if (entry.mode == "daily") "Daily Duel, " else "Free play, ")
+        append(if (entry.finished) whenText(entry.whenPlayed) + ", ${entry.score} of 5, ${entry.points} points"
+            else "in progress, ${entry.answered} of 5 played, $right right")
+        if (entry.finished && !entry.canReview) append(". Finish a game today to unlock the review")
+    }
     Row(Modifier.fillMaxWidth().paper(RoundedCornerShape(14.dp), 4.dp)
-        .clickable(enabled = !busy && openable, role = Role.Button, onClick = open).heightIn(min = 60.dp)
+        .clickable(enabled = !busy && openable, role = Role.Button, onClick = open).heightIn(min = 64.dp)
+        .clearAndSetSemantics { contentDescription = spoken }
         .padding(horizontal = 13.dp, vertical = 9.dp), horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (entry.mode == "daily") Tag("Daily")
                 Text(if (entry.finished) whenText(entry.whenPlayed) else "In progress", color = Ink.ink,
-                    style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                    style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            val detail = when {
-                !entry.finished -> "${entry.answered} of 5 played"
-                entry.canReview -> "${entry.points} points · open the review"
-                else -> "${entry.points} points · finish a game today to unlock the review"
-            }
-            Text(detail, color = Ink.inkSoft, style = MaterialTheme.typography.labelSmall)
+            RoundMarks(entry.marks)
         }
-        if (entry.finished) Text("${entry.score}/5", style = cardStyle.copy(fontSize = 22.sp), color = Ink.ink)
+        Column(horizontalAlignment = Alignment.End) {
+            Text(if (entry.finished) "${entry.score}/5" else "${entry.answered}/5", style = cardStyle.copy(fontSize = 22.sp, lineHeight = 24.sp),
+                color = if (entry.finished) Ink.ink else Ink.inkSoft)
+            Text("${entry.points} PTS", style = tagStyle, color = Ink.inkSoft, maxLines = 1)
+        }
         if (openable) CapIcon(CapGlyph.Chevron, Modifier.size(15.dp), Ink.inkSoft)
     }
 }
@@ -228,30 +282,41 @@ private fun nameLabel(value: String) = if (value.endsWith(".skr")) value else "@
     }
 }
 
-@Composable internal fun ProfileScreen(controller: GameSession, logout: () -> Unit, howTo: () -> Unit, modifier: Modifier = Modifier) {
+@Composable internal fun ProfileScreen(controller: GameSession, modifier: Modifier = Modifier) {
     val player = controller.player
     val own = player?.address == controller.address
     val history = controller.history
-    val feel = LocalFeel.current
     if (own && controller.editingName) EditDisplayName(controller, player)
     LazyColumn(modifier.fillMaxWidth(), contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 18.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item { TopBar() }
+        item {
+            TopBar {
+                if (own) IconButton(controller::settings, enabled = !controller.busy, modifier = Modifier.size(48.dp)) {
+                    CapIcon(CapGlyph.Settings, Modifier.size(24.dp), Ink.onMat)
+                }
+            }
+        }
         item { Title(if (own || player == null) "Profile" else "Player") }
         if (player != null) {
             item {
                 PaperPanel {
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        WalletAvatar(player.address)
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        WalletAvatar(player.address, 64)
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(player.displayName?.let(::nameLabel) ?: shortWallet(player.address), color = Ink.ink,
-                                style = MaterialTheme.typography.headlineSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                style = cardStyle.copy(fontSize = 32.sp, lineHeight = 34.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
                             if (player.displayName != null) Text(shortWallet(player.address), color = Ink.inkSoft,
                                 style = MaterialTheme.typography.labelMedium)
                             if (player.genesis) GenesisBadge()
                         }
+                        if (own && player.displayName != null) IconButton({ controller.editName(true) }, enabled = !controller.busy,
+                            modifier = Modifier.size(48.dp)) {
+                            CapIcon(CapGlyph.Edit, Modifier.size(20.dp), Ink.inkSoft)
+                        }
                     }
-                    if (own) TextAction("Edit display name", !controller.busy, Ink.mat) { controller.editName(true) }
+                    if (own && player.displayName == null) {
+                        PrimaryAction("Claim your .skr name", !controller.busy) { controller.editName(true) }
+                    }
                     HorizontalDivider(color = Ink.foil)
                     Row(Modifier.fillMaxWidth()) {
                         Stat("day streak", player.streak.toString(), Modifier.weight(1f))
@@ -266,14 +331,6 @@ private fun nameLabel(value: String) = if (value.endsWith(".skr")) value else "@
                 }
             }
             if (own && controller.home?.active != null) item { PrimaryAction("Resume game", !controller.busy, onClick = { controller.play() }) }
-            if (own && feel != null) item {
-                PaperPanel {
-                    Text("Feel", style = MaterialTheme.typography.titleLarge, color = Ink.ink)
-                    SettingSwitch("Sound effects", "Card taps, the last three seconds, wins and misses", feel.soundOn, feel::setSound)
-                    SettingSwitch("Vibration", "A short buzz when you play a card and on the reveal", feel.hapticsOn, feel::setHaptics)
-                }
-            }
-            if (own) item { ReminderSettings() }
             item { Text("Games", style = MaterialTheme.typography.headlineSmall, color = Ink.onMat) }
             if (history != null && history.games.isEmpty()) item {
                 PaperPanel { BodyText(if (own) "Your finished games will show up here." else "No games yet.", Ink.inkSoft) }
@@ -284,18 +341,48 @@ private fun nameLabel(value: String) = if (value.endsWith(".skr")) value else "@
                 }
             }
             if (history?.next != null) item { SecondaryAction("More games", !controller.busy, onClick = controller::moreHistory) }
-            if (own) item {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextAction("How to play", onClick = howTo)
-                    TextAction("Sign out", !controller.busy, onClick = logout)
-                }
-            }
         }
     }
 }
 
+/** A plain settings row: label, optional detail, chevron; a 56dp target. */
+@Composable private fun SettingLink(label: String, detail: String? = null, color: Color = Ink.ink, enabled: Boolean = true,
+    onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(10.dp))
+        .clickable(enabled = enabled, role = Role.Button, onClick = onClick).padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.weight(1f)) {
+            Text(label, style = MaterialTheme.typography.titleMedium, color = color)
+            detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Ink.inkSoft) }
+        }
+        CapIcon(CapGlyph.Chevron, Modifier.size(15.dp), Ink.inkSoft)
+    }
+}
+
+/** Sound, vibration, the daily reminder, How to play and Sign out: everything that used to crowd the profile. */
+@Composable internal fun SettingsScreen(controller: GameSession, logout: () -> Unit, howTo: () -> Unit) {
+    val feel = LocalFeel.current
+    TopBar()
+    Title("Settings")
+    if (feel != null) PaperPanel {
+        Text("Feel", style = MaterialTheme.typography.titleLarge, color = Ink.ink)
+        SettingSwitch("Sound effects", "Card taps, the last three seconds, wins and misses", feel.soundOn, feel::setSound)
+        SettingSwitch("Vibration", "A short buzz when you play a card and on the reveal", feel.hapticsOn, feel::setHaptics)
+    }
+    ReminderSettings()
+    PaperPanel {
+        SettingLink("How to play", "The rules, points and the Daily Duel", onClick = howTo)
+        HorizontalDivider(color = Ink.foil)
+        SettingLink("Sign out", "Disconnect this wallet from Cap Duel", Ink.redInk, !controller.busy, onClick = logout)
+    }
+    SecondaryAction("Back", !controller.busy, onClick = controller::back)
+}
+
+private fun coinGeckoPage(id: String) = "https://www.coingecko.com/en/coins/$id?utm_source=cap-duel&utm_medium=referral"
+
 @Composable internal fun ReviewScreen(controller: GameSession) {
     val review = controller.review
+    val uri = androidx.compose.ui.platform.LocalUriHandler.current
     var errorsOnly by rememberSaveable { mutableStateOf(false) }
     TopBar()
     Title("Game review")
@@ -318,16 +405,24 @@ private fun nameLabel(value: String) = if (value.endsWith(".skr")) value else "@
                     Tag(when { a.correct -> "+${a.points}"; a.selected == null -> "Time’s up"; else -> "Miss" },
                         if (a.correct) Ink.signal else Ink.red, if (a.correct) Ink.ink else Ink.onMat)
                 }
-                listOf(a.pair.left to a.leftCap, a.pair.right to a.rightCap).forEach { (coin, cap) ->
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                listOf(Triple(a.pair.left, a.leftCap, a.leftStats), Triple(a.pair.right, a.rightCap, a.rightStats)).forEach { (coin, cap, stats) ->
+                    // Each token opens its CoinGecko page.
+                    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(10.dp))
+                        .clickable(onClickLabel = "Open ${coin.symbol} on CoinGecko", role = Role.Button) { uri.openUri(coinGeckoPage(coin.id)) },
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         TokenLogo(coin.id, 34.dp, coin.image, coin.symbol, CircleShape)
-                        Column(Modifier.weight(1f)) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                             Text(coin.symbol, style = cardStyle.copy(fontSize = 18.sp), color = Ink.ink)
+                            val numbers = listOfNotNull(stats?.price?.let(::priceText), stats?.change24h?.let(::changeText),
+                                stats?.rank?.let { "#$it" })
+                            if (numbers.isNotEmpty()) Text(numbers.joinToString(" · "), color = Ink.inkSoft,
+                                style = MaterialTheme.typography.labelSmall, maxLines = 1)
                             val labels = listOfNotNull(whose.takeIf { a.selected == coin.id }, "Bigger".takeIf { a.winner == coin.id })
-                            if (labels.isNotEmpty()) Text(labels.joinToString(" · "), color = Ink.inkSoft,
+                            if (labels.isNotEmpty()) Text(labels.joinToString(" · "), color = Ink.ink,
                                 style = MaterialTheme.typography.labelSmall)
                         }
                         Text(compactDollars(cap), style = cardStyle.copy(fontSize = 18.sp), color = Ink.ink)
+                        CapIcon(CapGlyph.Arrow, Modifier.size(14.dp), Ink.inkSoft)
                     }
                 }
                 BodyText(marketCapComparison(a), Ink.inkSoft)

@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { api } from '../app.mjs';
 import { openDB } from '../database.mjs';
-import { excludedCategories, makePairs, marketData } from '../markets.mjs';
+import { chainLists, excludedCategories, makePairs, marketData, tagLists } from '../markets.mjs';
 import { messageFor } from '../auth.mjs';
 
 const ids=['solana','jupiter-exchange-solana','jito-governance-token','bonk','pyth-network','raydium','helium','render-token',
@@ -108,7 +108,7 @@ test('persistent idempotent five-question cycle, summaries, private reviews and 
   assert.equal(first.id,repeated.id);
   assert.equal(first.phase,'question');
   assert.equal(first.answers.length,0);
-  assert.deepEqual(Object.keys(first.question.left).sort(),['id','image','name','symbol']);
+  assert.deepEqual(Object.keys(first.question.left).sort(),['chain','id','image','name','symbol','tag']);
   assert.equal((await s.request('/profiles/'+a.address+'/games',b.token)).total,0);
   let g=await s.answer(first,a.token,true);
   assert.equal(g.phase,'reveal');
@@ -148,8 +148,12 @@ test('persistent idempotent five-question cycle, summaries, private reviews and 
   assert.equal(page.own.rank,3);
   assert.equal(page.nextOffset,2);
   assert.equal((await s.request('/leaderboard?offset=2',a.token)).rows[0].address,c.address);
-  assert.equal((await s.request('/profiles/'+a.address+'/games',a.token)).total,2);
-  assert.equal(s.calls(),4+excludedCategories.length);
+  const history=await s.request('/profiles/'+a.address+'/games',a.token);
+  assert.equal(history.total,2);
+  assert.deepEqual(history.games.map(x=>x.marks),[[false,false,false,false,false],[true,true,true,true,true]]);
+  const me=await s.request('/me',a.token);
+  assert.equal(me.daily.players,0);
+  assert.equal(s.calls(),4+excludedCategories.length+chainLists.length+tagLists.length);
 });
 
 test('day-boundary snapshot, weekly scoring, login streak reset, data outage and previous-day review access',async t=>{

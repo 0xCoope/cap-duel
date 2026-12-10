@@ -21,8 +21,8 @@ android {
         applicationId = "com.cooper.capduel"
         minSdk = 26
         targetSdk = 37
-        versionCode = 8
-        versionName = "0.6.1"
+        versionCode = 9
+        versionName = "0.7.0"
         buildConfigField("String", "API_BASE_URL", javaString(apiBaseUrl))
         buildConfigField("String", "AUTH_ORIGIN", javaString(authOrigin))
         buildConfigField("boolean", "LOCAL_GATEWAY", localGateway.toString())

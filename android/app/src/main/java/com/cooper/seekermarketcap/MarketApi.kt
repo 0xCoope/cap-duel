@@ -8,7 +8,11 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 
-internal data class Coin(val id: String, val name: String, val symbol: String, val image: String? = null)
+internal data class Coin(
+    val id: String, val name: String, val symbol: String, val image: String? = null,
+    /** Card hints shown before the reveal: home chain (null for layer-1 coins) and a CoinGecko category. */
+    val chain: String? = null, val tag: String? = null,
+)
 internal data class Pairing(val left: Coin, val right: Coin)
 internal data class TokenStats(val price: Double?, val change24h: Double?, val rank: Int?)
 internal data class Pick(
@@ -34,7 +38,9 @@ internal data class Match(
     fun timeLeftMs(now: Long = android.os.SystemClock.elapsedRealtime()): Long? =
         remainingMs?.let { (it - (now - receivedAt)).coerceAtLeast(0) }
 }
-internal data class DailyInfo(val status: String, val gameId: String?, val score: Int?, val points: Int?, val rank: Int?) {
+/** [players]: wallets that have finished today's Daily Duel so far. */
+internal data class DailyInfo(val status: String, val gameId: String?, val score: Int?, val points: Int?, val rank: Int?,
+    val players: Int? = null) {
     val available get() = status == "available"
     val completed get() = status == "completed"
 }
@@ -44,11 +50,13 @@ internal data class HomeInfo(
 )
 internal data class GameEntry(
     val id: String, val finished: Boolean, val whenPlayed: String, val score: Int, val answered: Int, val canReview: Boolean,
-    val mode: String = "free", val points: Int = 0
+    val mode: String = "free", val points: Int = 0,
+    /** Right or wrong for each answered round, in order. */
+    val marks: List<Boolean> = emptyList(),
 )
 internal data class Review(val address: String, val score: Int, val snapshot: String, val answers: List<Pick>, val points: Int = 0, val mode: String = "free")
 internal data class HistoryPage(val games: List<GameEntry>, val next: Int?)
-internal data class Rankings(val rows: List<Standing>, val own: Standing, val next: Int?)
+internal data class Rankings(val rows: List<Standing>, val own: Standing, val next: Int?, val total: Int = 0)
 internal enum class Period(val key: String, val label: String) { Day("day", "Today"), Week("week", "This week"), All("all", "All time") }
 internal class MarketFailure(val status: Int, val code: String, val explanation: String? = null) : IOException(code)
 
@@ -61,7 +69,8 @@ private fun JSONObject.stats(key: String): TokenStats? = optJSONObject(key)?.let
 }
 private fun JSONArray.objects() = List(length()) { getJSONObject(it) }
 private fun JSONObject.coin() = Coin(getString("id"), getString("name"), getString("symbol").uppercase(),
-    if (isNull("image")) null else optString("image").takeIf { it.isNotBlank() })
+    if (isNull("image")) null else optString("image").takeIf { it.isNotBlank() },
+    optionalString("chain")?.takeIf { it.isNotBlank() }, optionalString("tag")?.takeIf { it.isNotBlank() })
 private fun JSONObject.pairing() = Pairing(getJSONObject("left").coin(), getJSONObject("right").coin())
 private fun JSONObject.displayName(): String? = if (isNull("displayName")) null else getString("displayName")
 private fun JSONObject.flag(key: String) = when (val value = opt(key)) { is Boolean -> value; is Number -> value.toInt() == 1; else -> false }
@@ -83,7 +92,7 @@ private fun JSONObject.match(): Match {
         question?.optionalLong("timeLimitMs"), question?.optionalLong("remainingMs"))
 }
 private fun JSONObject.daily() = DailyInfo(getString("status"), optionalString("gameId"), optionalInt("score"),
-    optionalInt("points"), optionalInt("rank"))
+    optionalInt("points"), optionalInt("rank"), optionalInt("players"))
 
 internal class MarketApi(private val session: String) {
     private suspend fun request(path: String, body: JSONObject? = null): JSONObject = withContext(Dispatchers.IO) {
@@ -129,7 +138,8 @@ internal class MarketApi(private val session: String) {
     suspend fun advance(id: String, index: Int) = request("/games/" + id + "/next", JSONObject().put("index", index)).match()
     suspend fun standings(period: Period, offset: Int): Rankings {
         val json = request("/leaderboard?period=" + period.key + "&offset=" + offset + "&limit=25")
-        return Rankings(json.getJSONArray("rows").objects().map { it.standing() }, json.getJSONObject("own").standing(), json.optionalInt("nextOffset"))
+        return Rankings(json.getJSONArray("rows").objects().map { it.standing() }, json.getJSONObject("own").standing(),
+            json.optionalInt("nextOffset"), json.optionalInt("total") ?: 0)
     }
     suspend fun setDisplayName(value: String) = request("/me/name", JSONObject().put("displayName", value)).player()
     suspend fun profile(address: String) = request("/profiles/" + address).player()
@@ -139,7 +149,8 @@ internal class MarketApi(private val session: String) {
             val completed = it.getString("status") == "completed"
             GameEntry(it.getString("id"), completed, it.getString(if (completed) "finishedAt" else "startedAt"),
                 it.getInt("score"), it.getInt("answered"), it.getBoolean("canReview"),
-                it.optString("mode", "free"), it.optionalInt("points") ?: it.getInt("score") * 100)
+                it.optString("mode", "free"), it.optionalInt("points") ?: it.getInt("score") * 100,
+                it.optJSONArray("marks")?.let { marks -> List(marks.length()) { i -> marks.optBoolean(i) } } ?: emptyList())
         }
         return HistoryPage(entries, json.optionalInt("nextOffset"))
     }

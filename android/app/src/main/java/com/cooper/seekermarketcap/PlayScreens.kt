@@ -23,6 +23,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -43,6 +44,35 @@ import androidx.compose.animation.core.LinearEasing
     TextAction("How to play", onClick = howTo)
 }
 
+/** "10h 15m" to the next Daily Duel, ticking each minute; [onNewDay] fires once the UTC day turns. */
+@Composable internal fun rememberNextDuel(onNewDay: () -> Unit = {}): String {
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    val turned by rememberUpdatedState(onNewDay)
+    LaunchedEffect(Unit) {
+        val day = utcDay(now)
+        while (isActive) {
+            delay(60_000 - System.currentTimeMillis() % 60_000 + 50)
+            now = System.currentTimeMillis()
+            if (utcDay(now) != day) { turned(); break }
+        }
+    }
+    return nextDuelText(now)
+}
+
+/** Where today's Daily Duel left you among everyone who finished it; null before anyone else has. */
+internal fun dailyStanding(daily: DailyInfo?): String? {
+    val rank = daily?.rank ?: return null
+    val players = daily.players ?: return null
+    return when {
+        players <= 1 -> "You’re the first to finish today’s duel."
+        rank == 1 -> "#1 of $players players today."
+        else -> {
+            val beaten = (players - rank) * 100 / (players - 1)
+            if (beaten >= 1) "Better than $beaten% of players today." else "#$rank of $players players today."
+        }
+    }
+}
+
 @Composable internal fun HomeScreen(controller: GameSession) {
     val home = controller.home
     TopBar()
@@ -59,7 +89,7 @@ import androidx.compose.animation.core.LinearEasing
         }
         PrimaryAction("Resume game", !controller.busy) { controller.play(active.mode) }
     } else {
-        if (daily != null) DailyPanel(daily)
+        if (daily != null) DailyPanel(daily, if (daily.completed) rememberNextDuel(controller::dayTurned) else null)
         when {
             daily?.available == true -> {
                 PrimaryAction("Play Daily Duel", !controller.busy) { controller.play("daily") }
@@ -99,7 +129,7 @@ import androidx.compose.animation.core.LinearEasing
     }
 }
 
-@Composable private fun DailyPanel(daily: DailyInfo) {
+@Composable private fun DailyPanel(daily: DailyInfo, nextDuel: String?) {
     PaperPanel {
         Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
             CardBack(Modifier.size(58.dp, 82.dp).graphicsLayer { rotationZ = -5f }, monogram = 20.sp)
@@ -111,11 +141,22 @@ import androidx.compose.animation.core.LinearEasing
                     val parts = listOfNotNull(daily.score?.let { "$it/5" }, daily.points?.let { "$it pts" },
                         daily.rank?.let { "#$it today" })
                     Text("Done · " + parts.joinToString(" · "), style = MaterialTheme.typography.labelLarge, color = Ink.ink)
+                    nextDuel?.let { NextDuelLine(it) }
                 } else {
                     Text("One run a day. A new deal at 00:00 UTC.", style = MaterialTheme.typography.labelMedium, color = Ink.ink)
                 }
             }
         }
+    }
+}
+
+/** The countdown to the next deal, printed like a stat: a calendar glyph, a label and the time. */
+@Composable private fun NextDuelLine(time: String, onPaper: Boolean = true) {
+    Row(Modifier.semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        CapIcon(CapGlyph.Calendar, Modifier.size(16.dp), if (onPaper) Ink.inkSoft else Ink.onMatSoft)
+        Text("NEXT DUEL IN", style = tagStyle, color = if (onPaper) Ink.inkSoft else Ink.onMatSoft)
+        Text(time, style = cardStyle.copy(fontSize = 18.sp, lineHeight = 20.sp), color = if (onPaper) Ink.ink else Ink.signal)
     }
 }
 
@@ -217,13 +258,23 @@ import androidx.compose.animation.core.LinearEasing
                 }
             }
             // The footer keeps the reveal's height from the start, so the cards never resize mid-flip.
-            Column(Modifier.heightIn(min = if (roomy) 212.dp else 0.dp),
+            // Before the pick the hint sits right under the cards and the attribution stays at the bottom.
+            val hint = if (waiting != null) "Locking in your pick…" else "Tap the card you think is bigger."
+            if (pick == null && roomy) {
+                Box(Modifier.fillMaxWidth().heightIn(min = 212.dp)) {
+                    Text(hint, style = MaterialTheme.typography.titleMedium, color = Ink.onMat,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth())
+                    Box(Modifier.align(Alignment.BottomCenter)) { SourceLine(null) }
+                }
+            } else Column(Modifier.heightIn(min = if (roomy) 212.dp else 0.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.Bottom)) {
                 if (pick != null) {
                     Verdict(pick)
                     PrimaryAction(if (match.index == 5) "See result" else "Next round", !controller.busy, onClick = controller::next)
                 } else {
-                    BodyText(if (waiting != null) "Locking in your pick…" else "Tap the card you think is bigger.")
+                    Text(hint, style = MaterialTheme.typography.titleMedium, color = Ink.onMat,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.fillMaxWidth())
                 }
                 SourceLine(if (pick != null) match.snapshot else null)
             }
@@ -257,14 +308,21 @@ import androidx.compose.animation.core.LinearEasing
     LaunchedEffect(match.id) { if (controller.consumeFinish(match.id)) feel?.play(GameFeel.Cue.Finish, view) }
     TopBar()
     ScoreCard(match)
-    if (match.daily) BodyText("That’s today’s Daily Duel. A new deal lands at 00:00 UTC.", Ink.onMat)
+    if (match.daily) {
+        val daily = controller.home?.daily?.takeIf { it.gameId == match.id && it.completed }
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            dailyStanding(daily)?.let {
+                Text(it, style = MaterialTheme.typography.titleMedium, color = Ink.onMat,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+            }
+            NextDuelLine(rememberNextDuel(), onPaper = false)
+        }
+    }
     PrimaryAction("Share result", !controller.busy) { shareResult(context, match) }
     SecondaryAction("Free play", !controller.busy) { controller.play("free") }
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        SecondaryAction("Review", !controller.busy, Modifier.weight(1f)) { controller.openReview(match.id) }
-        SecondaryAction("Leaderboard", !controller.busy, Modifier.weight(1f)) {
-            controller.board(if (match.daily) Period.Day else Period.Week)
-        }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+        TextAction("Review", !controller.busy) { controller.openReview(match.id) }
+        TextAction("Leaderboard", !controller.busy) { controller.board(if (match.daily) Period.Day else Period.Week) }
     }
 }
 

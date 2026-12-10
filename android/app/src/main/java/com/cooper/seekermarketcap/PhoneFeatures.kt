@@ -22,7 +22,21 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import java.util.Calendar
 
-private fun utcDay(time: Long = System.currentTimeMillis()) = time / 86_400_000
+internal fun utcDay(time: Long = System.currentTimeMillis()) = time / 86_400_000
+
+/** Milliseconds until the next Daily Duel is dealt at 00:00 UTC. */
+internal fun untilNextDuel(now: Long = System.currentTimeMillis()) = (utcDay(now) + 1) * 86_400_000 - now
+
+/** Time to the next Daily Duel, rounded up to the minute: "10h 15m", "42m"; the widget shows whole hours. */
+internal fun nextDuelText(now: Long = System.currentTimeMillis(), hoursOnly: Boolean = false): String {
+    val minutes = ((untilNextDuel(now) + 59_999) / 60_000).toInt()
+    val hours = minutes / 60
+    return when {
+        hoursOnly && hours >= 1 -> "${hours}h"
+        hours >= 1 -> "${hours}h ${minutes % 60}m"
+        else -> "${minutes.coerceAtLeast(1)}m"
+    }
+}
 
 /** What the widget and the reminder know about the player, saved whenever the home screen loads. */
 internal object PlayerSnapshot {
@@ -74,7 +88,7 @@ class DuelWidget : AppWidgetProvider() {
             setContentDescription(R.id.widget_streak, "$streak-day streak")
             if (PlayerSnapshot.dailyDone(context)) {
                 print(R.id.widget_title, "Done · ${PlayerSnapshot.score(context)}/5", 26f, 0xFFFFFFFF.toInt())
-                setTextViewText(R.id.widget_detail, "${PlayerSnapshot.points(context)} points today. A new deal lands at 00:00 UTC.")
+                setTextViewText(R.id.widget_detail, "${PlayerSnapshot.points(context)} points today. Next duel in ${nextDuelText(hoursOnly = true)}.")
                 print(R.id.widget_play, "Free play", 19f, 0xFF14161A.toInt())
             } else {
                 print(R.id.widget_title, "Daily Duel ready", 26f, 0xFFFFFFFF.toInt())

@@ -17,6 +17,9 @@ colors:
   red: "#E5322D"
   red-ink: "#C21F1A"
   shadow: "#0A0A0B"
+  teal: "#14D3A4"
+  pink: "#F2466B"
+  bronze: "#D08A4E"
 typography:
   display:
     fontFamily: "Archivo Italic"
@@ -233,6 +236,10 @@ A neutral graphite field with one hot accent, plus paper and ink for content. (T
 - **Foil** (`foil`): the card edge, the art-window border and halftone dots, dividers on paper. Decorative only, never text (1.4:1 on paper).
 - **Shadow** (`shadow`): ambient and spot color for every elevation, a near-black #0A0A0B one step below the mat.
 
+### Plate colors (0.7)
+- **Teal** (`teal`) and **Pink** (`pink`): the two launcher coins. Fills only, always under ink: wallet avatar plates. Never text, never a button.
+- **Bronze** (`bronze`): the #3 podium plate. Gold is signal yellow and silver is foil, each as a light-centred gradient with a 1.5dp ink ring.
+
 ### Named Rules
 **The One Hot Color Rule.** Signal yellow marks the single next action on a view and the win states. Two yellow buttons never share a view: a second action is the outlined white secondary.
 
@@ -289,14 +296,15 @@ Everything has die-cut rounded corners and there are no sharp rectangles. The fa
 - **Pressed:** Material ripple on buttons. Trading cards scale to 0.96.
 
 ### Trading Card (signature)
-A paper card with an 18dp corner. From the top: the token symbol (CardFace 28sp), an art window (12dp, radial white to paper-shade with a foil halftone denser toward the corners) holding the 64dp CoinGecko logo on a 6dp shadow, the token name (label-medium, ink-soft), then four stat rows: MARKET CAP on a paper-shade strip, then PRICE, 24H and RANK.
+A paper card with an 18dp corner. From the top: the token symbol (CardFace 28sp), an art window (12dp, radial white to paper-shade with a foil halftone denser toward the corners) holding the 64dp CoinGecko logo on a 6dp shadow, the token name (label-medium, ink-soft), the hint chips, then four stat rows: MARKET CAP on a paper-shade strip, then PRICE, 24H and RANK.
 - **Idle:** stats print face down as mat-deep bars hatched in mat-line (58×15dp for the cap, 40×11dp for the others), with a foil edge 1.5dp.
 - **Pressed:** scale 0.96.
 - **Picked:** a 3dp signal edge and a "Your pick" tag top-right.
 - **Missed:** a red edge and a red-ink "Your pick" tag (white text, about 6:1).
 - **Winner:** the TRUMPS stamp lands over the art window, and the card lifts, straightens and comes to the front.
 - **Disabled:** not clickable after a pick, while a pick is locking in, or while busy. It looks unchanged and the body line says "Locking in your pick…".
-- **Accessibility:** one merged description: name, symbol, cap, "Bigger", "Your pick".
+- **Hint chips:** up to two LabelFace 10sp uppercase stamps under the name, visible before the reveal: the home chain outlined in ink-soft (SOLANA, ETHEREUM, BASE, BNB CHAIN) and the CoinGecko category filled paper-shade (MEME, AI, DEFI, L1, …). Each shrinks with an ellipsis rather than wrapping. Nothing is drawn when the snapshot has no hints.
+- **Accessibility:** one merged description: name, symbol, hints, cap, "Bigger", "Your pick".
 
 ### Reveal Motion
 One `Animatable` drives 0 → 1 over 1300ms, linear; each beat applies its own ease-out inside its segment, so every beat is visible at full length. The beats are segments of that progress:
@@ -328,7 +336,11 @@ Sound and haptics have separate switches in Profile → Feel, persisted.
 - **PaperPanel:** paper with an 18dp corner, an 8dp shadow, 16dp padding and a foil edge. The edge becomes signal for a right verdict and red for a wrong one or an error.
 - **Player Card** (Home): the player's own collectible card, paper with a foil edge and a +0.8° tilt. Avatar, display name (or short wallet), the Genesis foil badge for holders, then label-value stat rows printed like a token's: DAY STREAK (highlighted strip), POINTS THIS WEEK, WEEKLY RANK. Tapping it opens Profile.
 - **Score Card:** a 20dp corner, a 12dp shadow, a -1.2° tilt and a mat header band (mode label in white, PERFECT/FINAL in signal). The score is in display, the round chips (34×44dp, 7dp) sit below, then a foil divider, then stats, then attribution on paper.
-- **List rows:** paper with a 14dp corner and a 4dp shadow, 60–62dp minimum. A rank block (paper-shade, signal for the podium), a name, then CardFace points. Your own row has a signal edge and an 8dp shadow.
+- **List rows:** paper with a 14dp corner and a 4dp shadow, 60–64dp minimum. A rank block (paper-shade; gold, silver and bronze plates with an ink ring for 1–3), a 34dp avatar, a name, then CardFace points. Your own row reads "You · @name", has a signal edge and an 8dp shadow.
+- **Wallet avatar:** a 5×5 mirrored identicon in ink on a plate picked from the wallet address: signal, teal, pink, foil, bronze or paper-shade.
+- **History row:** Daily tag and date, five 18dp round squares (signal with Check, red with Close, paper-shade with a foil edge if not played), then score in CardFace and points in LabelFace.
+- **Invite panel** (Leaderboard, while fewer than 10 players): "Bring a rival", one line, and the yellow "Invite a friend" (Android share sheet with the site link).
+- **Next duel line:** Calendar glyph, "NEXT DUEL IN" in LabelFace and the time in CardFace 18sp (ink on paper, signal on the mat). It ticks each minute and refreshes Home when 00:00 UTC passes.
 
 ### Chips & Tags
 - **Tag:** an uppercase LabelFace stamp on signal with a 5dp corner (red for a miss). Only for state or mode: Your pick, Daily, Daily Duel, +points, Time's up, Right pick.
@@ -337,11 +349,11 @@ Sound and haptics have separate switches in Profile → Feel, persisted.
 - **Filter chip** ("Misses only"): Material FilterChip, mat-shade with an on-mat-soft border, signal when selected.
 
 ### Inputs / Fields
-- **Display-name dialog:** a paper container with an outlined field and 12dp corners. Focused border, label and cursor are mat. The error line is in red-ink. The confirm button is mat-filled.
+- **Display-name dialog:** a paper container with an outlined field and 12dp corners. Focused border, label and cursor are mat. The error line is in red-ink. The Save button is signal with ink text, the single next action. Without a name the title reads "Claim your name".
 - **Switches:** checked uses a signal thumb on a mat track. Unchecked uses an ink-soft thumb on paper-shade.
 
 ### Navigation
-A bottom bar on mat-shade, edge to edge, padded by the bottom safe-drawing inset. It has three tabs (Play, Leaderboard, Profile), each 58dp minimum, with a 22dp Lucide-derived vector glyph and a label-medium label. Active: a signal pill behind an ink glyph, and an on-mat label. Inactive: on-mat-soft. The tabs are disabled while busy. The period switch (Today, Week, All time) is a mat-shade tray with a signal selected segment. System Back returns to Home from any other view and closes onboarding (`BackHandler`). Loading is a 3dp signal `LinearProgressIndicator` under the status bar, and a 3dp spacer holds the same space when idle. Errors show as a red-edged paper banner with "Try again", announced as a polite live region.
+A bottom bar on mat-shade, edge to edge, padded by the bottom safe-drawing inset. It has three tabs (Play, Leaderboard, Profile), each 58dp minimum, with a 22dp Lucide-derived vector glyph and a label-medium label. Active: a signal pill behind an ink glyph, and an on-mat label. Inactive: on-mat-soft. The tabs are disabled while busy. The period switch (Today, Week, All time) is a mat-shade tray with a signal selected segment. System Back returns to Home from any other view and closes onboarding (`BackHandler`). Loading is a 3dp signal `LinearProgressIndicator` under the status bar, and a 3dp spacer holds the same space when idle. Errors show as a red-edged paper banner with "Try again", announced as a polite live region. Your own Profile carries a 48dp gear (Lucide settings) in the top bar; it opens Settings (Feel, Daily reminder, How to play, Sign out) and keeps the Profile tab selected.
 
 ### Attribution (`SourceLine`)
 Every view that shows market data carries a centred attribution, per CoinGecko's attribution guide: "Data powered by" in label-small, then the official CoinGecko lockup from their Brand Kit, unmodified, 17dp tall (`coingecko_lockup_on_dark` with a white wordmark on the mat, `coingecko_lockup_on_light` with a dark wordmark on paper). Text and logo form one 40dp link target to coingecko.com with UTM referral parameters. The snapshot time follows once revealed; the row wraps on narrow screens. It appears on the play screen (above the nav), the score card, the review and the leaderboard. The share bitmap prints "Market data provided by CoinGecko".

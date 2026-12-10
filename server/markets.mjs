@@ -51,6 +51,10 @@ export function seededRandom(seed) {
   };
 }
 
+// The first rounds use well-known tokens: both sides rank in CoinGecko's top 100.
+export const KNOWN_RANK = 100, KNOWN_ROUNDS = 2;
+const known = c => Number.isInteger(c.rank) && c.rank <= KNOWN_RANK;
+
 // Five matchups, no token twice, each closer than the one before. When a band
 // has no free pair the closest remaining neighbours are used instead.
 export function makePairs(coins, random = Math.random) {
@@ -61,18 +65,24 @@ export function makePairs(coins, random = Math.random) {
   const used = new Set();
   const pick = list => list[Math.floor(random() * list.length)];
   const pairs = [];
-  for (const [lo,hi] of BANDS) {
+  const bandOptions = (list, lo, hi) => {
     const options = [];
-    for (let i = 0; i < sorted.length; i++) {
-      const a = sorted[i];
+    for (let i = 0; i < list.length; i++) {
+      const a = list[i];
       if (used.has(a.id)) continue;
-      for (let j = i + 1; j < sorted.length; j++) {
-        const b = sorted[j], ratio = a.cap / b.cap;
+      for (let j = i + 1; j < list.length; j++) {
+        const b = list[j], ratio = a.cap / b.cap;
         if (ratio <= lo) continue;
         if (ratio > hi) break;
         if (!used.has(b.id) && label.get(a.id) !== label.get(b.id)) options.push([a,b]);
       }
     }
+    return options;
+  };
+  const famous = sorted.filter(known);
+  for (const [round,[lo,hi]] of BANDS.entries()) {
+    let options = round < KNOWN_ROUNDS ? bandOptions(famous, lo, hi) : [];
+    if (!options.length) options = bandOptions(sorted, lo, hi);
     let chosen;
     if (options.length) {
       const solana = options.filter(([a,b]) => a.sol || b.sol);
@@ -92,6 +102,47 @@ export function makePairs(coins, random = Math.random) {
     pairs.push(random() < 0.5 ? [chosen[0].id, chosen[1].id] : [chosen[1].id, chosen[0].id]);
   }
   return pairs;
+}
+
+// Card hints shown before the reveal: the token's home chain and one CoinGecko
+// category. Neither gives the answer away. Earlier lists win when a token is in several.
+// Ecosystem lists include bridged copies, so the home chain is picked in this order:
+// our hand-picked Solana tokens, no chain for layer-1 coins (they are their own chain),
+// Solana memes, Ethereum, Base, BNB Chain, then the rest of the Solana pool.
+export const chainLists = [['solana-meme-coins','Solana'],['ethereum-ecosystem','Ethereum'],['base-ecosystem','Base'],
+  ['binance-smart-chain','BNB Chain']];
+export const tagLists = [['meme-token','Meme'],['artificial-intelligence','AI'],['gaming','Gaming'],
+  ['real-world-assets-rwa','RWA'],['decentralized-finance-defi','DeFi'],['exchange-based-tokens','Exchange'],
+  ['layer-2','L2'],['layer-1','L1']];
+
+/** Builds id -> {chain, tag} from market lists fetched in chainLists and tagLists order (a failed list is null). */
+export function hintsFrom(chainRows, tagRows) {
+  const hints = new Map();
+  const mark = (rows, key, value) => {
+    for (const c of Array.isArray(rows) ? rows : []) {
+      if (typeof c?.id !== 'string') continue;
+      const hint = hints.get(c.id) ?? {};
+      hint[key] ??= value;
+      hints.set(c.id, hint);
+    }
+  };
+  chainLists.forEach(([,label], i) => mark(chainRows[i], 'chain', label));
+  tagLists.forEach(([,label], i) => mark(tagRows[i], 'tag', label));
+  // A layer-1 coin is its own chain: BNB or TON also sit in the Ethereum list as bridged
+  // contracts, so their chain hint would mislead.
+  const l1 = tagLists.findIndex(([category]) => category === 'layer-1');
+  mark(tagRows[l1], 'native', true);
+  return hints;
+}
+
+const solanaIds = new Set(tokenIds);
+
+export function withHints(coins, hints) {
+  return coins.map(c => {
+    const hint = hints.get(c.id) ?? {};
+    const chain = solanaIds.has(c.id) ? 'Solana' : hint.native ? null : hint.chain ?? (c.sol ? 'Solana' : null);
+    return {...c, chain, tag:hint.tag ?? null};
+  });
 }
 
 export const unavailable = () => new ApiError(503, 'market_updating', 'Updating market data. Please try again shortly.');
@@ -122,8 +173,8 @@ export function normalizeSnapshotCoins(lists, excludedIds = []) {
   return coins;
 }
 
-export async function fetchSnapshotCoins({demoKey,proKey,fetchImpl=fetch}) {
-  async function loadMarkets(params) {
+function marketsLoader({demoKey,proKey,fetchImpl=fetch}) {
+  return async function loadMarkets(params) {
     const url = new URL(proKey ? 'https://pro-api.coingecko.com/api/v3/coins/markets' :
       'https://api.coingecko.com/api/v3/coins/markets');
     url.search = new URLSearchParams({vs_currency:'usd', sparkline:'false', ...params});
@@ -135,7 +186,22 @@ export async function fetchSnapshotCoins({demoKey,proKey,fetchImpl=fetch}) {
     const rows = await response.json();
     if (!Array.isArray(rows)) throw new Error('CoinGecko returned an invalid market list');
     return rows;
-  }
+  };
+}
+
+/** Fetches the hint lists. A list that fails is skipped, so hints never block a snapshot. */
+export async function fetchHints(options) {
+  const loadMarkets = marketsLoader(options);
+  const load = async ([category]) => {
+    try { return await loadMarkets({category, order:'market_cap_desc', per_page:'250', page:'1'}); }
+    catch { return null; }
+  };
+  const [chains, tags] = await Promise.all([Promise.all(chainLists.map(load)), Promise.all(tagLists.map(load))]);
+  return hintsFrom(chains, tags);
+}
+
+export async function fetchSnapshotCoins(options) {
+  const loadMarkets = marketsLoader(options);
   const [pools, excluded] = await Promise.all([
     Promise.all(poolLists.map(async list => ({rows:await loadMarkets(list.params), solana:list.solana}))),
     Promise.all(excludedCategories.map(category =>
@@ -150,7 +216,9 @@ export function marketData(db, {demoKey,proKey,clock,fetchImpl=fetch}) {
   let lastFailure = 0;
   const row = day => db.prepare('SELECT * FROM snapshots WHERE day=?').get(day);
   async function refresh() {
-    const coins = await fetchSnapshotCoins({demoKey,proKey,fetchImpl});
+    const options = {demoKey,proKey,fetchImpl};
+    const [found, hints] = await Promise.all([fetchSnapshotCoins(options), fetchHints(options)]);
+    const coins = withHints(found, hints);
     const now = clock();
     const key = snapshotKey(now);
     db.prepare('INSERT OR IGNORE INTO snapshots (day, taken, coins) VALUES(?,?,?)').run(key, now, JSON.stringify(coins));

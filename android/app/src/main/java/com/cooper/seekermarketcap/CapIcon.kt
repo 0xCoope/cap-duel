@@ -25,7 +25,9 @@ internal enum class CapGlyph(val drawable: Int) {
     Check(R.drawable.glyph_check),
     Close(R.drawable.glyph_close),
     History(R.drawable.glyph_history),
-    Layers(R.drawable.glyph_layers)
+    Layers(R.drawable.glyph_layers),
+    Settings(R.drawable.glyph_settings),
+    Share(R.drawable.glyph_share)
 }
 
 @Composable internal fun CapIcon(glyph: CapGlyph, modifier: Modifier = Modifier.size(24.dp), tint: Color = Ink.onMatSoft) {

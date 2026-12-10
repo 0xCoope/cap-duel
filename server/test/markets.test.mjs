@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { openDB } from '../database.mjs';
-import { BANDS, excludedCategories, makePairs, marketData, seededRandom, snapshotKey } from '../markets.mjs';
+import { BANDS, KNOWN_RANK, KNOWN_ROUNDS, chainLists, excludedCategories, hintsFrom, makePairs, marketData, seededRandom, snapshotKey, tagLists, withHints } from '../markets.mjs';
 import { answerGame, getGame, nextQuestion, review, startGame } from '../game.mjs';
 
 const ratio = (caps, [a, b]) => Math.max(caps.get(a), caps.get(b)) / Math.min(caps.get(a), caps.get(b));
@@ -72,10 +72,13 @@ test('same-day pool upgrade preserves previous snapshots, answers and reviews; t
     if (kind === 'solana-ecosystem') return Response.json([listing('solana',1),listing('jupiter',999999999)]);
     if (kind === 'solana-meme-coins') return Response.json([listing('bonk',1234567890)]);
     if (kind === 'stablecoins') return Response.json([listing('tether',1)]);
+    if (kind === 'meme-token') return Response.json([listing('bonk',1),listing('global-1',1)]);
+    if (kind === 'ethereum-ecosystem') return Response.json([listing('global-1',1),listing('bonk',1)]);
     return Response.json([]);
   }});
   const [newSnapshot, concurrent] = await Promise.all([markets.ensure(),markets.ensure()]);
-  assert.deepEqual(seen.toSorted(), ['ids','solana-ecosystem','solana-meme-coins','top',...excludedCategories].toSorted());
+  const hintCategories = [...chainLists, ...tagLists].map(([category]) => category);
+  assert.deepEqual(seen.toSorted(), ['ids','solana-ecosystem','solana-meme-coins','top',...excludedCategories,...hintCategories].toSorted());
   assert.equal(newSnapshot.day, snapshotKey(clock()));
   assert.equal(newSnapshot.day,concurrent.day);
   const coins = JSON.parse(newSnapshot.coins);
@@ -87,6 +90,10 @@ test('same-day pool upgrade preserves previous snapshots, answers and reviews; t
   assert.equal(byId.get('global-1').sol, false);
   assert.equal(byId.get('seeker').sol, true);
   assert.deepEqual([byId.get('bonk').price, byId.get('bonk').change24h, byId.get('bonk').rank], [1.5, -2.5, 7]);
+  // Hints: Solana pool tokens stay Solana; other chains and the first category come from the lists.
+  assert.deepEqual([byId.get('bonk').chain, byId.get('bonk').tag], ['Solana', 'Meme']);
+  assert.deepEqual([byId.get('global-1').chain, byId.get('global-1').tag], ['Ethereum', 'Meme']);
+  assert.deepEqual([byId.get('global-2').chain, byId.get('global-2').tag], [null, null]);
   assert.equal(db.prepare('SELECT coins FROM snapshots WHERE day=?').get(oldKey).coins,old.coins);
   assert.deepEqual((await startGame(db,markets,'pending','resume',clock)).answers,saved.answers);
   assert.deepEqual(getGame(db,open.id,'pending',clock()).question,saved.question);
@@ -94,5 +101,32 @@ test('same-day pool upgrade preserves previous snapshots, answers and reviews; t
   const fresh = await startGame(db,markets,'new','c',clock);
   assert.equal(fresh.snapshotAt,clock());
   assert.equal(db.prepare('SELECT day FROM games WHERE id=?').get(fresh.id).day,newSnapshot.day);
-  assert.equal(seen.length, 4 + excludedCategories.length);
+  assert.equal(seen.length, 4 + excludedCategories.length + chainLists.length + tagLists.length);
+});
+
+test('the first rounds deal well-known tokens from the top 100', () => {
+  const ranked = pool.map((c, i) => ({...c, rank:i + 1}));
+  const rank = new Map(ranked.map(c => [c.id, c.rank]));
+  for (let i = 0; i < 1000; i++) {
+    const pairs = makePairs(ranked);
+    pairs.slice(0, KNOWN_ROUNDS).forEach(pair => pair.forEach(id => assert.ok(rank.get(id) <= KNOWN_RANK, id)));
+  }
+});
+
+test('hints: home chain order, layer-1 coins without a chain, failed lists skipped', () => {
+  const chains = chainLists.map(() => null), tags = tagLists.map(() => null);
+  const chain = label => chainLists.findIndex(([, l]) => l === label), tag = label => tagLists.findIndex(([, l]) => l === label);
+  chains[chain('Solana')] = [{id:'useless'}];
+  chains[chain('Ethereum')] = [{id:'pepe'},{id:'link'},{id:'bnb'},{id:'useless'},{id:'render-token'}];
+  chains[chain('Base')] = [{id:'link'},{id:'brett'}];
+  chains[chain('BNB Chain')] = [{id:'bnb'}];
+  tags[tag('Meme')] = [{id:'pepe'},{id:'brett'},{id:'bonk'},{id:'useless'}];
+  tags[tag('Exchange')] = [{id:'bnb'}];
+  tags[tag('L1')] = [{id:'solana'},{id:'bnb'},{id:'btc'}];
+  const coins = withHints([{id:'pepe'},{id:'link',sol:true},{id:'brett'},{id:'bonk',sol:true},{id:'solana',sol:true},{id:'btc'},
+    {id:'bnb'},{id:'useless',sol:true},{id:'render-token',sol:true},{id:'jup',sol:true},{id:'xyz'}], hintsFrom(chains, tags));
+  assert.deepEqual(coins.map(c => [c.id, c.chain, c.tag]), [
+    ['pepe','Ethereum','Meme'], ['link','Ethereum',null], ['brett','Base','Meme'], ['bonk','Solana','Meme'],
+    ['solana','Solana','L1'], ['btc',null,'L1'], ['bnb',null,'Exchange'], ['useless','Solana','Meme'],
+    ['render-token','Solana',null], ['jup','Solana',null], ['xyz',null,null]]);
 });

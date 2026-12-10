@@ -10,10 +10,10 @@
 - **Network:** wallet sign-in uses **Solana devnet** (`solana:devnet`). Signing in and playing never sends a transaction and costs no SOL. Seeker ID (`.skr`) names are read from Solana **mainnet**.
 
 <p>
-  <img src="docs/screenshots/1-home.png" width="200" alt="Home screen with a fanned hand of token cards and the Daily Duel">
-  <img src="docs/screenshots/2-matchup.png" width="200" alt="Duel revealed: both cards flipped, the winner stamped TRUMPS, CoinGecko attribution">
-  <img src="docs/screenshots/3-result.png" width="200" alt="Score card with points per round and weekly rank">
-  <img src="docs/screenshots/4-leaderboard.png" width="200" alt="All-time leaderboard">
+  <img src="docs/screenshots/1-home.png" width="200" alt="Home screen with a fanned hand of token cards, the finished Daily Duel and the time to the next one">
+  <img src="docs/screenshots/2-matchup.png" width="200" alt="Duel revealed: chain and category hints, both cards flipped, the winner stamped TRUMPS, CoinGecko attribution">
+  <img src="docs/screenshots/3-result.png" width="200" alt="Daily Duel score card with points per round, today's standing and the countdown to the next duel">
+  <img src="docs/screenshots/4-leaderboard.png" width="200" alt="Weekly leaderboard with podium plates, wallet avatars and the invite panel">
 </p>
 
 Built for the [Long Tail hackathon](https://superteam.fun/earn/listing/long-tail-seeker-mobile-apps-with-coingecko-data) (CoinGecko API × Superteam), Seeker Mobile Apps track. This is a new project: everything here was built during the hackathon, starting 1 Dec 2026, from the official Solana Mobile Kotlin template.
@@ -23,10 +23,11 @@ Built for the [Long Tail hackathon](https://superteam.fun/earn/listing/long-tail
 1. Install the APK and open **Cap Duel**. A three-step intro explains the rules (skippable).
 2. Tap **Sign in with Seeker** and approve the sign-in message in your wallet.
 3. Play the **Daily Duel** (same five duels for every player, once per UTC day) or **Free play** (as many games as you like).
-4. Two token cards are dealt side by side with their stats face down. Tap the one you think has the bigger market cap before the 10-second fuse runs out. Both cards flip: market cap, price, 24h change and rank. The bigger cap is stamped **TRUMPS**.
-5. A right pick scores 100 points plus up to 50 for speed; a miss or a timeout scores 0. Duels get closer as the game goes on, the last ones within a few percent.
-6. Share your score card, check **Leaderboard** (Today, This week, All time) and **Profile** (streak, accuracy, history, sound, vibration and a daily reminder). Set a nickname or claim your Seeker ID such as `yourname.skr`. Seeker Genesis Token holders get a foil badge.
-7. Add the **Cap Duel widget** to your home screen to see your streak and today's Daily Duel at a glance.
+4. Two token cards are dealt side by side with their stats face down. Each card shows up to two hints: the token's home chain (Solana, Ethereum, Base, BNB Chain) and its CoinGecko category (Meme, AI, DeFi, L1, …). Tap the one you think has the bigger market cap before the 10-second fuse runs out. Both cards flip: market cap, price, 24h change and rank. The bigger cap is stamped **TRUMPS**.
+5. A right pick scores 100 points plus up to 50 for speed; a miss or a timeout scores 0. The first two duels use well-known top-100 tokens, then duels get closer as the game goes on, the last ones within a few percent.
+6. After the Daily Duel you see where you stand ("Better than 80% of players today") and a countdown to the next deal at 00:00 UTC. Open the review to see every token's price, 24h change and rank, with a link to its CoinGecko page.
+7. Share your score card, check **Leaderboard** (Today, This week, All time; gold, silver and bronze for the top three, and an invite button while the board is young) and **Profile** (streak, accuracy and a history with ✓/✗ for each round). Claim a nickname or your Seeker ID such as `yourname.skr`. Seeker Genesis Token holders get a foil badge. Sound, vibration, the daily reminder and sign-out live under the gear.
+8. Add the **Cap Duel widget** to your home screen to see your streak, today's Daily Duel and the time to the next one.
 
 ## How Solana Mobile is used
 
@@ -43,7 +44,8 @@ Built for the [Long Tail hackathon](https://superteam.fun/earn/listing/long-tail
 - **Endpoint:** [`/coins/markets`](https://docs.coingecko.com/reference/coins-markets). Once per UTC day the server builds a pool from the global top 200 by market cap, the top 100 of `solana-ecosystem`, the top 50 of `solana-meme-coins` and a short list of Solana favourites (SOL, SKR, JUP, BONK, …). It merges them by CoinGecko ID and drops missing or zero caps.
 - **Only real tokens.** Mirrors of other assets would make duels trivial, so the server also reads the `stablecoins`, wrapped, bridged, liquid-staking, yield-bearing and tokenized-asset categories and removes their members. A typical day leaves about 200 tokens, roughly half of them on Solana.
 - **Daily snapshot.** A Cloudflare Cron Trigger takes the snapshot at 00:05 UTC and stores it in D1. Every game that day uses the same snapshot. Past games keep their original snapshot for reviews.
-- **Matchmaking from the data.** Each duel pairs tokens with the closest caps the round allows: round 1 within 25–50%, round 5 within 2–8%. The Daily Duel draws its five pairs from a seed of the date, so every player gets the same game.
+- **Card hints.** A second cron at 00:20 UTC reads 12 more `/coins/markets` category lists (`solana-meme-coins`, `ethereum-ecosystem`, `base-ecosystem`, `binance-smart-chain`, `meme-token`, `artificial-intelligence`, `gaming`, `real-world-assets-rwa`, `decentralized-finance-defi`, `exchange-based-tokens`, `layer-2`, `layer-1`) and tags each token in the snapshot with a home chain and one category. Layer-1 coins get no chain (they are their own). The hints never include the cap, price or rank.
+- **Matchmaking from the data.** Each duel pairs tokens with the closest caps the round allows: round 1 within 25–50%, round 5 within 2–8%. Rounds 1 and 2 only use tokens ranked in CoinGecko's top 100 by market cap. The Daily Duel draws its five pairs from a seed of the date, so every player gets the same game.
 - **The reveal** shows market cap, price, 24h change and market-cap rank from the same `/coins/markets` response. Gaps of 2× or more are described as a multiple, smaller gaps as a percentage.
 - **Token logos** come from CoinGecko's image CDN. The release bundles artwork for common tokens and loads the rest from the CDN. [Artwork sources](android/token-artwork.csv)
 - **The API key never ships in the APK.** The app talks only to our backend. The backend calls CoinGecko with a key stored as a Cloudflare Worker secret. No key is in this repository.

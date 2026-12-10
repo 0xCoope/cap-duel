@@ -96,7 +96,11 @@ test('Daily Duel and timer parity: shared pairs, one attempt, timeouts and the d
   same((await hosted.leaderboard(db,'wallet-C','day',now,page)).total,1);
   same(await hosted.home(db,'wallet-A',now),local.home(sqlite,'wallet-A',now));
   same((await hosted.home(db,'wallet-A',now)).daily.status,'completed');
+  same((await hosted.home(db,'wallet-A',now)).daily.players,1);
   same((await hosted.home(db,'wallet-A',now)).showcase[0].id,'c0');
   same(Object.keys((await hosted.home(db,'wallet-A',now)).showcase[0]).sort(),['id','image','name','symbol']);
   same(await hosted.profile(db,'wallet-A',now),local.profile(sqlite,'wallet-A',now));
+  const games=await hosted.history(db,'wallet-A','wallet-A',now,page);
+  same(games,local.history(sqlite,'wallet-A','wallet-A',now,page));
+  same(games.games[0].marks,[false,false,false,false,false]);
 });

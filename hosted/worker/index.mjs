@@ -2,11 +2,12 @@ import {landingPage,privacyPage,termsPage,iconResponse} from './site.mjs';
 import {ApiError, pagination} from '../../server/util.mjs';
 import {authenticate, session, newChallenge, visit, logout, updateName, refreshNames, refreshGenesis} from './identity.mjs';
 import {home, getGame, startGame, nextQuestion, answerGame, review, profile, leaderboard, history} from './game.mjs';
-import {marketSource} from './markets.mjs';
+import {enrichSnapshot, marketSource} from './markets.mjs';
 import {cutover} from './cutover.mjs';
 import {readBody} from './request.mjs';
 
-const release = '0.6.1';
+const release = '0.7.0';
+const HINTS_CRON = '20 0 * * *';
 // The public origin is bound into every Sign In With Solana message, so it comes from config.
 const originOf = (env, url) => (env.PUBLIC_ORIGIN || url.origin).replace(/\/$/,'');
 const clock = () => new Date().toISOString();
@@ -118,7 +119,14 @@ export default {
     }
   },
   // Cron Trigger: take the UTC day's CoinGecko snapshot before the first game asks for it.
+  // The second cron (00:20) adds the card hints to that snapshot.
   async scheduled(event,env,ctx) {
+    if (event.cron === HINTS_CRON) {
+      ctx.waitUntil(enrichSnapshot(primary(env.DB),env,clock)
+        .then(day => console.log('Card hints added for',day))
+        .catch(error => console.warn('Card hints failed:',error.message)));
+      return;
+    }
     ctx.waitUntil(marketSource(primary(env.DB),env,clock).ensure()
       .then(row => console.log('CoinGecko snapshot ready for',row.day))
       .catch(error => console.warn('Scheduled CoinGecko snapshot failed:',error.code ?? error.message)));

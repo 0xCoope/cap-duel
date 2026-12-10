@@ -8,7 +8,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import java.util.UUID
 
-internal enum class View { Home, Play, Board, Profile, Review }
+internal enum class View { Home, Play, Board, Profile, Review, Settings }
 
 internal class GameSession(
     private val api: MarketApi, val address: String, private val scope: CoroutineScope,
@@ -32,6 +32,7 @@ internal class GameSession(
     val navigationRoot: View
         get() = when (if (view == View.Review) reviewFrom else view) {
             View.Board -> View.Board
+            View.Settings -> View.Profile
             View.Profile -> if (profileFrom == View.Board && player?.address != address) View.Board else View.Profile
             else -> View.Home
         }
@@ -124,9 +125,15 @@ internal class GameSession(
             val next = try { api.advance(match.id, match.index) }
             catch (e: MarketFailure) { if (e.status == 409) api.getGame(match.id) else throw e }
             showGame(next)
+            // The daily result shows today's rank among all players, so fetch it fresh.
+            if (next.phase == "result" && next.daily) try { recordVisit() } catch (e: java.io.IOException) { }
         }
     }
     fun goHome() { if (!busy) { view = View.Home; run { recordVisit() } } }
+    /** The countdown reached 00:00 UTC: a new Daily Duel is waiting. */
+    fun dayTurned() { if (view == View.Home) run { recordVisit() } }
+    /** Sound, vibration, reminder and sign out, opened from your own profile. */
+    fun settings() { if (!busy && player?.address == address) view = View.Settings }
     fun board(next: Period = period) {
         if (busy) return
         if (view != View.Board || period != next) standings = null
@@ -194,6 +201,7 @@ internal class GameSession(
         if (busy) return
         when(view) {
             View.Review -> { issue = null; view = reviewFrom }
+            View.Settings -> view = View.Profile
             View.Profile -> if (profileFrom == View.Board) board() else goHome()
             else -> goHome()
         }

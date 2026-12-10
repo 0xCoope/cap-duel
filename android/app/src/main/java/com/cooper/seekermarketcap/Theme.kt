@@ -38,6 +38,11 @@ internal object Ink {
     val red = Color(0xFFE5322D)
     val redInk = Color(0xFFC21F1A)
     val shadow = Color(0xFF0A0A0B)
+    // The launcher coins: teal (up-arrow) and pink (crown). Fills only, under ink.
+    val teal = Color(0xFF14D3A4)
+    val pink = Color(0xFFF2466B)
+    // Podium plates for ranks 1-3: gold is the signal yellow; silver is the foil; bronze is its own.
+    val bronze = Color(0xFFD08A4E)
     val bg = mat
 }
 

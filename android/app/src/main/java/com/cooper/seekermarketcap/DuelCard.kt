@@ -65,6 +65,7 @@ private fun easeOut(t: Float) = 1f - (1f - t) * (1f - t) * (1f - t)
     val edge = when { missed -> Ink.red; picked -> Ink.signal; else -> Ink.foil }
     val spoken = buildString {
         append(coin.name).append(", ").append(coin.symbol)
+        listOfNotNull(coin.chain, coin.tag).takeIf { it.isNotEmpty() }?.let { append(". ").append(it.joinToString(", ")) }
         if (cap != null) append(". Market cap ").append(dollars(cap)).append(if (winner) ". Bigger" else "")
         if (picked) append(". Your pick")
     }
@@ -103,6 +104,7 @@ private fun easeOut(t: Float) = 1f - (1f - t) * (1f - t) * (1f - t)
             }
             Text(coin.name, color = Ink.inkSoft, style = MaterialTheme.typography.labelMedium,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
+            HintChips(coin)
             val countUp = easeOut(reveal.segment(0f, .55f))
             StatRow("MARKET CAP", cap?.let { compactDollars(it * (.35 + .65 * countUp)) }, reveal.segment(0f, .3f), big = true)
             StatRow("PRICE", stats?.price?.let(::priceText), reveal.segment(.1f, .4f))
@@ -113,6 +115,28 @@ private fun easeOut(t: Float) = 1f - (1f - t) * (1f - t) * (1f - t)
         if (picked) {
             Tag("Your pick", if (missed) Ink.redInk else Ink.signal, if (missed) Ink.onMat else Ink.ink,
                 Modifier.align(Alignment.TopEnd).padding(top = 10.dp, end = 10.dp))
+        }
+    }
+}
+
+/**
+ * Up to two printed hints under the name: the home chain (outlined) and the CoinGecko category (filled).
+ * They narrow the field without giving the cap away; nothing is drawn when the snapshot has no hints.
+ */
+@Composable private fun HintChips(coin: Coin) {
+    if (coin.chain == null && coin.tag == null) return
+    val shape = RoundedCornerShape(4.dp)
+    val style = tagStyle.copy(fontSize = 10.sp, lineHeight = 12.sp, letterSpacing = .6.sp)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        coin.chain?.let {
+            Text(it.uppercase(), style = style, color = Ink.ink, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false).clip(shape).border(1.dp, Ink.inkSoft, shape)
+                    .padding(horizontal = 5.dp, vertical = 2.dp))
+        }
+        coin.tag?.let {
+            Text(it.uppercase(), style = style, color = Ink.ink, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false).clip(shape).background(Ink.paperShade)
+                    .border(1.dp, Ink.paperShade, shape).padding(horizontal = 5.dp, vertical = 2.dp))
         }
     }
 }

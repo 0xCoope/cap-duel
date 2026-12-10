@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-10T12:04:57+00:00",
+  "generatedAt": "2026-12-10T12:33:35+00:00",
   "title": "Design System: Cap Duel",
   "extensions": {
     "colorMeta": {
@@ -216,7 +216,7 @@
       },
       "shadow": {
         "role": "neutral",
-        "displayName": "Shadow Navy",
+        "displayName": "Shadow",
         "canonical": "#0A0A0B",
         "tonalRamp": [
           "oklch(15.0% 0.001 286.1)",
@@ -227,6 +227,51 @@
           "oklch(72.1% 0.002 286.1)",
           "oklch(83.6% 0.001 286.1)",
           "oklch(95.0% 0.001 286.1)"
+        ]
+      },
+      "teal": {
+        "role": "tertiary",
+        "displayName": "Teal Coin",
+        "canonical": "#14D3A4",
+        "tonalRamp": [
+          "oklch(15.0% 0.076 169.0)",
+          "oklch(26.4% 0.098 169.0)",
+          "oklch(37.9% 0.119 169.0)",
+          "oklch(49.3% 0.141 169.0)",
+          "oklch(60.7% 0.141 169.0)",
+          "oklch(72.1% 0.119 169.0)",
+          "oklch(83.6% 0.098 169.0)",
+          "oklch(95.0% 0.076 169.0)"
+        ]
+      },
+      "pink": {
+        "role": "tertiary",
+        "displayName": "Pink Coin",
+        "canonical": "#F2466B",
+        "tonalRamp": [
+          "oklch(15.0% 0.104 12.8)",
+          "oklch(26.4% 0.133 12.8)",
+          "oklch(37.9% 0.163 12.8)",
+          "oklch(49.3% 0.193 12.8)",
+          "oklch(60.7% 0.193 12.8)",
+          "oklch(72.1% 0.163 12.8)",
+          "oklch(83.6% 0.133 12.8)",
+          "oklch(95.0% 0.104 12.8)"
+        ]
+      },
+      "bronze": {
+        "role": "tertiary",
+        "displayName": "Bronze Plate",
+        "canonical": "#D08A4E",
+        "tonalRamp": [
+          "oklch(15.0% 0.057 59.8)",
+          "oklch(26.4% 0.074 59.8)",
+          "oklch(37.9% 0.09 59.8)",
+          "oklch(49.3% 0.106 59.8)",
+          "oklch(60.7% 0.106 59.8)",
+          "oklch(72.1% 0.09 59.8)",
+          "oklch(83.6% 0.074 59.8)",
+          "oklch(95.0% 0.057 59.8)"
         ]
       }
     },
