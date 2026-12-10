@@ -28,3 +28,16 @@ test('Seeker Genesis badge: checked at most daily, retried sooner after an RPC f
   assert.equal(await refreshGenesis(db, 'seeker-owner', ms + 86400001 + 4 * 3600000 + 1, null, check), false);
   assert.equal((await profile(db, 'seeker-owner', now)).genesis, false);
 });
+
+test('Seeker Genesis check moves to the next mainnet RPC when one refuses', async t => {
+  const sqlite = openDB(':memory:');
+  t.after(() => sqlite.close());
+  const db = d1(sqlite);
+  const now = '2026-12-10T12:00:00.000Z';
+  visit(sqlite, 'seeker-owner', now);
+  let calls = 0;
+  const check = async () => { if (++calls === 1) throw new Error('HTTP error (403): Forbidden'); return true; };
+  assert.equal(await refreshGenesis(db, 'seeker-owner', Date.parse(now), null, check), true);
+  assert.equal(calls, 2);
+  assert.equal((await profile(db, 'seeker-owner', now)).genesis, true);
+});

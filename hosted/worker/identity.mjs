@@ -4,7 +4,10 @@ import { hasSeekerGenesisToken } from '@solana-mobile/skr-genesis-token';
 
 const dayMs = 86400000;
 const utf8 = new TextEncoder();
-const defaultRpc = 'https://solana-rpc.publicnode.com';
+// Keyless mainnet RPCs, tried in order after SOLANA_RPC_URL. Checked from Workers on
+// 2026-12-10: api.mainnet-beta.solana.com answers 403 to Cloudflare, and PublicNode
+// refuses token-account queries (the Genesis check) without a personal token.
+const publicRpcs = ['https://solana.api.pocket.network', 'https://solana-rpc.publicnode.com'];
 const fail = (status, code, message) => Object.assign(new Error(message), {status, code});
 const sql = (db, query, ...values) => db.prepare(query).bind(...values);
 const hex = bytes => Array.from(bytes, n => n.toString(16).padStart(2, '0')).join('');
@@ -118,10 +121,19 @@ export async function logout(db, authorization) {
   return {ok:true};
 }
 
+// A null answer is an answer; only a failed request moves on to the next endpoint.
+async function onMainnet(rpcUrl, ask) {
+  let error;
+  for (const url of rpcUrl ? [rpcUrl, ...publicRpcs] : publicRpcs) {
+    try { return await ask(createSolanaRpc(url), {abortSignal:AbortSignal.timeout(4000)}); }
+    catch (e) { error = e; }
+  }
+  throw error;
+}
+
 async function lookup(name, rpcUrl) {
   try {
-    const rpc = createSolanaRpc(rpcUrl || defaultRpc);
-    return await resolveSkrDomain(rpc, name, {abortSignal:AbortSignal.timeout(6500)});
+    return await onMainnet(rpcUrl, (rpc, config) => resolveSkrDomain(rpc, name, config));
   } catch {
     throw fail(503,'skr_unavailable','Seeker verification is unavailable. Try again shortly.');
   }
@@ -196,7 +208,7 @@ export async function refreshGenesis(db, address, nowMs, rpcUrl, check = hasSeek
     AND (genesis_checked IS NULL OR genesis_checked<?)`,nowMs,address,nowMs - dayMs).run();
   if (!claim.meta.changes) return null;
   try {
-    const owns = await check(createSolanaRpc(rpcUrl || defaultRpc), address, {abortSignal:AbortSignal.timeout(6500)});
+    const owns = await onMainnet(rpcUrl, (rpc, config) => check(rpc, address, config));
     await sql(db,'UPDATE profiles SET genesis=? WHERE address=?',owns ? 1 : 0,address).run();
     return owns;
   } catch {

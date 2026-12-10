@@ -15,7 +15,7 @@ Production runs at https://cap-duel.cap-duel-hosted.workers.dev on the Cloudflar
 Secrets are set with `wrangler secret put` and never committed:
 
 - `COINGECKO_PRO_API_KEY` or `COINGECKO_DEMO_API_KEY`: CoinGecko rejects keyless requests from Cloudflare's shared IPs with HTTP 429, so the hosted Worker needs one of these.
-- `SOLANA_RPC_URL` (optional): mainnet RPC for Seeker ID lookups. Defaults to a public endpoint.
+- `SOLANA_RPC_URL` (optional): mainnet RPC for `.skr` and Seeker Genesis Token checks. Tried first, then the keyless Pocket Network and PublicNode endpoints. `api.mainnet-beta.solana.com` refuses requests from Cloudflare Workers.
 
 ## Deploy
 
