@@ -1,13 +1,15 @@
 import { dayOf, nextOffset, ApiError } from '../../server/util.mjs';
 import { makePairs, seededRandom, snapshotKey, unavailable } from '../../server/markets.mjs';
-import { answerMarks, dailyGameSql, dailyPlayersSql, dailySummary, detailedAnswers, emptyStanding, gameResponse, judge, period, profileResponse,
-  showcaseFrom, showcaseSql, statsSql, validChoice, validIndex, validMode } from '../../server/game.mjs';
+import { advance, answerMarks, dailyDaysSql, dailyGameSql, dailyPlayersSql, dailySummary, dealFor, detailedAnswers, emptyStanding,
+  finishesGame, gameResponse, gameRules, judge, period, podiumSql, profileResponse, rivalSql, showcaseFrom, showcaseSql, statsSql,
+  validChoice, validIndex, validKind, validMode } from '../../server/game.mjs';
+import { challengeCode, rivalOf } from './challenges.mjs';
 
 const notFound = () => new ApiError(404, 'not_found', 'Not found.');
 const activeSql = "SELECT * FROM games WHERE address=? AND phase<>'result' ORDER BY started DESC, rowid DESC LIMIT 1";
 
-export async function weekly(db, address, now, name='week') {
-  const {sql,start} = period(name,now);
+export async function weekly(db, address, now, name='week', genesisOnly=false) {
+  const {sql,start} = period(name,now,genesisOnly);
   const result = await db.prepare(sql + ' SELECT * FROM ranks WHERE address=?').bind(start, Date.parse(now), address).first();
   if (result) return result;
   const named = await db.prepare('SELECT label FROM player_names WHERE address=? AND (valid_until IS NULL OR valid_until>?)')
@@ -15,25 +17,29 @@ export async function weekly(db, address, now, name='week') {
   return emptyStanding(address,named?.label ?? null);
 }
 
-export async function leaderboard(db, address, name, now, {offset,limit}) {
-  const {sql,filter,start} = period(name,now);
+export async function leaderboard(db, address, name, now, {offset,limit}, genesisOnly=false) {
+  const {sql,filter,start} = period(name,now,genesisOnly);
   const [page, count, own] = await Promise.all([
     db.prepare(sql + ' SELECT * FROM ranks ORDER BY points DESC, address LIMIT ? OFFSET ?')
       .bind(start,Date.parse(now),limit,offset).all(),
     db.prepare('SELECT COUNT(DISTINCT address) AS n FROM games WHERE ' + filter).bind(start).first(),
-    weekly(db,address,now,name)
+    weekly(db,address,now,name,genesisOnly)
   ]);
   return {rows:page.results,own,total:count.n,nextOffset:nextOffset(offset,limit,count.n)};
 }
 
 export async function profile(db, address, now) {
-  const [user, named, stats] = await Promise.all([
+  const [user, named, stats, days, podium, rival] = await Promise.all([
     db.prepare('SELECT * FROM profiles WHERE address=?').bind(address).first(),
     db.prepare('SELECT label FROM player_names WHERE address=? AND (valid_until IS NULL OR valid_until>?)').bind(address,Date.parse(now)).first(),
     db.prepare(statsSql).bind(address).first(),
+    db.prepare(dailyDaysSql).bind(address).all(),
+    db.prepare(podiumSql).bind(address).first(),
+    db.prepare(rivalSql).bind(address,address).first(),
   ]);
   if (!user) throw notFound();
-  return profileResponse(address,named?.label ?? null,user,stats,now);
+  return profileResponse(address,named?.label ?? null,user,stats,now,
+    {dailyDays:days.results.map(r=>r.day), podium:!!podium, rival:!!rival});
 }
 
 async function ownGame(db,id,address) {
@@ -47,9 +53,22 @@ async function snapshot(db, game) {
   return {taken:row.taken,coins:new Map(JSON.parse(row.coins).map(coin=>[coin.id,coin]))};
 }
 
+// A challenge game shows the rival's score; the result also brings the game's own
+// challenge code (if one was sent) and the player's badges, so the app can spot a new one.
+async function extrasFor(db, game, now) {
+  const extra = {};
+  await Promise.all([
+    game.challenge ? rivalOf(db,game.challenge,now).then(r => { extra.challenge = r; }) : null,
+    game.phase==='result' ? db.prepare('SELECT code FROM duel_challenges WHERE game_id=?').bind(game.id).first()
+      .then(r => { extra.challengeCode = r?.code ?? null; }) : null,
+    game.phase==='result' ? profile(db,game.address,now).then(p => { extra.badges = p.badges; }) : null,
+  ]);
+  return extra;
+}
+
 export async function viewGame(db, game, now) {
-  const [snap,standing] = await Promise.all([snapshot(db,game),weekly(db,game.address,now)]);
-  return gameResponse(game,snap.taken,snap.coins,standing,now);
+  const [snap,standing,extra] = await Promise.all([snapshot(db,game),weekly(db,game.address,now),extrasFor(db,game,now)]);
+  return gameResponse(game,snap.taken,snap.coins,standing,now,extra);
 }
 
 export async function getGame(db,id,address,now) {
@@ -72,11 +91,14 @@ export async function home(db,address,now) {
   return {profile:player,weekly:standing,activeGame,daily:dailySummary(key,daily,dailyStanding,players.n),showcase:showcaseFrom(latest)};
 }
 
-export async function startGame(db,markets,address,requestId,clock,requestedMode) {
+export async function startGame(db,markets,address,requestId,clock,requestedMode,requestedKind,requestedChallenge) {
   if (typeof requestId!=='string' || !requestId.length || requestId.length>128) {
     throw new ApiError(400,'invalid_request_id','A stable request ID is required.');
   }
   const mode = validMode(requestedMode);
+  const kind = validKind(requestedKind,mode);
+  const code = requestedChallenge === undefined || requestedChallenge === null ? null : challengeCode(requestedChallenge);
+  if (code && mode!=='free') throw new ApiError(400,'invalid_mode','A challenge is played as a free game.');
   const key = snapshotKey(clock());
   // Bind the request to an unfinished game, or for the Daily Duel to today's
   // existing duel, before touching the market feed.
@@ -87,6 +109,7 @@ export async function startGame(db,markets,address,requestId,clock,requestedMode
     WHERE r.address=? AND r.request_key=? AND g.address=r.address`).bind(address,requestId);
   const [, bound] = await db.batch([link,find]);
   if (bound.results.length) return viewGame(db,bound.results[0],clock());
+  if (code) return startChallenge(db,address,requestId,code,clock(),link,find);
 
   const market = await markets.ensure();
   const now = clock();
@@ -102,25 +125,46 @@ export async function startGame(db,markets,address,requestId,clock,requestedMode
     ]);
     pairs = JSON.parse(stored.results[0].pairs);
   } else {
-    pairs = makePairs(coins);
+    pairs = dealFor(kind,coins);
     if (!pairs) throw unavailable();
     const previous = await db.prepare('SELECT pairs FROM games WHERE address=? ORDER BY started DESC,rowid DESC LIMIT 1')
       .bind(address).first();
-    const normalized = p=>JSON.stringify(p.map(pair=>[...pair].sort()));
+    const normalized = p=>JSON.stringify(p.slice(0,5).map(pair=>[...pair].sort()));
     if (previous) {
       const last = normalized(JSON.parse(previous.pairs));
-      for (let i=0; i<8 && normalized(pairs)===last; i++) pairs=makePairs(coins) ?? pairs;
+      for (let i=0; i<8 && normalized(pairs)===last; i++) pairs=dealFor(kind,coins) ?? pairs;
     }
   }
   // A D1 batch is atomic. A competing start may have won during the fetch;
   // check the natural keys again before inserting or binding a game.
-  const create = db.prepare(`INSERT INTO games (id,address,day,started,finished,position,phase,pairs,answers,score,mode,points,asked,timings)
-    SELECT ?,?,?,?,NULL,1,'question',?,'[]',0,?,0,?,'[]'
+  const create = db.prepare(`INSERT INTO games (id,address,day,started,finished,position,phase,pairs,answers,score,mode,points,asked,timings,kind,rules)
+    SELECT ?,?,?,?,NULL,1,'question',?,'[]',0,?,0,?,'[]',?,?
     WHERE NOT EXISTS (SELECT 1 FROM games WHERE address=? AND phase<>'result')
       AND NOT EXISTS (SELECT 1 FROM games WHERE ?='daily' AND address=? AND mode='daily' AND day=?)
       AND NOT EXISTS (SELECT 1 FROM game_requests WHERE address=? AND request_key=?)`)
-    .bind(crypto.randomUUID(),address,market.day,now,JSON.stringify(pairs),mode,now,address,mode,address,market.day,address,requestId);
+    .bind(crypto.randomUUID(),address,market.day,now,JSON.stringify(pairs),mode,now,kind,gameRules(mode,now),
+      address,mode,address,market.day,address,requestId);
   const [,, mapped] = await db.batch([create,link,find]);
+  return viewGame(db,mapped.results[0],now);
+}
+
+// A challenge replays the sender's five pairs on the sender's snapshot and scoring rules.
+async function startChallenge(db,address,requestId,code,now,link,find) {
+  const sent = await db.prepare(`SELECT c.expires,g.address,g.day,g.pairs,g.kind,g.rules FROM duel_challenges c
+    JOIN games g ON g.id=c.game_id WHERE c.code=?`).bind(code).first();
+  if (!sent) throw notFound();
+  if (sent.address===address) throw new ApiError(409,'own_challenge','This is your own challenge. Send it to a friend.');
+  if (sent.expires<=now) throw new ApiError(410,'challenge_expired','This challenge has expired.');
+  const create = db.prepare(`INSERT INTO games (id,address,day,started,finished,position,phase,pairs,answers,score,mode,points,asked,timings,kind,rules,challenge)
+    SELECT ?,?,?,?,NULL,1,'question',?,'[]',0,'free',0,?,'[]',?,?,?
+    WHERE NOT EXISTS (SELECT 1 FROM games WHERE address=? AND phase<>'result')
+      AND NOT EXISTS (SELECT 1 FROM games WHERE address=? AND challenge=?)
+      AND NOT EXISTS (SELECT 1 FROM game_requests WHERE address=? AND request_key=?)`)
+    .bind(crypto.randomUUID(),address,sent.day,now,sent.pairs,now,sent.kind,sent.rules,code,address,address,code,address,requestId);
+  const bindPlayed = db.prepare(`INSERT OR IGNORE INTO game_requests (address,request_key,game_id)
+    SELECT address,?,id FROM games WHERE address=? AND challenge=? AND phase<>'result'`).bind(requestId,address,code);
+  const [,,, mapped] = await db.batch([create,link,bindPlayed,find]);
+  if (!mapped.results.length) throw new ApiError(409,'challenge_played','You already took this challenge.');
   return viewGame(db,mapped.results[0],now);
 }
 
@@ -135,16 +179,24 @@ export async function answerGame(db,id,address,{index,tokenId},now) {
   // Only the first committed choice wins. A duplicate never increments score
   // or moves an already-advanced question back to its reveal.
   await db.prepare(`UPDATE games SET phase='reveal',answers=json_insert(answers,'$[#]',?),timings=json_insert(timings,'$[#]',?),
-      score=score+?,points=points+?,finished=?
+      score=score+?,points=points+?,run=?,best_run=max(best_run,?),meme_hits=meme_hits+?,quick=quick+?,finished=?
     WHERE id=? AND address=? AND phase='question' AND position=? AND json_array_length(answers)=?`)
-    .bind(verdict.choice,verdict.elapsed,verdict.correct?1:0,verdict.points,index===5?now:null,id,address,index,index-1).run();
+    .bind(verdict.choice,verdict.elapsed,verdict.correct?1:0,verdict.points,verdict.run,verdict.run,verdict.memeHit,verdict.quick,
+      finishesGame(game,index,verdict.correct)?now:null,id,address,index,index-1).run();
   return getGame(db,id,address,now);
 }
 
 export async function nextQuestion(db,id,address,index,now) {
   validIndex(index);
-  await db.prepare("UPDATE games SET position=?,phase=?,asked=? WHERE id=? AND address=? AND position=? AND phase='reveal'")
-    .bind(Math.min(5,index+1),index===5?'result':'question',now,id,address,index).run();
+  const current = await ownGame(db,id,address);
+  if (current.position===index && current.phase==='reveal') {
+    // An Endless run deals its next matchup here; the guard keeps a duplicate request from dealing twice.
+    const needsPair = !current.finished && current.kind==='endless' && JSON.parse(current.pairs).length <= index;
+    const coins = needsPair ? [...(await snapshot(db,current)).coins.values()] : null;
+    const {pairs,finished} = advance(current,() => coins,now);
+    await db.prepare("UPDATE games SET position=?,phase=?,asked=?,pairs=?,finished=? WHERE id=? AND address=? AND position=? AND phase='reveal'")
+      .bind(finished?index:index+1,finished?'result':'question',now,pairs,finished,id,address,index).run();
+  }
   const game = await ownGame(db,id,address);
   if (game.phase!=='result' && game.position<=index) {
     throw new ApiError(409,'unexpected_question','Answer the current question first.');
@@ -173,7 +225,7 @@ export async function history(db,address,viewer,now,{offset,limit}) {
   const snaps = days.length ? (await db.prepare('SELECT day,coins FROM snapshots WHERE day IN ('+days.map(()=>'?').join(',')+')')
     .bind(...days).all()).results : [];
   const coinsByDay = new Map(snaps.map(r=>[r.day,new Map(JSON.parse(r.coins).map(c=>[c.id,c]))]));
-  const games = page.results.map(g=>({id:g.id,mode:g.mode,status:g.finished?'completed':'active',startedAt:g.started,finishedAt:g.finished,
+  const games = page.results.map(g=>({id:g.id,mode:g.mode,kind:g.kind,challenge:g.challenge,rounds:g.kind==='endless'?null:5,status:g.finished?'completed':'active',startedAt:g.started,finishedAt:g.finished,
     score:g.score,points:g.points,answered:JSON.parse(g.answers).length,marks:answerMarks(g,coinsByDay.get(g.day) ?? new Map()),
     snapshotAt:g.taken,canReview:!!g.finished && (unlocked || dayOf(g.finished)<dayOf(now))}));
   return {games,total:count.n,nextOffset:nextOffset(offset,limit,count.n)};
@@ -186,6 +238,6 @@ export async function review(db,id,viewer,now) {
     throw new ApiError(403,'review_locked','Finish a game today to unlock this review.');
   }
   const {taken,coins} = await snapshot(db,game);
-  return {id:game.id,address:game.address,mode:game.mode,score:game.score,points:game.points,startedAt:game.started,finishedAt:game.finished,
+  return {id:game.id,address:game.address,mode:game.mode,kind:game.kind ?? 'classic',score:game.score,points:game.points,startedAt:game.started,finishedAt:game.finished,
     snapshotAt:taken,answers:detailedAnswers(game,coins)};
 }

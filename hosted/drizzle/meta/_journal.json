@@ -22,6 +22,13 @@
       "when": 1796904000000,
       "tag": "0002_daily_timer",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1797465600000,
+      "tag": "0003_stage_two",
+      "breakpoints": true
     }
   ]
 }

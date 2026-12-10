@@ -322,6 +322,7 @@ Synthesized WAVs in `res/raw` (made by `tools/make_sounds.py`), played on a Soun
 - **Tick:** at 3, 2 and 1 s left. Haptic: CLOCK_TICK.
 - **Correct / Wrong:** when the stamp lands (progress 0.5); immediately when motion is reduced. Haptic: CONFIRM / REJECT on API 30+, VIRTUAL_KEY / LONG_PRESS below.
 - **Finish:** once, on the result screen. Haptic: LONG_PRESS.
+- **Combo:** a right answer at ×1.5 or ×2 plays the Correct chime pitched up (1.25×) with the Finish sound under it at 55%. Haptic: LONG_PRESS.
 
 Sound and haptics have separate switches in Profile → Feel, persisted.
 
@@ -330,6 +331,8 @@ Sound and haptics have separate switches in Profile → Feel, persisted.
 - **Fuse Bar:** a 10dp pill on a mat-shade track. The fill is signal and turns red at 3 s or less. The seconds counter is in CardFace 22sp (yellow when urgent). After a pick it freezes at the time you played.
 - **Round Pips:** five 19×27dp mini cards. Played rounds are yellow with a Check or red with a Close, the current round is a card back with a yellow frame, and future rounds are card backs at 45% alpha with a mat-line frame.
 - **Card Back:** mat-deep with a mat-line lattice, a foil edge, an inset frame (yellow by default) and a CD monogram in CardFace.
+- **Endless counter:** replaces the pips in Endless: "ROUND" in LabelFace and the number in CardFace 26sp signal. The points slot shows the run ("3 IN A ROW").
+- **Mode tiles** (Home, under the Daily Duel): two half-width paper cards, "Meme only" with a pink MEME plate and "Endless" with a teal ∞ plate, title and one line.
 - **Fanned Hand:** five 78×108dp mini logo cards fanned at 8° steps from a bottom pivot, with the middle card on top. The line-up is fixed by the server (`showcaseIds`): SOL, SKR, ETH (centre), BTC, PEPE.
 
 ### Cards / Containers
@@ -340,10 +343,14 @@ Sound and haptics have separate switches in Profile → Feel, persisted.
 - **Wallet avatar:** a 5×5 mirrored identicon in ink on a plate picked from the wallet address: signal, teal, pink, foil, bronze or paper-shade.
 - **History row:** Daily tag and date, five 18dp round squares (signal with Check, red with Close, paper-shade with a foil edge if not played), then score in CardFace and points in LabelFace.
 - **Invite panel** (Leaderboard, while fewer than 10 players): "Bring a rival", one line, and the yellow "Invite a friend" (Android share sheet with the site link).
+- **Badge medal:** a 54×66dp mini card with a 9dp corner and a 1.5dp ink ring, a colored plate (teal, signal, pink, bronze, foil or mat) and a short mark in CardFace (1ST, 5/5, ×2, MEME, VS…). Locked badges are paper-shade with a foil ring, a "?" and 55% alpha. The profile prints all 11 in rows of four; tapping one shows how to earn it.
+- **New badge panel** (result): a PaperPanel with a signal edge, a "New badge" tag, a 46dp medal, the title and how it was earned.
+- **Rival panel** (challenge result, first on the page): the headline "You win the challenge!" / "@name wins this one" / "It's a tie", then you and the sender with score and points; signal edge for a win, red for a loss.
 - **Next duel line:** Calendar glyph, "NEXT DUEL IN" in LabelFace and the time in CardFace 18sp (ink on paper, signal on the mat). It ticks each minute and refreshes Home when 00:00 UTC passes.
 
 ### Chips & Tags
-- **Tag:** an uppercase LabelFace stamp on signal with a 5dp corner (red for a miss). Only for state or mode: Your pick, Daily, Daily Duel, +points, Time's up, Right pick.
+- **Tag:** an uppercase LabelFace stamp on signal with a 5dp corner (red for a miss). Only for state or mode: Your pick, Daily, Daily Duel, Meme only, Endless, Challenge, +points, Time's up, Right pick.
+- **Combo chip:** a pink Tag, "COMBO ×1.5" or "COMBO ×2", between the verdict and the time.
 - **Genesis Badge:** a foil gradient (foil → white → foil → #B8BEC8) with a 1dp ink-soft stroke and a 4dp corner, "SEEKER GENESIS" or "GENESIS".
 - **Streak Chip:** a mat-shade pill with a yellow flame, the count in CardFace and "days" in label-small.
 - **Filter chip** ("Misses only"): Material FilterChip, mat-shade with an on-mat-soft border, signal when selected.

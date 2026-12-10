@@ -4,9 +4,10 @@ import {authenticate, session, newChallenge, visit, logout, updateName, refreshN
 import {home, getGame, startGame, nextQuestion, answerGame, review, profile, leaderboard, history} from './game.mjs';
 import {enrichSnapshot, marketSource} from './markets.mjs';
 import {cutover} from './cutover.mjs';
+import {challengePage, challengeView, createChallenge, myChallenges} from './challenges.mjs';
 import {readBody} from './request.mjs';
 
-const release = '0.7.1';
+const release = '0.8.0';
 const HINTS_CRON = '*/15 * * * *';
 // The public origin is bound into every Sign In With Solana message, so it comes from config.
 const originOf = (env, url) => (env.PUBLIC_ORIGIN || url.origin).replace(/\/$/,'');
@@ -58,7 +59,13 @@ async function api(request, env, ctx, url, db) {
     return profile(db,address,clock());
   }
   if (path === '/v1/me' && method === 'GET') return home(db,address,now);
-  if (path === '/v1/leaderboard' && method === 'GET') return leaderboard(db,address,url.searchParams.get('period') ?? 'week',now,pagination(url.searchParams));
+  if (path === '/v1/leaderboard' && method === 'GET') {
+    return leaderboard(db,address,url.searchParams.get('period') ?? 'week',now,pagination(url.searchParams),url.searchParams.get('genesis') === '1');
+  }
+  if (parts[1] === 'challenges' && method === 'GET') {
+    if (parts.length === 2) return myChallenges(db,address,now,originOf(env,url));
+    if (parts.length === 3) return challengeView(db,parts[2],address,now,originOf(env,url));
+  }
   if (parts[1] === 'profiles' && method === 'GET') {
     if (parts.length === 3) return profile(db,parts[2],now);
     if (parts.length === 4 && parts[3] === 'games') return history(db,parts[2],address,now,pagination(url.searchParams));
@@ -73,7 +80,8 @@ async function api(request, env, ctx, url, db) {
       const body = await jsonBody(request);
       const at = clock();
       await visit(db,address,at);
-      if (parts.length === 2) return startGame(db,marketSource(db,env,clock),address,body.requestId,clock,body.mode);
+      if (parts.length === 2) return startGame(db,marketSource(db,env,clock),address,body.requestId,clock,body.mode,body.kind,body.challenge);
+      if (parts.length === 4 && action === 'challenge') return createChallenge(db,id,address,at,originOf(env,url));
       if (parts.length === 4 && action === 'answer') return answerGame(db,id,address,body,at);
       if (parts.length === 4 && action === 'next') return nextQuestion(db,id,address,body.index,at);
     }
@@ -107,6 +115,11 @@ export default {
       if (read && (url.pathname === '/icon.png' || url.pathname === '/favicon.ico')) return iconResponse(request.method === 'HEAD');
       if (read && sitePages[url.pathname]) return new Response(request.method === 'HEAD' ? null : sitePages[url.pathname](),{headers:{'content-type':'text/html; charset=utf-8','cache-control':'public, max-age=300'}});
       if (url.pathname === '/.well-known/assetlinks.json' && read) return json(appLinks);
+      if (read && /^\/c\/[^/]+$/.test(url.pathname)) {
+        const page = await challengePage(primary(env.DB),url.pathname.slice(3),clock(),release);
+        return new Response(request.method === 'HEAD' ? null : page.html,{status:page.status,
+          headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-store'}});
+      }
       const db = primary(env.DB);
       if (__CAP_DUEL_MAINTENANCE__ && url.pathname.startsWith('/_ops/')) return await cutover(request,env,db,url.pathname);
       return json(await api(request,env,ctx,url,db));

@@ -33,6 +33,8 @@ const page = (title, body, description) => `<!doctype html><html lang="en"><head
 <footer><a href="/">Home</a><a href="/privacy">Privacy Policy</a><a href="/terms">Terms of Use</a><a href="mailto:${CONTACT}">${CONTACT}</a><a href="https://x.com/0xC00per">X: @0xC00per</a>
 <span>Market data powered by <a href="${CG}">CoinGecko</a></span></footer></main></body></html>`;
 
+export const pageShell = page;
+
 export const landingPage = release => page('Cap Duel — which token has the bigger market cap?', `
 <section class="hero"><img src="${ICON}" alt="Cap Duel app icon">
 <div><h1>Which cap is bigger?</h1>
@@ -42,12 +44,14 @@ export const landingPage = release => page('Cap Duel — which token has the big
 <h2 id="how">How to play</h2><ol>
 <li>Connect your Solana wallet. Sign-in proves the wallet is yours; nothing is ever sent or spent.</li>
 <li>Each game deals five duels. Tap the token you think has the bigger market cap before the 10-second timer runs out.</li>
-<li>Right answers score points, faster answers score more. Climb the daily, weekly and all-time leaderboards.</li></ol>
+<li>Right answers score points, faster answers score more, and three in a row start a combo (×1.5, then ×2). Climb the daily, weekly and all-time leaderboards.</li></ol>
 <h2>What's inside</h2><div class="cards">
 <div class="card"><b>Daily Duel</b><span>The same five duels for every player, once a day.</span></div>
 <div class="card"><b>Free play</b><span>Unlimited games with fresh pairs from hundreds of tokens.</span></div>
-<div class="card"><b>Leaderboards</b><span>Today, this week and all time, by wallet or .skr name.</span></div>
-<div class="card"><b>Seeker Genesis</b><span>Holders of the Seeker Genesis Token get a badge.</span></div>
+<div class="card"><b>Meme only and Endless</b><span>Five meme-token duels, or keep going until your first miss.</span></div>
+<div class="card"><b>Challenge a friend</b><span>Send a link: your friend plays the same five duels and you see who won.</span></div>
+<div class="card"><b>Leaderboards</b><span>Today, this week, all time and Endless, by wallet or .skr name.</span></div>
+<div class="card"><b>Badges and Genesis</b><span>Eleven badges to earn, and a Genesis-only board for Seeker Genesis holders.</span></div>
 <div class="card"><b>Widget and reminder</b><span>A home-screen widget and an optional daily reminder.</span></div>
 <div class="card"><b>Live market data</b><span>Prices and market caps powered by CoinGecko.</span></div></div>
 <h2>Not financial advice</h2><p>Cap Duel is a game. Points have no monetary value, there are no purchases, prizes or bets, and nothing in the app is investment advice.</p>

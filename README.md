@@ -22,12 +22,13 @@ Built for the [Long Tail hackathon](https://superteam.fun/earn/listing/long-tail
 
 1. Install the APK and open **Cap Duel**. A three-step intro explains the rules (skippable).
 2. Tap **Sign in with Seeker** and approve the sign-in message in your wallet.
-3. Play the **Daily Duel** (same five duels for every player, once per UTC day) or **Free play** (as many games as you like).
+3. Play the **Daily Duel** (same five duels for every player, once per UTC day), **Free play** (as many games as you like), **Meme only** (five duels between meme tokens) or **Endless** (keep going until your first miss).
 4. Two token cards are dealt side by side with their stats face down. Each card shows up to two hints: the token's home chain (Solana, Ethereum, Base, BNB Chain) and its CoinGecko category (Meme, AI, DeFi, L1, …). Tap the one you think has the bigger market cap before the 10-second fuse runs out. Both cards flip: market cap, price, 24h change and rank. The bigger cap is stamped **TRUMPS**.
-5. A right pick scores 100 points plus up to 50 for speed; a miss or a timeout scores 0. The first two duels use well-known top-100 tokens, then duels get closer as the game goes on, the last ones within a few percent.
+5. A right pick scores 100 points plus up to 50 for speed; a miss or a timeout scores 0. **Combo:** the third and fourth right answer in a row score ×1.5, the fifth ×2, so a perfect game is worth up to 1,050. The first two duels use well-known top-100 tokens, then duels get closer as the game goes on, the last ones within a few percent.
 6. After the Daily Duel you see where you stand ("Better than 80% of players today") and a countdown to the next deal at 00:00 UTC. Open the review to see every token's price, 24h change and rank, with a link to its CoinGecko page.
-7. Share your score card, check **Leaderboard** (Today, This week, All time; gold, silver and bronze for the top three, and an invite button while the board is young) and **Profile** (streak, accuracy and a history with ✓/✗ for each round). Claim a nickname or your Seeker ID such as `yourname.skr`. Seeker Genesis Token holders get a foil badge. Sound, vibration, the daily reminder and sign-out live under the gear.
-8. Add the **Cap Duel widget** to your home screen to see your streak, today's Daily Duel and the time to the next one.
+7. **Challenge a friend:** after a free game, send a link. Your friend plays the same five duels, once, and both of you see who won. The link opens the app directly, or a web page with the score to beat and the download.
+8. Share your score card, check **Leaderboard** (Today, Week, All time and Endless; a **Genesis only** filter; gold, silver and bronze for the top three, and an invite button while the board is young) and **Profile** (streak, accuracy, 11 badges such as Perfect 5, On fire, Meme lord and Rival, the challenges you sent, and a history with ✓/✗ for each round). Claim a nickname or your Seeker ID such as `yourname.skr`. Seeker Genesis Token holders get a foil badge. Sound, vibration, the daily reminder and sign-out live under the gear.
+9. Add the **Cap Duel widget** to your home screen to see your streak, today's Daily Duel and the time to the next one.
 
 ## How Solana Mobile is used
 

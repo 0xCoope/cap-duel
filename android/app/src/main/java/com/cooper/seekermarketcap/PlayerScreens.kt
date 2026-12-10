@@ -30,7 +30,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-private fun nameLabel(value: String) = if (value.endsWith(".skr")) value else "@$value"
+internal fun nameLabel(value: String) = if (value.endsWith(".skr")) value else "@$value"
 
 /** Avatar plates from the app palette: signal, the two launcher coins, foil, bronze and paper. */
 private val avatarFaces = listOf(Ink.signal, Ink.teal, Ink.pink, Ink.foil, Ink.bronze, Ink.paperShade)
@@ -60,7 +60,7 @@ private fun podiumPlate(rank: Int?): Brush? = when (rank) {
     else -> null
 }
 
-@Composable private fun StandingLine(row: Standing, me: Boolean, enabled: Boolean, onOpen: () -> Unit) {
+@Composable private fun StandingLine(row: Standing, me: Boolean, enabled: Boolean, unit: String = "PTS", onOpen: () -> Unit) {
     val shape = RoundedCornerShape(14.dp)
     Row(Modifier.fillMaxWidth().paper(shape, if (me) 8.dp else 4.dp, if (me) Ink.signal else Ink.foil)
         .clickable(enabled = enabled, role = Role.Button, onClick = onOpen).heightIn(min = 62.dp)
@@ -89,7 +89,7 @@ private fun podiumPlate(rank: Int?): Brush? = when (rank) {
         }
         Column(horizontalAlignment = Alignment.End) {
             Text("${row.points}", style = cardStyle.copy(fontSize = 22.sp, lineHeight = 24.sp), color = Ink.ink)
-            Text("PTS", style = tagStyle, color = Ink.inkSoft)
+            Text(unit, style = tagStyle, color = Ink.inkSoft)
         }
     }
 }
@@ -97,8 +97,8 @@ private fun podiumPlate(rank: Int?): Brush? = when (rank) {
 @Composable private fun PeriodSwitch(controller: GameSession) {
     Row(Modifier.fillMaxWidth().selectableGroup().clip(RoundedCornerShape(14.dp)).background(Ink.matShade)
         .padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        Period.entries.forEach { option ->
-            val selected = controller.period == option
+        listOf(Period.Day, Period.Week, Period.All, Period.EndlessWeek).forEach { option ->
+            val selected = controller.period == option || (option.endless && controller.period.endless)
             Box(Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(10.dp))
                 .background(if (selected) Ink.signal else Color.Transparent)
                 .selectable(selected, enabled = !controller.busy, role = Role.Tab) { controller.board(option) },
@@ -109,35 +109,59 @@ private fun podiumPlate(rank: Int?): Brush? = when (rank) {
     }
 }
 
+/** Endless: this week or all time. Every board: everyone or Seeker Genesis holders only. */
+@Composable private fun BoardFilters(controller: GameSession) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        val chip = FilterChipDefaults.filterChipColors(containerColor = Ink.matShade, labelColor = Ink.onMat,
+            selectedContainerColor = Ink.paper, selectedLabelColor = Ink.ink)
+        if (controller.period.endless) {
+            listOf(Period.EndlessWeek to "This week", Period.EndlessAll to "All time").forEach { (option, label) ->
+                FilterChip(controller.period == option, { controller.board(option) }, { Text(label) }, enabled = !controller.busy,
+                    colors = chip, modifier = Modifier.heightIn(min = 48.dp))
+            }
+            Spacer(Modifier.weight(1f))
+        }
+        FilterChip(controller.genesisOnly, { controller.board(controller.period, !controller.genesisOnly) }, { Text("Genesis only") },
+            enabled = !controller.busy, colors = chip, modifier = Modifier.heightIn(min = 48.dp))
+    }
+}
+
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable internal fun BoardScreen(controller: GameSession, modifier: Modifier = Modifier) {
     val board = controller.standings
+    val unit = if (controller.period.endless) "BEST" else "PTS"
     key(controller.period) {
         LazyColumn(modifier.fillMaxWidth(), contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 18.dp),
             state = rememberLazyListState(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item { TopBar() }
             item { Title("Leaderboard") }
             item { PeriodSwitch(controller) }
+            item { BoardFilters(controller) }
             item {
                 BodyText(when (controller.period) {
                     Period.Day -> "Today’s Daily Duel. Everyone plays the same five duels; resets at 00:00 UTC."
-                    Period.Week -> "Points from every game since Monday 00:00 UTC."
+                    Period.Week -> "Points from every game since Monday 00:00 UTC. Endless runs rank on their own board."
                     Period.All -> "Points from every completed game."
-                })
+                    Period.EndlessWeek -> "Best Endless run since Monday 00:00 UTC: right answers in a row before the first miss."
+                    Period.EndlessAll -> "Best Endless run ever: right answers in a row before the first miss."
+                } + if (controller.genesisOnly) " Seeker Genesis holders only." else "")
             }
             if (board != null) {
                 // Pin your own line only while it is not already in the loaded rows.
                 if (board.rows.none { it.address == controller.address }) stickyHeader {
                     Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                        StandingLine(board.own, true, !controller.busy) { controller.profile(controller.address) }
+                        StandingLine(board.own, true, !controller.busy, unit) { controller.profile(controller.address) }
                     }
                 }
                 if (board.rows.isEmpty()) item {
-                    PaperPanel { BodyText(if (controller.period == Period.Day) "No one has played today’s Daily Duel yet. Be first."
-                        else "Finish a game to join the leaderboard.", Ink.inkSoft) }
+                    PaperPanel { BodyText(when {
+                        controller.genesisOnly -> "No Seeker Genesis holder on this board yet."
+                        controller.period == Period.Day -> "No one has played today’s Daily Duel yet. Be first."
+                        controller.period.endless -> "No Endless runs yet. Start one from the home screen."
+                        else -> "Finish a game to join the leaderboard." }, Ink.inkSoft) }
                 }
                 items(board.rows, key = { it.address }) { row ->
-                    StandingLine(row, row.address == controller.address, !controller.busy) { controller.profile(row.address) }
+                    StandingLine(row, row.address == controller.address, !controller.busy, unit) { controller.profile(row.address) }
                 }
                 if (board.next != null) item { SecondaryAction("Show more", !controller.busy, onClick = controller::moreRankings) }
                 // A young board: ask players to bring rivals until there are ten.
@@ -204,10 +228,14 @@ private fun podiumPlate(rank: Int?): Brush? = when (rank) {
 @Composable private fun HistoryLine(entry: GameEntry, own: Boolean, busy: Boolean, open: () -> Unit) {
     val openable = entry.canReview || (!entry.finished && own)
     val right = entry.marks.count { it }
+    val endless = entry.kind == "endless"
+    val label = kindLabel(entry.mode, entry.kind, entry.challenge != null)
     val spoken = buildString {
-        append(if (entry.mode == "daily") "Daily Duel, " else "Free play, ")
-        append(if (entry.finished) whenText(entry.whenPlayed) + ", ${entry.score} of 5, ${entry.points} points"
-            else "in progress, ${entry.answered} of 5 played, $right right")
+        append("$label, ")
+        append(when {
+            endless && entry.finished -> whenText(entry.whenPlayed) + ", ${entry.score} in a row"
+            entry.finished -> whenText(entry.whenPlayed) + ", ${entry.score} of 5, ${entry.points} points"
+            else -> "in progress, ${entry.answered} played, $right right" })
         if (entry.finished && !entry.canReview) append(". Finish a game today to unlock the review")
     }
     Row(Modifier.fillMaxWidth().paper(RoundedCornerShape(14.dp), 4.dp)
@@ -218,15 +246,16 @@ private fun podiumPlate(rank: Int?): Brush? = when (rank) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (entry.mode == "daily") Tag("Daily")
+                else if (label != "Free play") Tag(label, background = if (endless) Ink.teal else Ink.pink)
                 Text(if (entry.finished) whenText(entry.whenPlayed) else "In progress", color = Ink.ink,
                     style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            RoundMarks(entry.marks)
+            if (!endless) RoundMarks(entry.marks)
         }
         Column(horizontalAlignment = Alignment.End) {
-            Text(if (entry.finished) "${entry.score}/5" else "${entry.answered}/5", style = cardStyle.copy(fontSize = 22.sp, lineHeight = 24.sp),
-                color = if (entry.finished) Ink.ink else Ink.inkSoft)
-            Text("${entry.points} PTS", style = tagStyle, color = Ink.inkSoft, maxLines = 1)
+            Text(when { endless -> "${entry.score}"; entry.finished -> "${entry.score}/5"; else -> "${entry.answered}/5" },
+                style = cardStyle.copy(fontSize = 22.sp, lineHeight = 24.sp), color = if (entry.finished) Ink.ink else Ink.inkSoft)
+            Text(if (endless) "IN A ROW" else "${entry.points} PTS", style = tagStyle, color = Ink.inkSoft, maxLines = 1)
         }
         if (openable) CapIcon(CapGlyph.Chevron, Modifier.size(15.dp), Ink.inkSoft)
     }
@@ -328,6 +357,19 @@ private fun podiumPlate(rank: Int?): Brush? = when (rank) {
                         Stat("accuracy", player.accuracy?.let(::percent) ?: "—", Modifier.weight(1f))
                         Stat("perfect", player.perfect.toString(), Modifier.weight(1f))
                     }
+                    Row(Modifier.fillMaxWidth()) {
+                        Stat("endless best", player.bestEndless?.toString() ?: "—", Modifier.weight(1f))
+                        Stat("badges", "${player.badges.size}/${badgeCatalog.size}", Modifier.weight(1f))
+                        Spacer(Modifier.weight(1f))
+                    }
+                }
+            }
+            item { BadgesPanel(player.badges) }
+            val sent = controller.sentChallenges
+            if (own && !sent.isNullOrEmpty()) {
+                item { Text("Challenges you sent", style = MaterialTheme.typography.headlineSmall, color = Ink.onMat) }
+                items(sent.take(5), key = { "c-" + it.code }) { challenge ->
+                    SentChallengeLine(challenge, !controller.busy) { controller.openChallenge(challenge.code) }
                 }
             }
             if (own && controller.home?.active != null) item { PrimaryAction("Resume game", !controller.busy, onClick = { controller.play() }) }
@@ -388,7 +430,8 @@ private fun coinGeckoPage(id: String) = "https://www.coingecko.com/en/coins/$id?
     Title("Game review")
     if (review != null) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text("${review.score}/5 · ${review.points} pts", color = Ink.onMat, style = MaterialTheme.typography.headlineSmall)
+            Text(if (review.kind == "endless") "${review.score} in a row" else "${review.score}/5 · ${review.points} pts",
+                color = Ink.onMat, style = MaterialTheme.typography.headlineSmall)
             FilterChip(errorsOnly, { errorsOnly = !errorsOnly }, { Text("Misses only") },
                 colors = FilterChipDefaults.filterChipColors(containerColor = Ink.matShade, labelColor = Ink.onMat,
                     selectedContainerColor = Ink.signal, selectedLabelColor = Ink.ink),

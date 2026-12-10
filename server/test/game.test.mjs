@@ -172,8 +172,12 @@ test('day-boundary snapshot, weekly scoring, login streak reset, data outage and
   g=await s.answer(g,a.token,true);
   assert.equal(g.snapshotAt.slice(0,10),'2026-12-06');
   assert.equal(g.answers[4].elapsedMs,6000);
-  assert.equal(g.answers[4].points,120);
-  assert.equal(g.weekly.points,4*150+120);
+  // Combo: the third and fourth right answers in a row score x1.5, the fifth x2.
+  assert.deepEqual(g.answers.map(x=>x.multiplier),[1,1,1.5,1.5,2]);
+  assert.equal(g.answers[4].points,240);
+  assert.equal(g.weekly.points,150+150+225+225+240);
+  assert.equal(g.combo,true);
+  assert.equal(g.kind,'classic');
   assert.equal(g.score,5);
   await s.next(g,a.token);
   assert.equal((await s.request('/visit',a.token,{})).profile.currentStreak,3);

@@ -1,6 +1,6 @@
 # Hosted Cap Duel (Cloudflare Workers + D1)
 
-Production runs at https://cap-duel.cap-duel-hosted.workers.dev on the Cloudflare free plan. The Worker in `worker/` serves the game API, the download page and `/.well-known/assetlinks.json`. D1 stores profiles, sign-in sessions, games, daily market snapshots and rankings. `/cap-duel.apk` redirects to the latest GitHub release.
+Production runs at https://cap-duel.cap-duel-hosted.workers.dev on the Cloudflare free plan. The Worker in `worker/` serves the game API, the download page, challenge pages at `/c/CODE` and `/.well-known/assetlinks.json`. The app claims `/c/` links (Android App Links, verified against `assetlinks.json`), so a challenge link opens Cap Duel directly when it is installed; otherwise the page shows the score to beat, an "Open in Cap Duel" button and the download link. Challenges exist only in the hosted API. D1 stores profiles, sign-in sessions, games, daily market snapshots and rankings. `/cap-duel.apk` redirects to the latest GitHub release.
 
 ## Configuration
 

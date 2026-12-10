@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlinx.coroutines.flow.first
 
 /** The play mat: royal blue, lit from the middle, darker toward the edges. */
 private fun Modifier.mat() = drawBehind {
@@ -63,6 +64,14 @@ private fun Modifier.mat() = drawBehind {
                         onDispose { lifecycle.removeObserver(observer) }
                     }
                     LaunchedEffect(game.home) { game.home?.let { PlayerSnapshot.save(context, it) } }
+                    // A challenge link opens its challenge once the first visit has loaded.
+                    val link by DeepLinks.challenge.collectAsState()
+                    LaunchedEffect(link, game) {
+                        val code = link ?: return@LaunchedEffect
+                        snapshotFlow { game.busy || game.home == null }.first { !it }
+                        game.openChallenge(code)
+                        DeepLinks.challenge.value = null
+                    }
                     GameShell(game, auth::disconnect) { showIntro = true }
                 }
             }
@@ -95,6 +104,7 @@ private fun Modifier.mat() = drawBehind {
                     View.Home -> ScrollPage { HomeScreen(c) }
                     View.Play -> key(c.game?.id, c.game?.index) { PlayScreen(c) }
                     View.Review -> ScrollPage { ReviewScreen(c) }
+                    View.Challenge -> ScrollPage { ChallengeScreen(c) }
                 }
             }
         }

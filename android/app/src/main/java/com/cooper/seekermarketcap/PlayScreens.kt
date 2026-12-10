@@ -83,8 +83,9 @@ internal fun dailyStanding(daily: DailyInfo?): String? {
     val daily = home.daily
     if (active != null) {
         PaperPanel {
-            Tag(if (active.daily) "Daily Duel" else "Free play")
-            Text("Round ${active.index} of 5", style = MaterialTheme.typography.headlineSmall, color = Ink.ink)
+            Tag(active.label())
+            Text(if (active.endless) "Round ${active.index} · ${active.score} in a row" else "Round ${active.index} of 5",
+                style = MaterialTheme.typography.headlineSmall, color = Ink.ink)
             BodyText("Your game is waiting where you left it. The clock restarts when the next card is dealt.", Ink.inkSoft)
         }
         PrimaryAction("Resume game", !controller.busy) { controller.play(active.mode) }
@@ -100,6 +101,7 @@ internal fun dailyStanding(daily: DailyInfo?): String? {
                 if (daily?.completed == true) SecondaryAction("Today’s board", !controller.busy) { controller.board(Period.Day) }
             }
         }
+        ModeTiles(controller)
     }
     PlayerCard(home, Modifier.clickable(enabled = !controller.busy, role = Role.Button) {
         controller.profile(controller.address, View.Home)
@@ -160,11 +162,12 @@ internal fun dailyStanding(daily: DailyInfo?): String? {
     }
 }
 
-@Composable private fun Points(points: Int) {
+/** Points so far; in Endless, where only the run counts, the right answers in a row. */
+@Composable private fun Points(points: Int, unit: String = "PTS") {
     Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(4.dp),
         modifier = Modifier.semantics(mergeDescendants = true) {}) {
         Text("$points", style = cardStyle.copy(fontSize = 26.sp, lineHeight = 26.sp), color = Ink.onMat)
-        Text("PTS", style = tagStyle, color = Ink.onMatSoft, modifier = Modifier.padding(bottom = 3.dp))
+        Text(unit, style = tagStyle, color = Ink.onMatSoft, modifier = Modifier.padding(bottom = 3.dp))
     }
 }
 
@@ -181,7 +184,8 @@ internal fun dailyStanding(daily: DailyInfo?): String? {
     val reveal = remember(match.id, match.index) { Animatable(if (pick != null) 1f else 0f) }
     LaunchedEffect(match.id, match.index, pick != null) {
         if (pick == null || reveal.value >= 1f) return@LaunchedEffect
-        val cue = if (pick.correct) GameFeel.Cue.Correct else GameFeel.Cue.Wrong
+        val cue = when { pick.correct && pick.multiplier > 1 -> GameFeel.Cue.Combo; pick.correct -> GameFeel.Cue.Correct
+            else -> GameFeel.Cue.Wrong }
         if (!ValueAnimator.areAnimatorsEnabled()) {
             feel?.play(cue, view)
             reveal.snapTo(1f)
@@ -221,10 +225,14 @@ internal fun dailyStanding(daily: DailyInfo?): String? {
             verticalArrangement = Arrangement.SpaceBetween) {
             Column(Modifier.then(if (roomy) Modifier.weight(1f) else Modifier), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(Modifier.fillMaxWidth().heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
-                    RoundPips(match)
+                    if (match.endless) EndlessCounter(match) else RoundPips(match)
                     Spacer(Modifier.weight(1f))
-                    if (match.daily) { Tag("Daily Duel"); Spacer(Modifier.width(10.dp)) }
-                    Points(match.points)
+                    if (match.kind != "classic" || match.daily || match.rival != null) { Tag(match.label()); Spacer(Modifier.width(10.dp)) }
+                    if (match.endless) Points(match.score, "IN A ROW") else Points(match.points)
+                }
+                match.rival?.let { rival ->
+                    Text("To beat: ${rival.displayName?.let { if (it.endsWith(".skr")) it else "@$it" } ?: shortWallet(rival.address)} " +
+                        "${rival.score}/5 · ${rival.points} pts", style = MaterialTheme.typography.labelLarge, color = Ink.onMatSoft)
                 }
                 if (limit != null) {
                     // After the reveal the fuse stays put, frozen at the time the card was played.
@@ -270,8 +278,8 @@ internal fun dailyStanding(daily: DailyInfo?): String? {
             } else Column(Modifier.heightIn(min = if (roomy) 212.dp else 0.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.Bottom)) {
                 if (pick != null) {
-                    Verdict(pick)
-                    PrimaryAction(if (match.index == 5) "See result" else "Next round", !controller.busy, onClick = controller::next)
+                    Verdict(pick, match.endless)
+                    PrimaryAction(if (match.completed) "See result" else "Next round", !controller.busy, onClick = controller::next)
                 } else {
                     Text(hint, style = MaterialTheme.typography.titleMedium, color = Ink.onMat,
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.fillMaxWidth())
@@ -282,8 +290,18 @@ internal fun dailyStanding(daily: DailyInfo?): String? {
     }
 }
 
-@Composable private fun Verdict(pick: Pick) {
+/** Endless has no five pips: the round and the run so far. */
+@Composable private fun EndlessCounter(match: Match) {
+    Row(Modifier.semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.Bottom,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("ROUND", style = tagStyle, color = Ink.onMatSoft, modifier = Modifier.padding(bottom = 3.dp))
+        Text("${match.index}", style = cardStyle.copy(fontSize = 26.sp, lineHeight = 26.sp), color = Ink.signal)
+    }
+}
+
+@Composable private fun Verdict(pick: Pick, endless: Boolean = false) {
     val title = when {
+        pick.correct && endless -> "Trumps!"
         pick.correct -> "Trumps! +${pick.points}"
         pick.timedOut || pick.selected == null -> "Time’s up"
         else -> "Not this time"
@@ -292,6 +310,11 @@ internal fun dailyStanding(daily: DailyInfo?): String? {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(title, style = MaterialTheme.typography.headlineSmall, color = if (pick.correct) Ink.ink else Ink.redInk,
                 modifier = Modifier.weight(1f))
+            if (pick.correct && pick.multiplier > 1) {
+                Tag("COMBO ×" + (if (pick.multiplier % 1.0 == 0.0) pick.multiplier.toInt().toString() else pick.multiplier.toString()),
+                    background = Ink.pink, color = Ink.ink)
+                Spacer(Modifier.width(8.dp))
+            }
             pick.elapsedMs?.takeIf { !pick.timedOut }?.let {
                 Text(String.format(java.util.Locale.US, "%.1fs", it / 1000.0), style = cardStyle.copy(fontSize = 18.sp),
                     color = Ink.inkSoft)
@@ -307,7 +330,9 @@ internal fun dailyStanding(daily: DailyInfo?): String? {
     val context = LocalContext.current
     LaunchedEffect(match.id) { if (controller.consumeFinish(match.id)) feel?.play(GameFeel.Cue.Finish, view) }
     TopBar()
-    ScoreCard(match)
+    RivalPanel(match)
+    if (controller.game?.id == match.id) NewBadgePanel(controller.freshBadges)
+    ScoreCard(match, controller.home?.player?.bestEndless)
     if (match.daily) {
         val daily = controller.home?.daily?.takeIf { it.gameId == match.id && it.completed }
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -318,39 +343,63 @@ internal fun dailyStanding(daily: DailyInfo?): String? {
             NextDuelLine(rememberNextDuel(), onPaper = false)
         }
     }
-    PrimaryAction("Share result", !controller.busy) { shareResult(context, match) }
-    SecondaryAction("Free play", !controller.busy) { controller.play("free") }
+    when {
+        match.challengeable -> {
+            PrimaryAction("Challenge a friend", !controller.busy) {
+                controller.challengeFriend(match) { link -> shareChallenge(context, link, match.score, match.points, match.kind) }
+            }
+            SecondaryAction("Play again", !controller.busy) { controller.play("free", match.kind) }
+        }
+        match.endless -> {
+            PrimaryAction("Play again", !controller.busy) { controller.play("free", "endless") }
+            SecondaryAction("Share result", !controller.busy) { shareResult(context, match) }
+        }
+        else -> {
+            PrimaryAction("Share result", !controller.busy) { shareResult(context, match) }
+            SecondaryAction("Free play", !controller.busy) { controller.play("free") }
+        }
+    }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+        if (match.challengeable) TextAction("Share", !controller.busy) { shareResult(context, match) }
         TextAction("Review", !controller.busy) { controller.openReview(match.id) }
-        TextAction("Leaderboard", !controller.busy) { controller.board(if (match.daily) Period.Day else Period.Week) }
+        TextAction("Leaderboard", !controller.busy) {
+            controller.board(when { match.daily -> Period.Day; match.endless -> Period.EndlessWeek; else -> Period.Week })
+        }
     }
 }
 
-@Composable internal fun ScoreCard(match: Match) {
+/** [best]: the player's best Endless run, printed on an Endless card. */
+@Composable internal fun ScoreCard(match: Match, best: Int? = null) {
     val rank = match.weekly?.rank
     Column(Modifier.fillMaxWidth().graphicsLayer { rotationZ = -1.2f }.paper(RoundedCornerShape(20.dp), 12.dp)) {
         Row(Modifier.fillMaxWidth().background(Ink.mat).padding(horizontal = 16.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            Text((if (match.daily) "DAILY DUEL · " + todayLabel().uppercase() else "FREE PLAY"), style = tagStyle,
+            Text((if (match.daily) "DAILY DUEL · " + todayLabel().uppercase() else match.label().uppercase()), style = tagStyle,
                 color = Ink.onMat, modifier = Modifier.weight(1f))
-            Text(if (match.score == 5) "PERFECT" else "FINAL", style = tagStyle, color = Ink.signal)
+            Text(if (match.score == 5 && !match.endless) "PERFECT" else "FINAL", style = tagStyle, color = Ink.signal)
         }
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Row(verticalAlignment = Alignment.Bottom) {
                 Text("${match.score}", style = MaterialTheme.typography.displayLarge, color = Ink.ink)
-                Text("/5", style = MaterialTheme.typography.headlineMedium, color = Ink.inkSoft,
+                Text(if (match.endless) " IN A ROW" else "/5", style = if (match.endless) tagStyle.copy(fontSize = 14.sp)
+                    else MaterialTheme.typography.headlineMedium, color = Ink.inkSoft,
                     modifier = Modifier.padding(bottom = 10.dp, start = 2.dp))
                 Spacer(Modifier.weight(1f))
-                Column(horizontalAlignment = Alignment.End) {
+                if (!match.endless) Column(horizontalAlignment = Alignment.End) {
                     Text("${match.points}", style = MaterialTheme.typography.headlineLarge, color = Ink.ink)
                     Text("POINTS", style = tagStyle, color = Ink.inkSoft)
                 }
             }
-            Badges(match.answers, showPoints = true)
+            if (!match.endless) Badges(match.answers, showPoints = true)
             HorizontalDivider(color = Ink.foil)
             Row(Modifier.fillMaxWidth()) {
-                Stat("weekly rank", rank?.let { "#$it" } ?: "—", Modifier.weight(1f))
-                Stat("points this week", (match.weekly?.points ?: 0).toString(), Modifier.weight(1f))
+                if (match.endless) {
+                    Stat("best run", (listOfNotNull(best, match.score).maxOrNull() ?: match.score).toString(), Modifier.weight(1f))
+                    Stat("rounds played", match.answers.size.toString(), Modifier.weight(1f))
+                } else {
+                    Stat("weekly rank", rank?.let { "#$it" } ?: "—", Modifier.weight(1f))
+                    Stat("points this week", (match.weekly?.points ?: 0).toString(), Modifier.weight(1f))
+                }
             }
             SourceLine(match.snapshot, onPaper = true)
         }

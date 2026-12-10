@@ -1,11 +1,23 @@
 import { ApiError, dayOf, daysBetween, weekStart, nextOffset, transaction } from './util.mjs';
-import { makePairs, seededRandom, snapshotKey, unavailable } from './markets.mjs';
+import { makePairs, memePool, nextPair, seededRandom, snapshotKey, unavailable } from './markets.mjs';
 
 const notFound = () => new ApiError(404, 'not_found', 'Not found.');
 
 // Each question allows 10 seconds; the server adds 2 seconds for the network.
 export const TIME_LIMIT_MS = 10000, GRACE_MS = 2000;
 export const MODES = ['free','daily'];
+// Classic deals five duels; Meme only deals them from meme tokens; Endless runs until the first miss.
+export const KINDS = ['classic','meme','endless'];
+export const ENDLESS_MAX = 100;
+// Daily Duels score combos from this UTC day on, so a day already under way stays fair.
+export const COMBO_DAILY_FROM = '2026-12-11';
+
+/** Combo: the third and fourth right answer in a row score x1.5, the fifth x2. */
+export const comboMultiplier = run => run >= 5 ? 2 : run >= 3 ? 1.5 : 1;
+export const comboOn = game => (game.rules ?? 1) >= 2 && (game.kind ?? 'classic') !== 'endless';
+export const gameRules = (mode, now) => mode === 'daily' && dayOf(now) < COMBO_DAILY_FROM ? 1 : 2;
+export const finishesGame = (game, index, correct) =>
+  (game.kind ?? 'classic') === 'endless' ? !correct || index >= ENDLESS_MAX : index === 5;
 
 // A correct answer is worth 100 points plus up to 50 for answering quickly.
 export function answerPoints(correct, elapsedMs) {
@@ -14,7 +26,8 @@ export function answerPoints(correct, elapsedMs) {
   return 100 + Math.round(50 * Math.max(0, 1 - elapsedMs / TIME_LIMIT_MS));
 }
 
-// A late or missing choice is stored as null and never scores.
+// A late or missing choice is stored as null and never scores. A right answer
+// extends the run of right answers that drives the combo; a miss resets it.
 export function judge(game, coins, tokenId, now) {
   const pair = JSON.parse(game.pairs)[game.position-1];
   if (tokenId !== null && !pair.includes(tokenId)) throw new ApiError(400,'invalid_choice','Choose one of the displayed tokens.');
@@ -22,41 +35,52 @@ export function judge(game, coins, tokenId, now) {
   const choice = elapsed !== null && elapsed > TIME_LIMIT_MS + GRACE_MS ? null : tokenId;
   const opponent = pair.find(id => id !== choice);
   const correct = choice !== null && coins.get(choice).cap > coins.get(opponent).cap;
-  return {choice, elapsed, correct, points:answerPoints(correct, elapsed)};
+  const run = correct ? (game.run ?? 0) + 1 : 0;
+  const multiplier = comboOn(game) ? comboMultiplier(run) : 1;
+  const memeHit = correct && pair.every(id => coins.get(id)?.tag === 'Meme') ? 1 : 0;
+  const quick = correct && elapsed !== null && elapsed < 2000 ? 1 : 0;
+  return {choice, elapsed, correct, run, multiplier, memeHit, quick,
+    points:Math.round(answerPoints(correct, elapsed) * multiplier)};
 }
 
-const rankedSql = filter => `WITH totals AS (
-  SELECT address, SUM(points) AS points, SUM(score) AS correct, COUNT(*) AS games FROM games
+const rankedSql = (filter, score = 'SUM(points)') => `WITH totals AS (
+  SELECT address, ${score} AS points, SUM(score) AS correct, COUNT(*) AS games FROM games
   WHERE ${filter} GROUP BY address
 ), ranks AS (
   SELECT totals.*, n.label AS displayName, coalesce(p.genesis,0) AS genesis, RANK() OVER(ORDER BY points DESC) AS rank
   FROM totals LEFT JOIN player_names n ON n.address=totals.address AND (n.valid_until IS NULL OR n.valid_until>?)
   LEFT JOIN profiles p ON p.address=totals.address
 )`;
+// Endless runs rank on a board of their own (best run), so they never inflate the points boards.
 const periodFilters = {
-  week: ['finished >= ?', weekStart],
-  all: ['finished >= ?', () => ''],
+  week: ["finished >= ? AND kind<>'endless'", weekStart],
+  all: ["finished >= ? AND kind<>'endless'", () => ''],
   day: ["mode='daily' AND day=? AND finished IS NOT NULL", snapshotKey],
+  'endless-week': ["finished >= ? AND kind='endless'", weekStart, 'MAX(score)'],
+  'endless-all': ["finished >= ? AND kind='endless'", () => '', 'MAX(score)'],
 };
+const genesisOnlySql = ' AND address IN (SELECT address FROM profiles WHERE genesis=1)';
 // Returns the ranking CTE, its first bound value and the matching COUNT filter.
-export function period(name, now) {
+// genesisOnly keeps the Seeker Genesis Token holders and ranks them among themselves.
+export function period(name, now, genesisOnly = false) {
   const entry = periodFilters[name];
   if (!entry) throw new ApiError(400,'invalid_period','Unknown leaderboard period.');
-  return {sql:rankedSql(entry[0]), filter:entry[0], start:entry[1](now)};
+  const filter = entry[0] + (genesisOnly ? genesisOnlySql : '');
+  return {sql:rankedSql(filter, entry[2]), filter, start:entry[1](now)};
 }
 export const emptyStanding = (address, displayName) => ({address,displayName,genesis:0,rank:null,points:0,correct:0,games:0});
 
-export function weekly(db, address, now, name='week') {
-  const {sql,start} = period(name,now);
+export function weekly(db, address, now, name='week', genesisOnly=false) {
+  const {sql,start} = period(name,now,genesisOnly);
   return db.prepare(sql + ' SELECT * FROM ranks WHERE address=?').get(start,Date.parse(now),address) ??
     emptyStanding(address,publicName(db,address,now));
 }
 
-export function leaderboard(db, address, name, now, {offset,limit}) {
-  const {sql,filter,start} = period(name,now);
+export function leaderboard(db, address, name, now, {offset,limit}, genesisOnly=false) {
+  const {sql,filter,start} = period(name,now,genesisOnly);
   const rows = db.prepare(sql + ' SELECT * FROM ranks ORDER BY points DESC, address LIMIT ? OFFSET ?').all(start,Date.parse(now),limit,offset);
   const total = db.prepare('SELECT COUNT(DISTINCT address) AS n FROM games WHERE ' + filter).get(start).n;
-  return {rows, own:weekly(db,address,now,name), total, nextOffset:nextOffset(offset,limit,total)};
+  return {rows, own:weekly(db,address,now,name,genesisOnly), total, nextOffset:nextOffset(offset,limit,total)};
 }
 
 function publicName(db,address,now) {
@@ -64,18 +88,57 @@ function publicName(db,address,now) {
     .get(address,Date.parse(now))?.label ?? null;
 }
 
-export const statsSql = `SELECT COUNT(*) AS games, coalesce(SUM(score),0) AS correct, coalesce(SUM(points),0) AS points,
-  COUNT(*) FILTER(WHERE score=5) AS perfectGames FROM games WHERE address=? AND finished IS NOT NULL`;
-export function profileResponse(address, displayName, user, stats, now) {
+// Five-round games make the profile stats; Endless runs only add the best run.
+export const statsSql = `SELECT COUNT(*) FILTER(WHERE kind<>'endless') AS games,
+  coalesce(SUM(score) FILTER(WHERE kind<>'endless'),0) AS correct, coalesce(SUM(points) FILTER(WHERE kind<>'endless'),0) AS points,
+  COUNT(*) FILTER(WHERE score=5 AND kind<>'endless') AS perfectGames, MAX(score) FILTER(WHERE kind='endless') AS bestEndless,
+  coalesce(MAX(best_run) FILTER(WHERE rules>=2 AND kind<>'endless'),0) AS bestCombo,
+  coalesce(SUM(meme_hits),0) AS memeHits, coalesce(SUM(quick),0) AS quick
+  FROM games WHERE address=? AND finished IS NOT NULL`;
+
+// Badges are worked out from the games each time, so there is nothing to keep in sync.
+export const BADGES = ['first','perfect','on_fire','streak_3','streak_7','podium','meme_lord','quick_draw','endless_10','rival','genesis'];
+export const dailyDaysSql = "SELECT day FROM games WHERE address=? AND mode='daily' AND finished IS NOT NULL ORDER BY day";
+// A Daily Duel podium counts once at least three players have finished that day.
+export const podiumSql = `SELECT 1 FROM games g WHERE g.address=? AND g.mode='daily' AND g.finished IS NOT NULL
+  AND (SELECT COUNT(*) FROM games o WHERE o.mode='daily' AND o.day=g.day AND o.finished IS NOT NULL) >= 3
+  AND (SELECT COUNT(*) FROM games o WHERE o.mode='daily' AND o.day=g.day AND o.finished IS NOT NULL AND o.points>g.points) < 3 LIMIT 1`;
+// Won a challenge: beat the friend who sent it, or a friend who took yours.
+export const rivalSql = `SELECT 1 FROM games f JOIN duel_challenges c ON f.challenge=c.code JOIN games o ON o.id=c.game_id
+  WHERE f.finished IS NOT NULL AND ((f.address=? AND f.points>o.points) OR (o.address=? AND o.points>f.points)) LIMIT 1`;
+
+export function longestDailyRun(days) {
+  let best = 0, run = 0, last = null;
+  for (const day of days.map(d => d.slice(0,10))) {
+    run = last && daysBetween(last, day) === 1 ? run + 1 : 1;
+    best = Math.max(best, run);
+    last = day;
+  }
+  return best;
+}
+
+export function badgesFrom(user, stats, {dailyDays = [], podium = false, rival = false} = {}) {
+  const streak = longestDailyRun(dailyDays);
+  const earned = {first:stats.games > 0 || stats.bestEndless !== null, perfect:stats.perfectGames > 0,
+    on_fire:stats.bestCombo >= 5, streak_3:streak >= 3, streak_7:streak >= 7, podium:!!podium,
+    meme_lord:stats.memeHits >= 20, quick_draw:stats.quick > 0, endless_10:(stats.bestEndless ?? 0) >= 10,
+    rival:!!rival, genesis:user.genesis === 1};
+  return BADGES.filter(id => earned[id]);
+}
+
+export function profileResponse(address, displayName, user, stats, now, extra = {}) {
   return {address, displayName, currentStreak:daysBetween(user.last_day,dayOf(now)) <= 1 ? user.streak : 0,
     bestStreak:user.best_streak, genesis:user.genesis===1, games:stats.games, points:stats.points,
-    accuracy:stats.games ? stats.correct * 20 / stats.games : null, perfectGames:stats.perfectGames};
+    accuracy:stats.games ? stats.correct * 20 / stats.games : null, perfectGames:stats.perfectGames,
+    bestEndless:stats.bestEndless ?? null, badges:badgesFrom(user, stats, extra)};
 }
 
 export function profile(db, address, now) {
   const user = db.prepare('SELECT * FROM profiles WHERE address=?').get(address);
   if (!user) throw notFound();
-  return profileResponse(address,publicName(db,address,now),user,db.prepare(statsSql).get(address),now);
+  const extra = {dailyDays:db.prepare(dailyDaysSql).all(address).map(r => r.day),
+    podium:!!db.prepare(podiumSql).get(address), rival:!!db.prepare(rivalSql).get(address,address)};
+  return profileResponse(address,publicName(db,address,now),user,db.prepare(statsSql).get(address),now,extra);
 }
 
 function visibleToken(coin) {
@@ -105,14 +168,17 @@ function snapshotCoins(db, game) {
 export function detailedAnswers(game, coins) {
   const pairs = JSON.parse(game.pairs);
   const timings = JSON.parse(game.timings ?? '[]');
+  let run = 0;
   return JSON.parse(game.answers).map((selectedId,i) => {
     const [left,right] = pairs[i].map(id => coins.get(id));
     const winnerId = left.cap > right.cap ? left.id : right.id;
     const differencePct = Math.abs(left.cap-right.cap)/Math.min(left.cap,right.cap)*100;
     const elapsedMs = timings[i] ?? null, correct = winnerId===selectedId;
+    run = correct ? run + 1 : 0;
+    const multiplier = comboOn(game) ? comboMultiplier(run) : 1;
     return {index:i+1,left:visibleToken(left),right:visibleToken(right),leftCap:left.cap,rightCap:right.cap,
       leftStats:statsOf(left),rightStats:statsOf(right),selectedId,winnerId,correct,differencePct,
-      elapsedMs,timedOut:selectedId===null,points:answerPoints(correct,elapsedMs)};
+      elapsedMs,timedOut:selectedId===null,multiplier,points:Math.round(answerPoints(correct,elapsedMs) * multiplier)};
   });
 }
 
@@ -146,16 +212,34 @@ function active(db,address) {
   return db.prepare("SELECT * FROM games WHERE address=? AND phase<>'result' ORDER BY started DESC, rowid DESC LIMIT 1").get(address);
 }
 
-export function viewGame(db,game,now) {
-  const {date,coins}=snapshotCoins(db,game);
-  return gameResponse(game, date, coins, weekly(db,game.address,now), now);
+// Same extras as the hosted API: the challenge rival, and on the result the game's challenge code and badges.
+function extrasFor(db,game,now) {
+  const extra = {};
+  if (game.challenge) {
+    const row = db.prepare(`SELECT g.address,g.score,g.points,n.label FROM duel_challenges c JOIN games g ON g.id=c.game_id
+      LEFT JOIN player_names n ON n.address=g.address AND (n.valid_until IS NULL OR n.valid_until>?) WHERE c.code=?`).get(Date.parse(now),game.challenge);
+    extra.challenge = row ? {code:game.challenge, rival:{address:row.address,displayName:row.label ?? null,score:row.score,points:row.points}} : null;
+  }
+  if (game.phase==='result') {
+    extra.challengeCode = db.prepare('SELECT code FROM duel_challenges WHERE game_id=?').get(game.id)?.code ?? null;
+    extra.badges = profile(db,game.address,now).badges;
+  }
+  return extra;
 }
 
-export function gameResponse(game, date, coins, standing, now) {
+export function viewGame(db,game,now) {
+  const {date,coins}=snapshotCoins(db,game);
+  return gameResponse(game, date, coins, weekly(db,game.address,now), now, extrasFor(db,game,now));
+}
+
+// extra carries the challenge rival, the game's own challenge code and, on the result, the badges.
+export function gameResponse(game, date, coins, standing, now, extra = {}) {
   const [left,right]=JSON.parse(game.pairs)[game.position-1].map(id=>visibleToken(coins.get(id)));
   const remainingMs=game.phase==='question' && game.asked ?
     Math.max(0,TIME_LIMIT_MS-(Date.parse(now)-Date.parse(game.asked))) : null;
-  return {id:game.id,address:game.address,mode:game.mode,status:game.finished?'completed':'active',phase:game.phase,index:game.position,
+  const kind=game.kind ?? 'classic';
+  return {...extra,id:game.id,address:game.address,mode:game.mode,kind,rounds:kind==='endless'?null:5,combo:comboOn(game),run:game.run ?? 0,
+    status:game.finished?'completed':'active',phase:game.phase,index:game.position,
     score:game.score,points:game.points,startedAt:game.started,finishedAt:game.finished,snapshotAt:date,
     question:{left,right,timeLimitMs:game.asked?TIME_LIMIT_MS:null,remainingMs},
     answers:detailedAnswers(game,coins),weekly:standing};
@@ -177,12 +261,23 @@ export function validMode(mode) {
   if (!MODES.includes(mode)) throw new ApiError(400,'invalid_mode','Unknown game mode.');
   return mode;
 }
+// The Daily Duel is always Classic.
+export function validKind(kind, mode) {
+  if (kind===undefined || kind===null) return 'classic';
+  if (!KINDS.includes(kind) || (mode==='daily' && kind!=='classic')) throw new ApiError(400,'invalid_kind','Unknown game kind.');
+  return kind;
+}
+/** The day's pairs for a new free game of this kind, or null when the pool is too small. */
+export function dealFor(kind, coins) {
+  return makePairs(kind==='meme' ? memePool(coins) : coins);
+}
 
-export async function startGame(db,markets,address,requestId,clock,requestedMode) {
+export async function startGame(db,markets,address,requestId,clock,requestedMode,requestedKind) {
   if (typeof requestId !== 'string' || requestId.length < 1 || requestId.length>128) {
     throw new ApiError(400,'invalid_request_id','A stable request ID is required.');
   }
   const mode=validMode(requestedMode);
+  const kind=validKind(requestedKind,mode);
   const priorRequest=()=>db.prepare('SELECT game_id FROM game_requests WHERE address=? AND request_key=?').get(address,requestId);
   // A request replays its game; an unfinished game resumes; today's Daily Duel is played once.
   function existing() {
@@ -210,22 +305,22 @@ export async function startGame(db,markets,address,requestId,clock,requestedMode
       db.prepare('INSERT OR IGNORE INTO daily_duels(day,pairs) VALUES(?,?)').run(snapshot.day,JSON.stringify(created));
       pairs=JSON.parse(db.prepare('SELECT pairs FROM daily_duels WHERE day=?').get(snapshot.day).pairs);
     } else {
-      pairs=makePairs(coins);
+      pairs=dealFor(kind,coins);
       if (!pairs) throw unavailable();
       const prev=db.prepare('SELECT pairs FROM games WHERE address=? ORDER BY started DESC,rowid DESC LIMIT 1').get(address);
-      const normalized=p=>JSON.stringify(p.map(pair=>[...pair].sort()));
-      for (let i=0; prev && i<8 && normalized(JSON.parse(prev.pairs))===normalized(pairs); i++) pairs=makePairs(coins) ?? pairs;
+      const normalized=p=>JSON.stringify(p.slice(0,5).map(pair=>[...pair].sort()));
+      for (let i=0; prev && i<8 && normalized(JSON.parse(prev.pairs))===normalized(pairs); i++) pairs=dealFor(kind,coins) ?? pairs;
     }
     const id=crypto.randomUUID();
-    db.prepare(`INSERT INTO games (id,address,day,started,finished,position,phase,pairs,answers,score,mode,points,asked,timings)
-      VALUES(?,?,?,?,NULL,1,'question',?,'[]',0,?,0,?,'[]')`).run(id,address,snapshot.day,now,JSON.stringify(pairs),mode,now);
+    db.prepare(`INSERT INTO games (id,address,day,started,finished,position,phase,pairs,answers,score,mode,points,asked,timings,kind,rules)
+      VALUES(?,?,?,?,NULL,1,'question',?,'[]',0,?,0,?,'[]',?,?)`).run(id,address,snapshot.day,now,JSON.stringify(pairs),mode,now,kind,gameRules(mode,now));
     db.prepare('INSERT INTO game_requests VALUES(?,?,?)').run(address,requestId,id);
     return getGame(db,id,address,now);
   });
 }
 
 export function validIndex(index) {
-  if (!Number.isInteger(index) || index<1 || index>5) throw new ApiError(400,'invalid_index','Invalid question index.');
+  if (!Number.isInteger(index) || index<1 || index>ENDLESS_MAX) throw new ApiError(400,'invalid_index','Invalid question index.');
 }
 export function validChoice(tokenId) {
   if (tokenId!==null && typeof tokenId!=='string') throw new ApiError(400,'invalid_choice','Choose one of the displayed tokens.');
@@ -244,10 +339,23 @@ export function answerGame(db,id,address,{index,tokenId},now) {
     const verdict=judge(game,coins,tokenId,now);
     answers.push(verdict.choice);
     const timings=[...JSON.parse(game.timings),verdict.elapsed];
-    db.prepare("UPDATE games SET phase='reveal',answers=?,timings=?,score=score+?,points=points+?,finished=? WHERE id=?")
-      .run(JSON.stringify(answers),JSON.stringify(timings),verdict.correct?1:0,verdict.points,index===5?now:null,id);
+    db.prepare(`UPDATE games SET phase='reveal',answers=?,timings=?,score=score+?,points=points+?,run=?,best_run=max(best_run,?),
+      meme_hits=meme_hits+?,quick=quick+?,finished=? WHERE id=?`)
+      .run(JSON.stringify(answers),JSON.stringify(timings),verdict.correct?1:0,verdict.points,verdict.run,verdict.run,
+        verdict.memeHit,verdict.quick,finishesGame(game,index,verdict.correct)?now:null,id);
     return getGame(db,id,address,now);
   });
+}
+
+/** After a reveal: an Endless run deals one more matchup, or ends when the pool runs out. */
+export function advance(game, coins, now) {
+  let pairs = game.pairs, finished = game.finished;
+  const list = JSON.parse(pairs);
+  if (!finished && (game.kind ?? 'classic')==='endless' && list.length <= game.position) {
+    const pair = nextPair(coins(), list);
+    if (pair) pairs = JSON.stringify([...list, pair]); else finished = now;
+  }
+  return {pairs, finished};
 }
 
 export function nextQuestion(db,id,address,index,now) {
@@ -256,8 +364,9 @@ export function nextQuestion(db,id,address,index,now) {
     const game=ownGame(db,id,address);
     if (index<game.position || game.phase==='result') return viewGame(db,game,now);
     if (game.position!==index || game.phase!=='reveal') throw new ApiError(409,'unexpected_question','Answer the current question first.');
-    db.prepare('UPDATE games SET position=?,phase=?,asked=? WHERE id=?')
-      .run(Math.min(5,index+1),index===5?'result':'question',now,id);
+    const {pairs,finished}=advance(game,()=>[...snapshotCoins(db,game).coins.values()],now);
+    db.prepare('UPDATE games SET position=?,phase=?,asked=?,pairs=?,finished=? WHERE id=?')
+      .run(finished?index:index+1,finished?'result':'question',now,pairs,finished,id);
     return getGame(db,id,address,now);
   });
 }
@@ -275,7 +384,7 @@ export function history(db,address,viewer,now,{offset,limit}) {
   const snapshots=new Map();
   const coinsOf=day=>snapshots.get(day) ?? snapshots.set(day,snapshotCoins(db,{day}).coins).get(day);
   const games=db.prepare('SELECT g.*,s.taken FROM games g JOIN snapshots s ON g.day=s.day'+where+' ORDER BY g.started DESC,g.rowid DESC LIMIT ? OFFSET ?')
-    .all(address,limit,offset).map(g=>({id:g.id,mode:g.mode,status:g.finished?'completed':'active',startedAt:g.started,finishedAt:g.finished,score:g.score,points:g.points,
+    .all(address,limit,offset).map(g=>({id:g.id,mode:g.mode,kind:g.kind,challenge:g.challenge,rounds:g.kind==='endless'?null:5,status:g.finished?'completed':'active',startedAt:g.started,finishedAt:g.finished,score:g.score,points:g.points,
       answered:JSON.parse(g.answers).length,marks:answerMarks(g,coinsOf(g.day)),snapshotAt:g.taken,canReview:!!g.finished && (unlocked || dayOf(g.finished)<dayOf(now))}));
   return {games,total,nextOffset:nextOffset(offset,limit,total)};
 }
@@ -287,5 +396,5 @@ export function review(db,id,viewer,now) {
     throw new ApiError(403,'review_locked','Finish a game today to unlock this review.');
   }
   const {date,coins}=snapshotCoins(db,game);
-  return {id:game.id,address:game.address,mode:game.mode,score:game.score,points:game.points,startedAt:game.started,finishedAt:game.finished,snapshotAt:date,answers:detailedAnswers(game,coins)};
+  return {id:game.id,address:game.address,mode:game.mode,kind:game.kind ?? 'classic',score:game.score,points:game.points,startedAt:game.started,finishedAt:game.finished,snapshotAt:date,answers:detailedAnswers(game,coins)};
 }

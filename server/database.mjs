@@ -81,10 +81,28 @@ export const upgradeSql = `
   CREATE TABLE daily_duels (day TEXT PRIMARY KEY, pairs TEXT NOT NULL);
 `;
 
+// Same steps as hosted/drizzle/0003_stage_two.sql: combos, Meme only and Endless, challenges, badges.
+export const stageTwoSql = `
+  ALTER TABLE games ADD COLUMN kind TEXT NOT NULL DEFAULT 'classic' CHECK (kind IN ('classic','meme','endless'));
+  ALTER TABLE games ADD COLUMN rules INTEGER NOT NULL DEFAULT 1;
+  ALTER TABLE games ADD COLUMN challenge TEXT;
+  ALTER TABLE games ADD COLUMN run INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE games ADD COLUMN best_run INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE games ADD COLUMN meme_hits INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE games ADD COLUMN quick INTEGER NOT NULL DEFAULT 0;
+  CREATE TABLE duel_challenges (code TEXT PRIMARY KEY, game_id TEXT NOT NULL UNIQUE REFERENCES games(id), address TEXT NOT NULL, created TEXT NOT NULL, expires TEXT NOT NULL);
+  CREATE INDEX duel_challenge_owner ON duel_challenges(address, created);
+  CREATE UNIQUE INDEX one_challenge_play ON games(address, challenge) WHERE challenge IS NOT NULL;
+  CREATE INDEX challenge_plays ON games(challenge) WHERE challenge IS NOT NULL;
+  CREATE INDEX endless_board ON games(kind, finished, address, score);
+`;
+
 function migrate(db) {
-  const columns = new Set(db.prepare('PRAGMA table_info(games)').all().map(column => column.name));
-  if (columns.has('mode')) return;
-  db.exec('BEGIN');
-  try { db.exec(upgradeSql); db.exec('COMMIT'); }
-  catch (error) { db.exec('ROLLBACK'); throw error; }
+  const columns = () => new Set(db.prepare('PRAGMA table_info(games)').all().map(column => column.name));
+  for (const [column, sql] of [['mode', upgradeSql], ['kind', stageTwoSql]]) {
+    if (columns().has(column)) continue;
+    db.exec('BEGIN');
+    try { db.exec(sql); db.exec('COMMIT'); }
+    catch (error) { db.exec('ROLLBACK'); throw error; }
+  }
 }

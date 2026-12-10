@@ -8,7 +8,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import java.util.UUID
 
-internal enum class View { Home, Play, Board, Profile, Review, Settings }
+internal enum class View { Home, Play, Board, Profile, Review, Settings, Challenge }
 
 internal class GameSession(
     private val api: MarketApi, val address: String, private val scope: CoroutineScope,
@@ -27,6 +27,12 @@ internal class GameSession(
     var nameError by mutableStateOf<String?>(null); private set
     var history by mutableStateOf<HistoryPage?>(null); private set
     var review by mutableStateOf<Review?>(null); private set
+    var genesisOnly by mutableStateOf(false); private set
+    /** The challenge opened from a link, and the ones you sent (own profile only). */
+    var challenge by mutableStateOf<Challenge?>(null); private set
+    var sentChallenges by mutableStateOf<List<Challenge>?>(null); private set
+    /** Badges first earned in the game that just ended, shown once on its result. */
+    var freshBadges by mutableStateOf<List<String>>(emptyList()); private set
     private var profileFrom = View.Home
     private var reviewFrom = View.Profile
     val navigationRoot: View
@@ -92,19 +98,59 @@ internal class GameSession(
     fun consumeFinish(id: String): Boolean = (finishedId == id).also { if (it) finishedId = null }
     private fun showGame(next: Match) {
         val before = game
-        if (before?.id == next.id && before.phase != "result" && next.phase == "result") finishedId = next.id
+        if (before?.id == next.id && before.phase != "result" && next.phase == "result") {
+            finishedId = next.id
+            val held = home?.player?.badges
+            freshBadges = if (held != null && next.badges != null) next.badges - held.toSet() else emptyList()
+        } else if (before?.id != next.id) freshBadges = emptyList()
+        next.badges?.let { badges -> home = home?.let { it.copy(player = it.player.copy(badges = badges)) } }
         game = next
         pendingChoice = null
         answering = false
         view = View.Play
         home = home?.let { it.copy(active = next.takeUnless { g -> g.phase == "result" }, weekly = next.weekly ?: it.weekly) }
     }
-    /** Resumes the unfinished game, or starts Free Play ("free") or today's Daily Duel ("daily"). */
-    fun play(mode: String = "free") {
+    /**
+     * Resumes the unfinished game, or starts Free Play ("free") or today's Daily Duel ("daily").
+     * [kind] picks the free game: "classic", "meme" (Meme only) or "endless".
+     */
+    fun play(mode: String = "free", kind: String = "classic") {
         val active = home?.active
         if (active != null) { run { showGame(api.getGame(active.id)) }; return }
-        val key = startKeys.getOrPut(mode) { UUID.randomUUID().toString() }
-        run { showGame(api.start(key, mode)); startKeys.remove(mode) }
+        val slot = "$mode/$kind"
+        val key = startKeys.getOrPut(slot) { UUID.randomUUID().toString() }
+        run { showGame(api.start(key, mode, kind)); startKeys.remove(slot) }
+    }
+    /** Opens a challenge link: the sender, the score to beat and, once played, everyone's results. */
+    fun openChallenge(code: String) {
+        if (busy) return
+        view = View.Challenge
+        challenge = null
+        run { challenge = api.challenge(code) }
+    }
+    /** Plays the challenge's five pairs. An unfinished game of your own comes first. */
+    fun acceptChallenge() {
+        val open = challenge ?: return
+        if (home?.active != null) { play(); return }
+        val slot = "challenge/" + open.code
+        val key = startKeys.getOrPut(slot) { UUID.randomUUID().toString() }
+        run {
+            try { showGame(api.start(key, "free", open.kind, open.code)); startKeys.remove(slot) }
+            catch (e: MarketFailure) {
+                if (e.status !in setOf(404, 409, 410)) throw e
+                issue = e.explanation ?: "This challenge can’t be played."
+                challenge = runCatching { api.challenge(open.code) }.getOrNull() ?: open
+            }
+        }
+    }
+    /** Turns a finished free game into a challenge link and hands it to [share]. */
+    fun challengeFriend(match: Match, share: (ChallengeLink) -> Unit) {
+        if (!match.challengeable) return
+        run {
+            val link = api.createChallenge(match.id)
+            game = game?.takeIf { it.id == match.id }?.copy(challengeCode = link.code) ?: game
+            share(link)
+        }
     }
     /** A null coin means the ten seconds ran out. */
     fun choose(coinId: String?) {
@@ -126,7 +172,8 @@ internal class GameSession(
             catch (e: MarketFailure) { if (e.status == 409) api.getGame(match.id) else throw e }
             showGame(next)
             // The daily result shows today's rank among all players, so fetch it fresh.
-            if (next.phase == "result" && next.daily) try { recordVisit() } catch (e: java.io.IOException) { }
+            // An Endless result shows the best run, which lives on the profile.
+            if (next.phase == "result" && (next.daily || next.endless)) try { recordVisit() } catch (e: java.io.IOException) { }
         }
     }
     fun goHome() { if (!busy) { view = View.Home; run { recordVisit() } } }
@@ -134,17 +181,17 @@ internal class GameSession(
     fun dayTurned() { if (view == View.Home) run { recordVisit() } }
     /** Sound, vibration, reminder and sign out, opened from your own profile. */
     fun settings() { if (!busy && player?.address == address) view = View.Settings }
-    fun board(next: Period = period) {
+    fun board(next: Period = period, genesis: Boolean = genesisOnly) {
         if (busy) return
-        if (view != View.Board || period != next) standings = null
-        period = next; view = View.Board
-        run { standings = api.standings(next, 0) }
+        if (view != View.Board || period != next || genesis != genesisOnly) standings = null
+        period = next; genesisOnly = genesis; view = View.Board
+        run { standings = api.standings(next, 0, genesis) }
     }
     fun moreRankings() {
         val old = standings ?: return
         val offset = old.next ?: return
         run {
-            val page = api.standings(period, offset)
+            val page = api.standings(period, offset, genesisOnly)
             standings = page.copy(rows = (old.rows + page.rows).distinctBy { it.address })
         }
     }
@@ -152,10 +199,11 @@ internal class GameSession(
         if (busy) return
         profileFrom = if (from == View.Board) View.Board else View.Home
         view = View.Profile
-        player = null; history = null
+        player = null; history = null; sentChallenges = null
         run {
             player = api.profile(id)
             history = api.history(id, 0)
+            if (id == address) sentChallenges = api.sentChallenges()
         }
     }
     fun editName(open: Boolean) {
@@ -202,6 +250,7 @@ internal class GameSession(
         when(view) {
             View.Review -> { issue = null; view = reviewFrom }
             View.Settings -> view = View.Profile
+            View.Challenge -> { issue = null; goHome() }
             View.Profile -> if (profileFrom == View.Board) board() else goHome()
             else -> goHome()
         }

@@ -51,7 +51,7 @@ export function api({db,markets,origin,chain='devnet',clock=()=>new Date().toISO
     }
     if (path==='v1/me' && method==='GET') return home(db,address,now);
     if (path==='v1/leaderboard' && method==='GET') {
-      return leaderboard(db,address,url.searchParams.get('period')??'week',now,pagination(url.searchParams));
+      return leaderboard(db,address,url.searchParams.get('period')??'week',now,pagination(url.searchParams),url.searchParams.get('genesis')==='1');
     }
     if (parts[1]==='profiles' && method==='GET') {
       if (parts.length===3) return profile(db,parts[2],now);
@@ -64,7 +64,7 @@ export function api({db,markets,origin,chain='devnet',clock=()=>new Date().toISO
         const body=await jsonBody(req);
         const actionAt=clock();
         visit(db,address,actionAt);
-        if (parts.length===2) return startGame(db,markets,address,body.requestId,clock,body.mode);
+        if (parts.length===2) return startGame(db,markets,address,body.requestId,clock,body.mode,body.kind);
         if (parts.length===4 && parts[3]==='answer') return answerGame(db,parts[2],address,body,actionAt);
         if (parts.length===4 && parts[3]==='next') return nextQuestion(db,parts[2],address,body.index,actionAt);
       }

@@ -19,21 +19,42 @@ internal data class Pick(
     val index: Int, val pair: Pairing, val leftCap: Double, val rightCap: Double,
     val selected: String?, val winner: String, val correct: Boolean, val difference: Double,
     val leftStats: TokenStats? = null, val rightStats: TokenStats? = null,
-    val elapsedMs: Long? = null, val timedOut: Boolean = false, val points: Int = 0
+    val elapsedMs: Long? = null, val timedOut: Boolean = false, val points: Int = 0,
+    /** Combo multiplier for this answer: 1.5 on the third and fourth right answer in a row, 2 on the fifth. */
+    val multiplier: Double = 1.0,
 )
 internal data class Standing(val address: String, val rank: Int?, val points: Int, val games: Int, val displayName: String?, val genesis: Boolean = false)
 internal data class Player(
     val address: String, val streak: Int, val best: Int, val games: Int, val accuracy: Double?, val perfect: Int,
-    val displayName: String?, val points: Int = 0, val genesis: Boolean = false
+    val displayName: String?, val points: Int = 0, val genesis: Boolean = false,
+    val bestEndless: Int? = null, val badges: List<String> = emptyList(),
+)
+/** The sender of the challenge being played, and the score to beat. */
+internal data class Rival(val code: String, val address: String, val displayName: String?, val score: Int, val points: Int)
+internal data class ChallengeLink(val code: String, val url: String)
+internal data class ChallengePlay(val address: String, val displayName: String?, val score: Int, val points: Int)
+/** One challenge link: who sent it, the score to beat, your own try and every friend's result. */
+internal data class Challenge(
+    val code: String, val url: String, val kind: String, val expired: Boolean, val own: Boolean,
+    val creator: ChallengePlay, val playedGameId: String?, val playedDone: Boolean, val plays: List<ChallengePlay>,
 )
 internal data class Match(
     val id: String, val phase: String, val index: Int, val score: Int, val snapshot: String,
     val question: Pairing?, val answers: List<Pick>, val weekly: Standing?,
     val mode: String = "free", val points: Int = 0, val timeLimitMs: Long? = null, val remainingMs: Long? = null,
+    /** "classic", "meme" (Meme only) or "endless" (until the first miss). */
+    val kind: String = "classic", val completed: Boolean = false, val combo: Boolean = false,
+    val rival: Rival? = null, val challengeCode: String? = null,
+    /** Every badge the player holds, sent with the result so the app can spot a new one. */
+    val badges: List<String>? = null,
     /** SystemClock.elapsedRealtime() when this response arrived; the countdown runs from here. */
     val receivedAt: Long = android.os.SystemClock.elapsedRealtime()
 ) {
     val daily get() = mode == "daily"
+    val endless get() = kind == "endless"
+    val meme get() = kind == "meme"
+    /** A finished free game (Classic or Meme only) can be sent to a friend as a challenge. */
+    val challengeable get() = completed && !daily && !endless
     /** Time left on the current question right now, or null when the question is untimed. */
     fun timeLeftMs(now: Long = android.os.SystemClock.elapsedRealtime()): Long? =
         remainingMs?.let { (it - (now - receivedAt)).coerceAtLeast(0) }
@@ -50,14 +71,19 @@ internal data class HomeInfo(
 )
 internal data class GameEntry(
     val id: String, val finished: Boolean, val whenPlayed: String, val score: Int, val answered: Int, val canReview: Boolean,
-    val mode: String = "free", val points: Int = 0,
+    val mode: String = "free", val points: Int = 0, val kind: String = "classic", val challenge: String? = null,
     /** Right or wrong for each answered round, in order. */
     val marks: List<Boolean> = emptyList(),
 )
-internal data class Review(val address: String, val score: Int, val snapshot: String, val answers: List<Pick>, val points: Int = 0, val mode: String = "free")
+internal data class Review(val address: String, val score: Int, val snapshot: String, val answers: List<Pick>, val points: Int = 0, val mode: String = "free", val kind: String = "classic")
 internal data class HistoryPage(val games: List<GameEntry>, val next: Int?)
 internal data class Rankings(val rows: List<Standing>, val own: Standing, val next: Int?, val total: Int = 0)
-internal enum class Period(val key: String, val label: String) { Day("day", "Today"), Week("week", "This week"), All("all", "All time") }
+internal enum class Period(val key: String, val label: String) {
+    Day("day", "Today"), Week("week", "Week"), All("all", "All time"),
+    /** Endless boards rank each wallet's best run. */
+    EndlessWeek("endless-week", "Endless"), EndlessAll("endless-all", "Endless");
+    val endless get() = this == EndlessWeek || this == EndlessAll
+}
 internal class MarketFailure(val status: Int, val code: String, val explanation: String? = null) : IOException(code)
 
 private fun JSONObject.optionalInt(key: String): Int? = if (!has(key) || isNull(key)) null else getInt(key)
@@ -77,19 +103,30 @@ private fun JSONObject.flag(key: String) = when (val value = opt(key)) { is Bool
 private fun JSONObject.standing() = Standing(getString("address"), optionalInt("rank"), getInt("points"), getInt("games"), displayName(), flag("genesis"))
 private fun JSONObject.player() = Player(getString("address"), getInt("currentStreak"), getInt("bestStreak"),
     getInt("games"), optionalDouble("accuracy"), getInt("perfectGames"), displayName(),
-    optionalInt("points") ?: 0, flag("genesis"))
+    optionalInt("points") ?: 0, flag("genesis"), optionalInt("bestEndless"), strings("badges") ?: emptyList())
+private fun JSONObject.strings(key: String): List<String>? = optJSONArray(key)?.let { a -> List(a.length()) { a.getString(it) } }
+private fun JSONObject.play() = ChallengePlay(getString("address"), displayName(), getInt("score"), getInt("points"))
+private fun JSONObject.rival(): Rival? = optJSONObject("challenge")?.let { c ->
+    c.optJSONObject("rival")?.let { r -> Rival(c.getString("code"), r.getString("address"), r.displayName(), r.getInt("score"), r.getInt("points")) }
+}
+private fun JSONObject.challenge() = Challenge(getString("code"), getString("url"), optString("kind", "classic"),
+    optBoolean("expired", false), optBoolean("own", false), getJSONObject("creator").play(),
+    optJSONObject("played")?.optionalString("gameId"), optJSONObject("played")?.optString("status") == "completed",
+    optJSONArray("plays")?.objects()?.map { it.play() } ?: emptyList())
 private fun JSONObject.picks() = getJSONArray("answers").objects().map {
     Pick(it.getInt("index"), it.pairing(), it.getDouble("leftCap"), it.getDouble("rightCap"),
         it.optionalString("selectedId"), it.getString("winnerId"), it.getBoolean("correct"), it.getDouble("differencePct"),
         it.stats("leftStats"), it.stats("rightStats"), it.optionalLong("elapsedMs"), it.optBoolean("timedOut", false),
-        it.optionalInt("points") ?: if (it.getBoolean("correct")) 100 else 0)
+        it.optionalInt("points") ?: if (it.getBoolean("correct")) 100 else 0, it.optionalDouble("multiplier") ?: 1.0)
 }
 private fun JSONObject.match(): Match {
     val question = optJSONObject("question")
     return Match(getString("id"), getString("phase"), getInt("index"), getInt("score"),
         getString("snapshotAt"), question?.pairing(), picks(), optJSONObject("weekly")?.standing(),
         optString("mode", "free"), optionalInt("points") ?: 0,
-        question?.optionalLong("timeLimitMs"), question?.optionalLong("remainingMs"))
+        question?.optionalLong("timeLimitMs"), question?.optionalLong("remainingMs"),
+        optString("kind", "classic"), optString("status") == "completed", optBoolean("combo", false),
+        rival(), optionalString("challengeCode"), strings("badges"))
 }
 private fun JSONObject.daily() = DailyInfo(getString("status"), optionalString("gameId"), optionalInt("score"),
     optionalInt("points"), optionalInt("rank"), optionalInt("players"))
@@ -129,15 +166,27 @@ internal class MarketApi(private val session: String) {
             json.optJSONObject("activeGame")?.match(), json.optJSONObject("daily")?.daily(),
             json.optJSONArray("showcase")?.objects()?.map { it.coin() } ?: emptyList())
     }
-    suspend fun start(requestId: String, mode: String) =
-        request("/games", JSONObject().put("requestId", requestId).put("mode", mode)).match()
+    suspend fun start(requestId: String, mode: String, kind: String = "classic", challenge: String? = null) =
+        request("/games", JSONObject().put("requestId", requestId).put("mode", mode).put("kind", kind)
+            .apply { if (challenge != null) put("challenge", challenge) }).match()
+    suspend fun createChallenge(gameId: String): ChallengeLink {
+        val json = request("/games/" + gameId + "/challenge", JSONObject())
+        return ChallengeLink(json.getString("code"), json.getString("url"))
+    }
+    suspend fun challenge(code: String) = request("/challenges/" + code).challenge()
+    /** The challenges you sent, newest first, each with your score and your friends' results. */
+    suspend fun sentChallenges(): List<Challenge> = request("/challenges").getJSONArray("challenges").objects().map {
+        Challenge(it.getString("code"), it.getString("url"), it.optString("kind", "classic"), it.optBoolean("expired", false), true,
+            ChallengePlay("", null, it.getInt("score"), it.getInt("points")), null, false,
+            it.optJSONArray("plays")?.objects()?.map { p -> p.play() } ?: emptyList())
+    }
     suspend fun getGame(id: String) = request("/games/" + id).match()
     /** A null coin reports that the question's time ran out. */
     suspend fun answer(id: String, index: Int, coin: String?) =
         request("/games/" + id + "/answer", JSONObject().put("index", index).put("tokenId", coin ?: JSONObject.NULL)).match()
     suspend fun advance(id: String, index: Int) = request("/games/" + id + "/next", JSONObject().put("index", index)).match()
-    suspend fun standings(period: Period, offset: Int): Rankings {
-        val json = request("/leaderboard?period=" + period.key + "&offset=" + offset + "&limit=25")
+    suspend fun standings(period: Period, offset: Int, genesisOnly: Boolean = false): Rankings {
+        val json = request("/leaderboard?period=" + period.key + "&offset=" + offset + "&limit=25" + if (genesisOnly) "&genesis=1" else "")
         return Rankings(json.getJSONArray("rows").objects().map { it.standing() }, json.getJSONObject("own").standing(),
             json.optionalInt("nextOffset"), json.optionalInt("total") ?: 0)
     }
@@ -150,6 +199,7 @@ internal class MarketApi(private val session: String) {
             GameEntry(it.getString("id"), completed, it.getString(if (completed) "finishedAt" else "startedAt"),
                 it.getInt("score"), it.getInt("answered"), it.getBoolean("canReview"),
                 it.optString("mode", "free"), it.optionalInt("points") ?: it.getInt("score") * 100,
+                it.optString("kind", "classic"), it.optionalString("challenge"),
                 it.optJSONArray("marks")?.let { marks -> List(marks.length()) { i -> marks.optBoolean(i) } } ?: emptyList())
         }
         return HistoryPage(entries, json.optionalInt("nextOffset"))
@@ -157,6 +207,6 @@ internal class MarketApi(private val session: String) {
     suspend fun review(id: String): Review {
         val json = request("/games/" + id + "/review")
         return Review(json.getString("address"), json.getInt("score"), json.getString("snapshotAt"), json.picks(),
-            json.optionalInt("points") ?: 0, json.optString("mode", "free"))
+            json.optionalInt("points") ?: 0, json.optString("mode", "free"), json.optString("kind", "classic"))
     }
 }

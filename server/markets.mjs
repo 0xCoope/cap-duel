@@ -55,16 +55,14 @@ export function seededRandom(seed) {
 export const KNOWN_RANK = 100, KNOWN_ROUNDS = 2;
 const known = c => Number.isInteger(c.rank) && c.rank <= KNOWN_RANK;
 
-// Five matchups, no token twice, each closer than the one before. When a band
-// has no free pair the closest remaining neighbours are used instead.
-export function makePairs(coins, random = Math.random) {
+// Deals matchups from one pool, never the same token twice. Round r (0-based) uses
+// BANDS[r]; when a band has no free pair the closest remaining neighbours are used instead.
+function dealer(coins, random) {
   const sorted = coins.filter(c => Number.isFinite(c.cap) && c.cap > 0)
     .sort((a,b) => b.cap - a.cap || (a.id < b.id ? -1 : 1));
-  if (sorted.length < 10) return null;
   const label = new Map(sorted.map(c => [c.id, displayCap(c.cap)]));
   const used = new Set();
   const pick = list => list[Math.floor(random() * list.length)];
-  const pairs = [];
   const bandOptions = (list, lo, hi) => {
     const options = [];
     for (let i = 0; i < list.length; i++) {
@@ -80,7 +78,8 @@ export function makePairs(coins, random = Math.random) {
     return options;
   };
   const famous = sorted.filter(known);
-  for (const [round,[lo,hi]] of BANDS.entries()) {
+  function deal(round) {
+    const [lo,hi] = BANDS[Math.min(round, BANDS.length - 1)];
     let options = round < KNOWN_ROUNDS ? bandOptions(famous, lo, hi) : [];
     if (!options.length) options = bandOptions(sorted, lo, hi);
     let chosen;
@@ -99,10 +98,34 @@ export function makePairs(coins, random = Math.random) {
       if (!chosen) return null;
     }
     chosen.forEach(c => used.add(c.id));
-    pairs.push(random() < 0.5 ? [chosen[0].id, chosen[1].id] : [chosen[1].id, chosen[0].id]);
+    return random() < 0.5 ? [chosen[0].id, chosen[1].id] : [chosen[1].id, chosen[0].id];
+  }
+  return {size:sorted.length, used, deal};
+}
+
+// Five matchups, no token twice, each closer than the one before.
+export function makePairs(coins, random = Math.random) {
+  const d = dealer(coins, random);
+  if (d.size < 10) return null;
+  const pairs = [];
+  for (let round = 0; round < BANDS.length; round++) {
+    const pair = d.deal(round);
+    if (!pair) return null;
+    pairs.push(pair);
   }
   return pairs;
 }
+
+// Endless mode: one more matchup from tokens not dealt yet, as close as the
+// last Classic round once past round five. Null when the pool runs out.
+export function nextPair(coins, pairs, random = Math.random) {
+  const d = dealer(coins, random);
+  pairs.flat().forEach(id => d.used.add(id));
+  return d.deal(pairs.length);
+}
+
+// Meme only mode deals from the tokens tagged Meme by the card hints.
+export const memePool = coins => coins.filter(c => c.tag === 'Meme');
 
 // Card hints shown before the reveal: the token's home chain and one CoinGecko
 // category. Neither gives the answer away. Earlier lists win when a token is in several.

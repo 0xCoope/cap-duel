@@ -12,7 +12,7 @@ import androidx.compose.runtime.setValue
 
 /** Short synthesized sounds (tools/make_sounds.py) and haptics for the duel. */
 internal class GameFeel(context: Context) {
-    enum class Cue { Tap, Tick, Correct, Wrong, Finish }
+    enum class Cue { Tap, Tick, Correct, Wrong, Finish, Combo }
 
     private val prefs = context.getSharedPreferences("cap_duel_feel", Context.MODE_PRIVATE)
     var soundOn by mutableStateOf(prefs.getBoolean("sound", true)); private set
@@ -34,7 +34,11 @@ internal class GameFeel(context: Context) {
     fun setHaptics(on: Boolean) { hapticsOn = on; prefs.edit().putBoolean("haptics", on).apply() }
 
     fun play(cue: Cue, view: View? = null) {
-        if (soundOn) ids[cue]?.let { pool.play(it, 1f, 1f, 1, 0, 1f) }
+        // A combo is the right-answer chime pitched up, with the finish fanfare underneath.
+        if (soundOn && cue == Cue.Combo) {
+            ids[Cue.Correct]?.let { pool.play(it, 1f, 1f, 2, 0, 1.25f) }
+            ids[Cue.Finish]?.let { pool.play(it, .55f, .55f, 1, 0, 1.1f) }
+        } else if (soundOn) ids[cue]?.let { pool.play(it, 1f, 1f, 1, 0, 1f) }
         if (hapticsOn && view != null) view.performHapticFeedback(haptic(cue))
     }
 
@@ -43,7 +47,7 @@ internal class GameFeel(context: Context) {
         Cue.Tick -> HapticFeedbackConstants.CLOCK_TICK
         Cue.Correct -> if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.VIRTUAL_KEY
         Cue.Wrong -> if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.REJECT else HapticFeedbackConstants.LONG_PRESS
-        Cue.Finish -> HapticFeedbackConstants.LONG_PRESS
+        Cue.Finish, Cue.Combo -> HapticFeedbackConstants.LONG_PRESS
     }
 
     fun release() = pool.release()

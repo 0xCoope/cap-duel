@@ -32,13 +32,28 @@ internal fun shareInvite(context: Context) {
     context.startActivity(Intent.createChooser(send, "Invite a friend"))
 }
 
+/** Shares a challenge link: the score to beat and the link that opens the same five duels. */
+internal fun shareChallenge(context: Context, link: ChallengeLink, score: Int, points: Int, kind: String) {
+    val what = if (kind == "meme") "five meme-token duels" else "five token duels"
+    val text = "I scored $score/5 ($points pts) on Cap Duel 🃏 Same $what, ten seconds each: can you beat me?\n${link.url}"
+    val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
+    context.startActivity(Intent.createChooser(send, "Challenge a friend"))
+}
+
 /** Hands the result to the Android share sheet: a printed score card plus a short text. */
 internal fun shareResult(context: Context, match: Match) {
+    if (match.endless) {
+        val text = "Cap Duel · Endless 🃏 ${match.score} in a row: which market cap is bigger, until the first miss.\n" +
+            "Think you can go further? Get Cap Duel 👉 $SHARE_URL"
+        context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text),
+            "Share your result"))
+        return
+    }
     val grid = (1..5).joinToString("") { i ->
         when (match.answers.find { it.index == i }?.correct) { true -> "🟨"; false -> "🟥"; null -> "⬜" }
     }
     val perfect = if (match.score == 5) "Perfect " else ""
-    val title = if (match.daily) "Cap Duel · Daily Duel ${todayLabel()}" else "Cap Duel"
+    val title = if (match.daily) "Cap Duel · Daily Duel ${todayLabel()}" else if (match.meme) "Cap Duel · Meme only" else "Cap Duel"
     val pitch = if (match.daily) "Same five market-cap duels for every player today."
         else "Two tokens, ten seconds: which market cap is bigger? Live CoinGecko data on Solana Seeker."
     val text = "$title 🃏 $perfect${match.score}/5 · ${match.points} pts\n$grid\n\n$pitch\n" +
