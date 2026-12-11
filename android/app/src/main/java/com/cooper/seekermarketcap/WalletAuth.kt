@@ -35,10 +35,20 @@ data class WalletAuthState(
 
 interface WalletAuthController {
     val state: StateFlow<WalletAuthState>
+    /** The .skr name the wallet shared at sign-in (its account label), waiting to become the player's name. */
+    val seekerName: MutableStateFlow<String?>
     fun connect()
     fun disconnect()
     fun invalidate()
+    /**
+     * Asks the wallet for the signed-in account's label without signing anything: the Seeker ID
+     * ("name.skr") when the wallet shares it, null when it shares no .skr. Fails with a message.
+     */
+    suspend fun readSeekerName(address: String): Result<String?>
 }
+
+/** A wallet account label is used as a name only when it is a .skr domain. */
+internal fun skrOf(label: String?): String? = label?.trim()?.lowercase()?.takeIf { it.endsWith(".skr") && it.length > 4 }
 
 val LocalWalletAuth = staticCompositionLocalOf<WalletAuthController> { error("Missing WalletAuthController") }
 
@@ -48,6 +58,7 @@ internal class AndroidWalletAuth(private val host: ComponentActivity) : WalletAu
     private val scope = host.lifecycleScope
     private val mutable = MutableStateFlow(WalletAuthState(busy = true))
     override val state = mutable.asStateFlow()
+    override val seekerName = MutableStateFlow<String?>(null)
 
     // The SDK targets the certified wallet, then uses generic MWA on other Android devices.
     // Its MWA authorization is kept in memory; only the verified app session persists.
@@ -90,6 +101,8 @@ internal class AndroidWalletAuth(private val host: ComponentActivity) : WalletAu
                     Instant.parse(response.getString("expiresAt")))
                 check(session.address == proof.address && session.token.isNotBlank() && session.expiresAt.isAfter(Instant.now()))
                 withContext(Dispatchers.IO) { store.save(session) }
+                // Seeker Wallet labels the account with its Seeker ID; the game makes it the player's name.
+                seekerName.value = skrOf(client.authorization.value?.accounts?.firstOrNull { it.address == proof.address }?.label)
                 mutable.value = WalletAuthState(session.address, session.token)
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -111,6 +124,22 @@ internal class AndroidWalletAuth(private val host: ComponentActivity) : WalletAu
                 })
             }
         }
+    }
+
+    override suspend fun readSeekerName(address: String): Result<String?> = try {
+        val accounts = (client.authorization.value ?: client.connect(host)).accounts
+        val account = accounts.firstOrNull { it.address == address }
+        if (account == null) Result.failure(IllegalStateException("Your wallet is on another account. Switch to the one you play with."))
+        else Result.success(skrOf(account.label))
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (e: Exception) {
+        Result.failure(IllegalStateException(when ((e as? SeekerConnectException)?.code) {
+            SeekerConnectException.Code.NO_WALLET_FOUND -> "No Seeker wallet found on this phone."
+            SeekerConnectException.Code.CANCELLED, SeekerConnectException.Code.REQUEST_DECLINED,
+            SeekerConnectException.Code.AUTHORIZATION_DECLINED -> "Canceled in the wallet. You can try again."
+            else -> "Your wallet couldn’t share the name. Try again."
+        }))
     }
 
     override fun disconnect() = clearSession(revoke = true)

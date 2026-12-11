@@ -3,6 +3,7 @@
 // and each friend can take it once.
 import { ApiError } from '../../server/util.mjs';
 import { pageShell } from './site.mjs';
+import { lookup, skrLabel } from './identity.mjs';
 
 export const CHALLENGE_DAYS = 7;
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -81,6 +82,94 @@ export async function myChallenges(db, address, now, origin) {
   const plays = await playsOf(db, rows.map(r => r.code), now);
   return {challenges:rows.map(r => ({code:r.code, url:linkOf(origin, r.code), kind:r.kind, createdAt:r.created, expiresAt:r.expires,
     expired:r.expires <= now, score:r.score, points:r.points, plays:plays.get(r.code)}))};
+}
+
+// Challenge by name: the sender types a friend's .skr (or a nickname from the board, or taps a
+// player there). The friend sees it on the home screen and in an hourly notification; the
+// link still works for everyone else. Limits keep it friendly: 10 a day, one open per friend.
+export const INVITES_PER_DAY = 10;
+const nameFor = column => `LEFT JOIN player_names n ON n.address=${column} AND (n.valid_until IS NULL OR n.valid_until>?)`;
+
+/** The player behind a friend's name: a name already on the board, else the owner of a .skr on mainnet who has played. */
+async function findFriend(db, {to, toAddress} = {}, now, rpcUrl, resolve) {
+  const time = Date.parse(now);
+  if (typeof toAddress === 'string' && toAddress) {
+    const row = await db.prepare(`SELECT p.address,n.label FROM profiles p ${nameFor('p.address')} WHERE p.address=?`)
+      .bind(time, toAddress).first();
+    if (!row) throw new ApiError(404, 'friend_not_playing', 'This player has not played Cap Duel yet.');
+    return row;
+  }
+  if (typeof to !== 'string' || !to.trim()) throw new ApiError(400, 'invalid_friend', 'Enter your friend’s .skr name.');
+  let name = to.trim().replace(/^@/, '');
+  const skr = name.toLowerCase().endsWith('.skr');
+  if (skr) name = skrLabel(name);
+  const known = await db.prepare('SELECT address,label FROM player_names WHERE label=? AND (valid_until IS NULL OR valid_until>?)')
+    .bind(name, time).first();
+  if (known) return known;
+  if (!skr) throw new ApiError(404, 'friend_not_found', `No player goes by ${name}. Check the spelling, or send a link instead.`);
+  const proof = await resolve(name, rpcUrl);
+  if (!proof?.owner || (proof.expiresAt != null && Number(proof.expiresAt) * 1000 <= time)) {
+    throw new ApiError(404, 'skr_not_found', `${name} is not a registered .skr name.`);
+  }
+  const player = await db.prepare('SELECT address FROM profiles WHERE address=?').bind(proof.owner).first();
+  if (!player) throw new ApiError(404, 'friend_not_playing', `${name} hasn’t played Cap Duel yet. Send them a link instead.`);
+  return {address:proof.owner, label:name};
+}
+
+/**
+ * Sends one of the caller's finished free games to a friend by name ({to}) or by wallet ({toAddress}).
+ * The friend gets the same challenge code a link would carry, so either way they play the same five pairs.
+ */
+export async function inviteFriend(db, gameId, address, body, now, origin, rpcUrl, resolve = lookup) {
+  const friend = await findFriend(db, body, now, rpcUrl, resolve);
+  if (friend.address === address) throw new ApiError(400, 'own_invite', 'That’s you. Enter a friend’s name.');
+  const link = await createChallenge(db, gameId, address, now, origin);
+  const label = friend.label ?? null;
+  const who = label ?? 'Your friend';
+  const reply = {...link, friend:{address:friend.address, displayName:label}};
+  const same = await db.prepare('SELECT 1 AS x FROM challenge_invites WHERE code=? AND to_address=?').bind(link.code, friend.address).first();
+  if (same) return reply;
+  const played = await db.prepare('SELECT 1 AS x FROM games WHERE challenge=? AND address=?').bind(link.code, friend.address).first();
+  if (played) throw new ApiError(409, 'friend_played', `${who} already took this challenge.`);
+  const open = await db.prepare(`SELECT 1 AS x FROM challenge_invites i JOIN duel_challenges c ON c.code=i.code
+    WHERE i.from_address=? AND i.to_address=? AND c.expires>?
+      AND NOT EXISTS(SELECT 1 FROM games g WHERE g.challenge=i.code AND g.address=i.to_address AND g.finished IS NOT NULL)`)
+    .bind(address, friend.address, now).first();
+  if (open) throw new ApiError(409, 'invite_open', `${who} hasn’t played your last challenge yet. Wait for their score.`);
+  const since = new Date(Date.parse(now) - 86400000).toISOString();
+  const sent = await db.prepare('SELECT COUNT(*) AS n FROM challenge_invites WHERE from_address=? AND created>?').bind(address, since).first();
+  if (sent.n >= INVITES_PER_DAY) throw new ApiError(429, 'invite_limit', `You can send ${INVITES_PER_DAY} challenges a day. Try again tomorrow.`);
+  await db.prepare('INSERT OR IGNORE INTO challenge_invites(code,from_address,to_address,created) VALUES(?,?,?,?)')
+    .bind(link.code, address, friend.address, now).run();
+  return reply;
+}
+
+/** Challenges sent to the caller by name that are still open (not expired, not finished), newest first. */
+export async function incomingChallenges(db, address, now, limit = 5) {
+  const rows = (await db.prepare(`SELECT i.code,i.from_address,i.created,c.expires,g.score,g.points,g.kind,n.label,
+      (SELECT m.id FROM games m WHERE m.challenge=i.code AND m.address=i.to_address) AS game_id
+    FROM challenge_invites i JOIN duel_challenges c ON c.code=i.code JOIN games g ON g.id=c.game_id
+    ${nameFor('i.from_address')}
+    WHERE i.to_address=? AND c.expires>?
+      AND NOT EXISTS(SELECT 1 FROM games m WHERE m.challenge=i.code AND m.address=i.to_address AND m.finished IS NOT NULL)
+    ORDER BY i.created DESC LIMIT ?`).bind(Date.parse(now), address, now, limit).all()).results;
+  return rows.map(r => ({code:r.code, kind:r.kind, sentAt:r.created, expiresAt:r.expires, gameId:r.game_id ?? null,
+    from:{address:r.from_address, displayName:r.label ?? null, score:r.score, points:r.points}}));
+}
+
+/** Friends' finished plays of the caller's challenges in the last week, newest first: "X beat your score". */
+export async function challengeResults(db, address, now, limit = 10) {
+  const since = new Date(Date.parse(now) - CHALLENGE_DAYS * 86400000).toISOString();
+  const rows = (await db.prepare(`SELECT c.code,g.address,g.score,g.points,g.finished,n.label,o.points AS own_points
+    FROM duel_challenges c JOIN games o ON o.id=c.game_id JOIN games g ON g.challenge=c.code ${nameJoin}
+    WHERE c.address=? AND g.finished>? ORDER BY g.finished DESC LIMIT ?`).bind(Date.parse(now), address, since, limit).all()).results;
+  return rows.map(r => ({code:r.code, ...player(r), finishedAt:r.finished, ownPoints:r.own_points, beat:r.points > r.own_points}));
+}
+
+/** What the hourly check in the app asks for: challenges waiting for you and friends' new results. */
+export async function inbox(db, address, now) {
+  const [incoming, results] = await Promise.all([incomingChallenges(db, address, now, 10), challengeResults(db, address, now)]);
+  return {incoming, results};
 }
 
 const escape = text => String(text).replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));

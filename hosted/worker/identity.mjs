@@ -131,7 +131,7 @@ async function onMainnet(rpcUrl, ask) {
   throw error;
 }
 
-async function lookup(name, rpcUrl) {
+export async function lookup(name, rpcUrl) {
   try {
     return await onMainnet(rpcUrl, (rpc, config) => resolveSkrDomain(rpc, name, config));
   } catch {
@@ -148,20 +148,35 @@ function validity(proof, time) {
   return [until,Math.min(time + dayMs/4, until)];
 }
 
-export async function updateName(db, address, value, now, rpcUrl) {
+/** A .skr name as stored: lower case, normalized, with the suffix. Throws 400 when it is not a valid domain. */
+export function skrLabel(value) {
+  try { return normalizeSkrName(value.trim()) + '.skr'; }
+  catch { throw fail(400,'invalid_skr','Enter a valid .skr domain.'); }
+}
+
+/**
+ * Sets the caller's public name: a nickname, or a .skr domain the wallet owns on mainnet.
+ * A verified .skr is the player's Seeker ID, so it can only be swapped for another .skr
+ * the wallet owns, never for a nickname or the bare wallet address.
+ */
+export async function updateName(db, address, value, now, rpcUrl, resolve = lookup) {
   if (typeof value !== 'string') throw fail(400,'invalid_name','Enter a nickname or your .skr domain.');
   let label = value.trim();
+  const time = Date.parse(now);
+  const skr = label.toLowerCase().endsWith('.skr');
+  if (!skr) {
+    const held = await sql(db,'SELECT label FROM player_names WHERE address=? AND valid_until>?',address,time).first();
+    if (held) throw fail(409,'skr_locked',`Your name is your Seeker ID, ${held.label}. You can switch to another .skr you own.`);
+  }
   if (!label) {
     await sql(db,'DELETE FROM player_names WHERE address=?',address).run();
     return;
   }
   const upsert = `ON CONFLICT(address) DO UPDATE SET
     label=excluded.label,valid_until=excluded.valid_until,next_check=excluded.next_check`;
-  if (label.toLowerCase().endsWith('.skr')) {
-    try { label = normalizeSkrName(label) + '.skr'; }
-    catch { throw fail(400,'invalid_skr','Enter a valid .skr domain.'); }
-    const proof = await lookup(label,rpcUrl);
-    const time = Date.parse(now);
+  if (skr) {
+    label = skrLabel(label);
+    const proof = await resolve(label,rpcUrl);
     if (!proof || proof.owner !== address || expiryOf(proof) <= time) {
       throw fail(422,'skr_not_owned','This .skr domain does not belong to the connected wallet.');
     }

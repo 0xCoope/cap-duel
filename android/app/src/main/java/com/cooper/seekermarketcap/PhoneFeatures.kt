@@ -51,6 +51,7 @@ internal object PlayerSnapshot {
             .putInt("score", daily?.score ?: 0)
             .putInt("points", daily?.points ?: 0)
             .apply()
+        ChallengeAlerts.markSeen(context, home.incoming)
         DuelWidget.refresh(context)
     }
 
@@ -170,6 +171,7 @@ class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action == Intent.ACTION_BOOT_COMPLETED || intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
             Reminders.schedule(context)
+            ChallengeAlerts.schedule(context)
             return
         }
         Reminders.schedule(context)

@@ -253,7 +253,8 @@ export function home(db,address,now) {
   const daily=db.prepare(dailyGameSql).get(address,key);
   return {profile:profile(db,address,now),weekly:weekly(db,address,now),activeGame:current?viewGame(db,current,now):null,
     daily:dailySummary(key,daily,daily?.finished ? weekly(db,address,now,'day') : null,db.prepare(dailyPlayersSql).get(key).n),
-    showcase:showcaseFrom(db.prepare(showcaseSql).get())};
+    // Challenges by name live only on the hosted server; the LAN gateway has none to show.
+    showcase:showcaseFrom(db.prepare(showcaseSql).get()),incoming:[]};
 }
 
 export function validMode(mode) {

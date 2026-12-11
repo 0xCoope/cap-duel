@@ -3,7 +3,7 @@ import { makePairs, seededRandom, snapshotKey, unavailable } from '../../server/
 import { advance, answerMarks, dailyDaysSql, dailyGameSql, dailyPlayersSql, dailySummary, dealFor, detailedAnswers, emptyStanding,
   finishesGame, gameResponse, gameRules, judge, period, podiumSql, profileResponse, rivalSql, showcaseFrom, showcaseSql, statsSql,
   validChoice, validIndex, validKind, validMode } from '../../server/game.mjs';
-import { challengeCode, rivalOf } from './challenges.mjs';
+import { challengeCode, incomingChallenges, rivalOf } from './challenges.mjs';
 
 const notFound = () => new ApiError(404, 'not_found', 'Not found.');
 const activeSql = "SELECT * FROM games WHERE address=? AND phase<>'result' ORDER BY started DESC, rowid DESC LIMIT 1";
@@ -77,9 +77,9 @@ export async function getGame(db,id,address,now) {
 
 export async function home(db,address,now) {
   const key = snapshotKey(now);
-  const [player,standing,active,daily,latest] = await Promise.all([
+  const [player,standing,active,daily,latest,incoming] = await Promise.all([
     profile(db,address,now),weekly(db,address,now),db.prepare(activeSql).bind(address).first(),
-    db.prepare(dailyGameSql).bind(address,key).first(),db.prepare(showcaseSql).first()
+    db.prepare(dailyGameSql).bind(address,key).first(),db.prepare(showcaseSql).first(),incomingChallenges(db,address,now)
   ]);
   let activeGame = null;
   if (active) {
@@ -88,7 +88,7 @@ export async function home(db,address,now) {
   }
   const [dailyStanding, players] = await Promise.all([daily?.finished ? weekly(db,address,now,'day') : null,
     db.prepare(dailyPlayersSql).bind(key).first()]);
-  return {profile:player,weekly:standing,activeGame,daily:dailySummary(key,daily,dailyStanding,players.n),showcase:showcaseFrom(latest)};
+  return {profile:player,weekly:standing,activeGame,daily:dailySummary(key,daily,dailyStanding,players.n),showcase:showcaseFrom(latest),incoming};
 }
 
 export async function startGame(db,markets,address,requestId,clock,requestedMode,requestedKind,requestedChallenge) {

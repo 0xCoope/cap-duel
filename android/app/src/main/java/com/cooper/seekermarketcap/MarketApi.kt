@@ -32,6 +32,13 @@ internal data class Player(
 /** The sender of the challenge being played, and the score to beat. */
 internal data class Rival(val code: String, val address: String, val displayName: String?, val score: Int, val points: Int)
 internal data class ChallengeLink(val code: String, val url: String)
+/** A player to send a challenge to by name: picked on the leaderboard or typed as name.skr. */
+internal data class Friend(val address: String, val displayName: String?)
+/** A challenge a friend sent to you by name, still open: the score to beat and your game if you started it. */
+internal data class IncomingChallenge(val code: String, val kind: String, val from: ChallengePlay, val gameId: String?, val sentAt: String)
+/** A friend's finished try of one of your challenges. */
+internal data class ChallengeResult(val code: String, val friend: ChallengePlay, val finishedAt: String, val ownPoints: Int, val beat: Boolean)
+internal data class Inbox(val incoming: List<IncomingChallenge>, val results: List<ChallengeResult>)
 internal data class ChallengePlay(val address: String, val displayName: String?, val score: Int, val points: Int)
 /** One challenge link: who sent it, the score to beat, your own try and every friend's result. */
 internal data class Challenge(
@@ -67,7 +74,8 @@ internal data class DailyInfo(val status: String, val gameId: String?, val score
 }
 internal data class HomeInfo(
     val player: Player, val weekly: Standing, val active: Match?,
-    val daily: DailyInfo? = null, val showcase: List<Coin> = emptyList()
+    val daily: DailyInfo? = null, val showcase: List<Coin> = emptyList(),
+    val incoming: List<IncomingChallenge> = emptyList(),
 )
 internal data class GameEntry(
     val id: String, val finished: Boolean, val whenPlayed: String, val score: Int, val answered: Int, val canReview: Boolean,
@@ -128,6 +136,12 @@ private fun JSONObject.match(): Match {
         optString("kind", "classic"), optString("status") == "completed", optBoolean("combo", false),
         rival(), optionalString("challengeCode"), strings("badges"))
 }
+private fun JSONObject.incoming() = IncomingChallenge(getString("code"), optString("kind", "classic"),
+    getJSONObject("from").play(), optionalString("gameId"), optString("sentAt"))
+private fun JSONObject.inbox() = Inbox(optJSONArray("incoming")?.objects()?.map { it.incoming() } ?: emptyList(),
+    optJSONArray("results")?.objects()?.map {
+        ChallengeResult(it.getString("code"), it.play(), it.getString("finishedAt"), it.optInt("ownPoints"), it.optBoolean("beat", false))
+    } ?: emptyList())
 private fun JSONObject.daily() = DailyInfo(getString("status"), optionalString("gameId"), optionalInt("score"),
     optionalInt("points"), optionalInt("rank"), optionalInt("players"))
 
@@ -164,7 +178,8 @@ internal class MarketApi(private val session: String) {
         val json = request("/visit", JSONObject())
         return HomeInfo(json.getJSONObject("profile").player(), json.getJSONObject("weekly").standing(),
             json.optJSONObject("activeGame")?.match(), json.optJSONObject("daily")?.daily(),
-            json.optJSONArray("showcase")?.objects()?.map { it.coin() } ?: emptyList())
+            json.optJSONArray("showcase")?.objects()?.map { it.coin() } ?: emptyList(),
+            json.optJSONArray("incoming")?.objects()?.map { it.incoming() } ?: emptyList())
     }
     suspend fun start(requestId: String, mode: String, kind: String = "classic", challenge: String? = null) =
         request("/games", JSONObject().put("requestId", requestId).put("mode", mode).put("kind", kind)
@@ -173,6 +188,17 @@ internal class MarketApi(private val session: String) {
         val json = request("/games/" + gameId + "/challenge", JSONObject())
         return ChallengeLink(json.getString("code"), json.getString("url"))
     }
+    /** Sends a finished free game to a friend by name ([to], "name.skr") or by wallet ([toAddress]); returns who got it. */
+    suspend fun inviteFriend(gameId: String, to: String? = null, toAddress: String? = null): Pair<ChallengeLink, Friend> {
+        val json = request("/games/" + gameId + "/challenge", JSONObject().apply {
+            if (to != null) put("to", to)
+            if (toAddress != null) put("toAddress", toAddress)
+        })
+        val friend = json.getJSONObject("friend")
+        return ChallengeLink(json.getString("code"), json.getString("url")) to Friend(friend.getString("address"), friend.displayName())
+    }
+    /** Challenges waiting for you and friends' results on yours: what the hourly check looks at. */
+    suspend fun inbox() = request("/inbox").inbox()
     suspend fun challenge(code: String) = request("/challenges/" + code).challenge()
     /** The challenges you sent, newest first, each with your score and your friends' results. */
     suspend fun sentChallenges(): List<Challenge> = request("/challenges").getJSONArray("challenges").objects().map {

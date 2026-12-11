@@ -26,6 +26,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -196,7 +199,9 @@ private fun podiumPlate(rank: Int?): Brush? = when (rank) {
                     colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Ink.mat, focusedLabelColor = Ink.mat,
                         cursorColor = Ink.mat, focusedTextColor = Ink.ink, unfocusedTextColor = Ink.ink),
                 )
-                Text(controller.nameError ?: "Use a nickname or a .skr domain you own. Leave it blank to show your wallet address.",
+                Text(controller.nameError ?: if (player.displayName?.endsWith(".skr") == true)
+                    "This is your Seeker ID. You can switch to another .skr you own." else
+                    "Use a nickname or a .skr domain you own. Leave it blank to show your wallet address.",
                     color = if (controller.nameError == null) Ink.inkSoft else Ink.redInk, style = MaterialTheme.typography.bodySmall)
             }
         },
@@ -343,8 +348,20 @@ private fun podiumPlate(rank: Int?): Brush? = when (rank) {
                             CapIcon(CapGlyph.Edit, Modifier.size(20.dp), Ink.inkSoft)
                         }
                     }
-                    if (own && player.displayName == null) {
-                        PrimaryAction("Claim your .skr name", !controller.busy) { controller.editName(true) }
+                    if (own && player.displayName?.endsWith(".skr") != true) {
+                        // The Seeker ID from the wallet; typing a name stays as the fallback.
+                        val auth = LocalWalletAuth.current
+                        val useSeekerId = { controller.useSeekerId { auth.readSeekerName(controller.address) } }
+                        if (player.displayName == null) PrimaryAction("Use my Seeker ID name", !controller.busy, onClick = useSeekerId)
+                        else SecondaryAction("Use my Seeker ID name", !controller.busy, onClick = useSeekerId)
+                        controller.seekerNote?.let {
+                            Text(it, style = MaterialTheme.typography.bodySmall, color = Ink.redInk,
+                                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                        }
+                        if (player.displayName == null) TextAction("Type a name instead", !controller.busy, Ink.mat) { controller.editName(true) }
+                    }
+                    if (!own) PrimaryAction("Challenge ${who(player.displayName, player.address)}", !controller.busy) {
+                        controller.challengePlayer(Friend(player.address, player.displayName))
                     }
                     HorizontalDivider(color = Ink.foil)
                     Row(Modifier.fillMaxWidth()) {
@@ -402,6 +419,31 @@ private fun podiumPlate(rank: Int?): Brush? = when (rank) {
 }
 
 /** Sound, vibration, the daily reminder, How to play and Sign out: everything that used to crowd the profile. */
+@Composable private fun ChallengeAlertSettings() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var on by remember { mutableStateOf(ChallengeAlerts.enabled(context) && ChallengeAlerts.allowed(context)) }
+    var refused by remember { mutableStateOf(false) }
+    val ask = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { granted ->
+        refused = !granted
+        on = granted
+        if (granted) ChallengeAlerts.set(context.applicationContext, true)
+    }
+    PaperPanel {
+        SettingSwitch("Challenge alerts", "When a friend challenges you or plays your challenge. Checked about once an hour", on) { next ->
+            refused = false
+            if (next && !ChallengeAlerts.allowed(context) && android.os.Build.VERSION.SDK_INT >= 33) {
+                ask.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+            } else {
+                ChallengeAlerts.set(context.applicationContext, next)
+                on = next
+            }
+        }
+        if (refused) Text("Notifications are off for Cap Duel. Turn them on in Android settings to get challenge alerts.",
+            style = MaterialTheme.typography.bodySmall, color = Ink.redInk)
+    }
+}
+
 @Composable internal fun SettingsScreen(controller: GameSession, logout: () -> Unit, howTo: () -> Unit) {
     val feel = LocalFeel.current
     TopBar()
@@ -412,6 +454,7 @@ private fun podiumPlate(rank: Int?): Brush? = when (rank) {
         SettingSwitch("Vibration", "A short buzz when you play a card and on the reveal", feel.hapticsOn, feel::setHaptics)
     }
     ReminderSettings()
+    ChallengeAlertSettings()
     PaperPanel {
         SettingLink("How to play", "The rules, points and the Daily Duel", onClick = howTo)
         HorizontalDivider(color = Ink.foil)

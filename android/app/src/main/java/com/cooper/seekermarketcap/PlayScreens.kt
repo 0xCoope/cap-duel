@@ -81,6 +81,8 @@ internal fun dailyStanding(daily: DailyInfo?): String? {
     if (home == null) return
     val active = home.active
     val daily = home.daily
+    // Challenges friends sent by name come first: they expire in a week.
+    home.incoming.take(3).forEach { item -> IncomingLine(item, !controller.busy) { controller.playIncoming(item) } }
     if (active != null) {
         PaperPanel {
             Tag(active.label())
@@ -330,6 +332,7 @@ internal fun dailyStanding(daily: DailyInfo?): String? {
     val context = LocalContext.current
     LaunchedEffect(match.id) { if (controller.consumeFinish(match.id)) feel?.play(GameFeel.Cue.Finish, view) }
     TopBar()
+    InviteDialog(controller)
     RivalPanel(match)
     if (controller.game?.id == match.id) NewBadgePanel(controller.freshBadges)
     ScoreCard(match, controller.home?.player?.bestEndless)
@@ -345,10 +348,17 @@ internal fun dailyStanding(daily: DailyInfo?): String? {
     }
     when {
         match.challengeable -> {
-            PrimaryAction("Challenge a friend", !controller.busy) {
-                controller.challengeFriend(match) { link -> shareChallenge(context, link, match.score, match.points, match.kind) }
+            val target = controller.rivalTarget
+            if (target != null) {
+                // Picked on the leaderboard: one tap sends this game to them.
+                PrimaryAction("Send to ${who(target.displayName, target.address)}", !controller.busy) {
+                    controller.sendInvite(match, toAddress = target.address)
+                }
+                SecondaryAction("Challenge someone else", !controller.busy) { controller.openInvite(match) }
+            } else {
+                PrimaryAction("Challenge a friend", !controller.busy) { controller.openInvite(match) }
+                SecondaryAction("Play again", !controller.busy) { controller.play("free", match.kind) }
             }
-            SecondaryAction("Play again", !controller.busy) { controller.play("free", match.kind) }
         }
         match.endless -> {
             PrimaryAction("Play again", !controller.busy) { controller.play("free", "endless") }

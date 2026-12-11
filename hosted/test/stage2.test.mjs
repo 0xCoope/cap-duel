@@ -5,7 +5,8 @@ import { openDB } from '../../server/database.mjs';
 import { visit } from '../../server/auth.mjs';
 import * as local from '../../server/game.mjs';
 import * as hosted from '../worker/game.mjs';
-import { challengePage, challengeView, createChallenge, myChallenges } from '../worker/challenges.mjs';
+import { challengePage, challengeView, createChallenge, inbox, inviteFriend, myChallenges, INVITES_PER_DAY } from '../worker/challenges.mjs';
+import { updateName } from '../worker/identity.mjs';
 import { d1 } from './d1-fixture.mjs';
 
 const json = value => JSON.parse(JSON.stringify(value));
@@ -185,4 +186,118 @@ test('badges come from the games: first, perfect, quick draw, meme lord, streaks
   assert.equal(genesis.own.rank, null);
   same(genesis, local.leaderboard(s.sqlite, 'wallet-B', 'all', s.clock(), page, true));
   assert.equal((await hosted.leaderboard(s.db, 'wallet-B', 'all', s.clock(), page)).rows.length, 3);
+});
+
+// 0.9: the Seeker ID name and challenges sent by .skr name.
+const skrOwners = {'gabanna.skr':'wallet-B', 'keepcalm.skr':'wallet-C', 'cooper.skr':'wallet-A', 'cooper2.skr':'wallet-A',
+  'stranger.skr':'wallet-Z'};
+const resolver = calls => async name => { calls?.push(name); return skrOwners[name] ? {owner:skrOwners[name], expiresAt:null} : null; };
+
+test('a verified .skr is the player\'s Seeker ID: no nickname or blank instead, another owned .skr is fine', async t => {
+  const s = setup(t);
+  const name = (address, value) => updateName(s.db, address, value, s.clock(), null, resolver());
+  const label = address => s.sqlite.prepare('SELECT label FROM player_names WHERE address=?').get(address)?.label ?? null;
+  await name('wallet-A', 'PlayerA2');
+  assert.equal(label('wallet-A'), 'PlayerA2');
+  await name('wallet-A', '  Cooper.SKR ');
+  assert.equal(label('wallet-A'), 'cooper.skr');
+  await assert.rejects(name('wallet-A', 'Cooper'), e => e.status === 409 && e.code === 'skr_locked' && /cooper\.skr/.test(e.message));
+  await assert.rejects(name('wallet-A', ''), e => e.code === 'skr_locked');
+  await assert.rejects(name('wallet-A', 'gabanna.skr'), e => e.status === 422 && e.code === 'skr_not_owned');
+  await name('wallet-A', 'cooper2.skr');
+  assert.equal(label('wallet-A'), 'cooper2.skr');
+  // Once the domain is no longer verified (the refresh dropped its validity), the lock lifts.
+  s.sqlite.prepare('UPDATE player_names SET valid_until=? WHERE address=?').run(Date.parse(s.clock()) - 1, 'wallet-A');
+  await name('wallet-A', 'Cooper');
+  assert.equal(label('wallet-A'), 'Cooper');
+  // A nickname player can still clear the name.
+  await name('wallet-D', 'Dee');
+  await name('wallet-D', '');
+  assert.equal(label('wallet-D'), null);
+});
+
+test('challenge by .skr: the friend sees it on home and in the inbox, plays it, the sender sees the result', async t => {
+  const s = setup(t);
+  const calls = [];
+  const invite = (gameId, address, body) => inviteFriend(s.db, gameId, address, body, s.clock(), origin, null, resolver(calls));
+  s.sqlite.prepare("INSERT INTO player_names VALUES('wallet-B','gabanna.skr',?,?)").run(Date.parse(s.clock()) + 86400000, Date.parse(s.clock()) + 3600000);
+  const mine = await s.finish(await s.start('wallet-A'), 'wallet-A', [true, true, false, true, false]);
+  // A name already on the board needs no mainnet lookup; case and the .skr suffix are normalized.
+  const sent = await invite(mine.id, 'wallet-A', {to:'Gabanna.SKR'});
+  assert.deepEqual(sent.friend, {address:'wallet-B', displayName:'gabanna.skr'});
+  assert.match(sent.url, /\/c\/[A-Z2-9]{6}$/);
+  assert.deepEqual(calls, []);
+  // Sending the same game again to the same friend is a no-op, not an error.
+  assert.equal((await invite(mine.id, 'wallet-A', {to:'gabanna.skr'})).code, sent.code);
+
+  const home = await hosted.home(s.db, 'wallet-B', s.clock());
+  assert.equal(home.incoming.length, 1);
+  same(home.incoming[0].from, {address:'wallet-A', displayName:'PlayerA', score:3, points:mine.points});
+  assert.equal(home.incoming[0].code, sent.code);
+  assert.equal(home.incoming[0].gameId, null);
+  assert.deepEqual((await hosted.home(s.db, 'wallet-A', s.clock())).incoming, []);
+  assert.equal((await inbox(s.db, 'wallet-B', s.clock())).incoming[0].code, sent.code);
+
+  // One open challenge per friend: a second game waits until the first is played.
+  const second = await s.finish(await s.start('wallet-A'), 'wallet-A', [true, true, true, true, true]);
+  await assert.rejects(invite(second.id, 'wallet-A', {to:'gabanna.skr'}), e => e.status === 409 && e.code === 'invite_open');
+
+  // The friend starts it: still on the home card (to resume), then gone once finished.
+  let theirs = await s.start('wallet-B', {challenge:sent.code});
+  assert.equal((await hosted.home(s.db, 'wallet-B', s.clock())).incoming[0].gameId, theirs.id);
+  theirs = await s.finish(theirs, 'wallet-B', [true, true, true, true, true]);
+  assert.deepEqual((await hosted.home(s.db, 'wallet-B', s.clock())).incoming, []);
+  const results = (await inbox(s.db, 'wallet-A', s.clock())).results;
+  assert.equal(results.length, 1);
+  assert.equal(results[0].address, 'wallet-B');
+  assert.equal(results[0].displayName, 'gabanna.skr');
+  assert.equal(results[0].beat, true);
+  assert.equal(results[0].ownPoints, mine.points);
+  assert.equal(results[0].code, sent.code);
+  // A friend who already took the challenge from its link can't be sent it again by name.
+  visit(s.sqlite, 'wallet-D', s.clock());
+  await s.finish(await s.start('wallet-D', {challenge:sent.code}), 'wallet-D', [false, false, false, false, false]);
+  await assert.rejects(invite(mine.id, 'wallet-A', {toAddress:'wallet-D'}), e => e.status === 409 && e.code === 'friend_played');
+  assert.equal((await inbox(s.db, 'wallet-A', s.clock())).results.find(r => r.address === 'wallet-D').beat, false);
+
+  // Now the next game can go to the same friend.
+  const again = await invite(second.id, 'wallet-A', {to:'gabanna.skr'});
+  assert.notEqual(again.code, sent.code);
+});
+
+test('challenge by .skr: mainnet lookup, players only, the board, errors and the daily limit', async t => {
+  const s = setup(t);
+  const calls = [];
+  const invite = (gameId, body, address = 'wallet-A') => inviteFriend(s.db, gameId, address, body, s.clock(), origin, null, resolver(calls));
+  const game = await s.finish(await s.start('wallet-A'), 'wallet-A', [true, false, true, false, true]);
+  // keepcalm.skr is not on the board yet: its mainnet owner has played, so it works.
+  assert.deepEqual((await invite(game.id, {to:'keepcalm.skr'})).friend, {address:'wallet-C', displayName:'keepcalm.skr'});
+  assert.deepEqual(calls, ['keepcalm.skr']);
+  await assert.rejects(invite(game.id, {to:'stranger.skr'}), e => e.status === 404 && e.code === 'friend_not_playing');
+  await assert.rejects(invite(game.id, {to:'nobody.skr'}), e => e.status === 404 && e.code === 'skr_not_found');
+  await assert.rejects(invite(game.id, {to:'.skr'}), e => e.status === 400 && e.code === 'invalid_skr');
+  await assert.rejects(invite(game.id, {to:'NoSuchNick'}), e => e.status === 404 && e.code === 'friend_not_found');
+  await assert.rejects(invite(game.id, {to:''}), e => e.status === 400 && e.code === 'invalid_friend');
+  await assert.rejects(invite(game.id, {to:'cooper.skr'}), e => e.status === 400 && e.code === 'own_invite');
+  // From the leaderboard: by wallet. A nickname on the board works too.
+  assert.deepEqual((await invite(game.id, {toAddress:'wallet-D'})).friend, {address:'wallet-D', displayName:null});
+  await assert.rejects(invite(game.id, {toAddress:'wallet-Q'}), e => e.code === 'friend_not_playing');
+  const daily = await s.finish(await s.start('wallet-B', {mode:'daily'}), 'wallet-B', [true, true, true, true, true]);
+  await assert.rejects(invite(daily.id, {to:'PlayerA'}, 'wallet-B'), e => e.code === 'not_challengeable');
+  const free = await s.finish(await s.start('wallet-B'), 'wallet-B', [true, true, true, true, true]);
+  assert.deepEqual((await invite(free.id, {to:'@PlayerA'}, 'wallet-B')).friend, {address:'wallet-A', displayName:'PlayerA'});
+
+  // Ten a day per sender; the eleventh waits for tomorrow.
+  const friends = Array.from({length:INVITES_PER_DAY}, (_, i) => 'friend-' + i);
+  friends.forEach(w => visit(s.sqlite, w, s.clock()));
+  const many = await s.finish(await s.start('wallet-C'), 'wallet-C', [true, true, true, true, true]);
+  for (const w of friends) await invite(many.id, {toAddress:w}, 'wallet-C');
+  await assert.rejects(invite(many.id, {toAddress:'wallet-D'}, 'wallet-C'), e => e.status === 429 && e.code === 'invite_limit');
+  s.state.now = '2026-12-13T10:00:01.000Z';
+  await invite(many.id, {toAddress:'wallet-D'}, 'wallet-C');
+
+  // After seven days the challenge leaves the friend's home screen.
+  assert.equal((await hosted.home(s.db, 'wallet-D', s.clock())).incoming.length, 2);
+  s.state.now = '2026-12-20T10:00:01.000Z';
+  assert.deepEqual((await hosted.home(s.db, 'wallet-D', s.clock())).incoming, []);
 });

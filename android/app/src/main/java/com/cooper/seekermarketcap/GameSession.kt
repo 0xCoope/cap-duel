@@ -3,8 +3,10 @@ package com.cooper.seekermarketcap
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.util.UUID
 
@@ -33,6 +35,14 @@ internal class GameSession(
     var sentChallenges by mutableStateOf<List<Challenge>?>(null); private set
     /** Badges first earned in the game that just ended, shown once on its result. */
     var freshBadges by mutableStateOf<List<String>>(emptyList()); private set
+    /** A note under the "Use my Seeker ID name" button: why the wallet's name couldn't be used. */
+    var seekerNote by mutableStateOf<String?>(null); private set
+    /** The finished game being sent to a friend by name, the error to show, and who got it. */
+    var inviting by mutableStateOf<Match?>(null); private set
+    var inviteError by mutableStateOf<String?>(null); private set
+    var invited by mutableStateOf<Friend?>(null); private set
+    /** A player picked on the leaderboard: the next finished game goes to them. */
+    var rivalTarget by mutableStateOf<Friend?>(null); private set
     private var profileFrom = View.Home
     private var reviewFrom = View.Profile
     val navigationRoot: View
@@ -132,14 +142,59 @@ internal class GameSession(
     fun acceptChallenge() {
         val open = challenge ?: return
         if (home?.active != null) { play(); return }
+        run { beginChallenge(open) }
+    }
+    private suspend fun beginChallenge(open: Challenge) {
         val slot = "challenge/" + open.code
         val key = startKeys.getOrPut(slot) { UUID.randomUUID().toString() }
+        try { showGame(api.start(key, "free", open.kind, open.code)); startKeys.remove(slot) }
+        catch (e: MarketFailure) {
+            if (e.status !in setOf(404, 409, 410)) throw e
+            issue = e.explanation ?: "This challenge can’t be played."
+            challenge = runCatching { api.challenge(open.code) }.getOrNull() ?: open
+        }
+    }
+    /** "Play" on a challenge a friend sent by name: straight into its five duels (or back into your game). */
+    fun playIncoming(item: IncomingChallenge) {
+        if (busy) return
+        if (item.gameId != null || home?.active != null) { play(); return }
+        view = View.Challenge
+        challenge = null
         run {
-            try { showGame(api.start(key, "free", open.kind, open.code)); startKeys.remove(slot) }
-            catch (e: MarketFailure) {
-                if (e.status !in setOf(404, 409, 410)) throw e
-                issue = e.explanation ?: "This challenge can’t be played."
-                challenge = runCatching { api.challenge(open.code) }.getOrNull() ?: open
+            val open = api.challenge(item.code)
+            challenge = open
+            if (open.playedGameId == null && !open.expired && !open.own) beginChallenge(open)
+        }
+    }
+    /** "Challenge" on another player's profile: play a Classic game, then send it to them. */
+    fun challengePlayer(friend: Friend) {
+        if (busy || friend.address == address) return
+        rivalTarget = friend
+        play("free", "classic")
+    }
+    fun forgetRival() { rivalTarget = null }
+    /** Opens the "Challenge a friend" sheet for a finished free game. */
+    fun openInvite(match: Match) {
+        if (busy || !match.challengeable) return
+        inviting = match; inviteError = null; invited = null
+    }
+    fun closeInvite() { if (!busy) { inviting = null; inviteError = null; invited = null } }
+    /** Sends the game to a friend by .skr name ([name]) or by wallet ([toAddress]). Errors stay in the sheet. */
+    fun sendInvite(match: Match, name: String? = null, toAddress: String? = null) {
+        if (busy || !match.challengeable) return
+        if (toAddress == null && name.isNullOrBlank()) { inviting = match; inviteError = "Enter your friend’s .skr name."; return }
+        inviting = match; inviteError = null; invited = null
+        run {
+            try {
+                val (link, friend) = api.inviteFriend(match.id, name?.trim(), toAddress)
+                game = game?.takeIf { it.id == match.id }?.copy(challengeCode = link.code) ?: game
+                if (friend.address == rivalTarget?.address) rivalTarget = null
+                invited = friend
+            } catch (e: MarketFailure) {
+                if (e.status == 401) throw e
+                inviteError = e.explanation ?: "Couldn’t send the challenge. Try again."
+            } catch (e: java.io.IOException) {
+                inviteError = "Couldn’t reach the game server. Try again."
             }
         }
     }
@@ -176,7 +231,7 @@ internal class GameSession(
             if (next.phase == "result" && (next.daily || next.endless)) try { recordVisit() } catch (e: java.io.IOException) { }
         }
     }
-    fun goHome() { if (!busy) { view = View.Home; run { recordVisit() } } }
+    fun goHome() { if (!busy) { view = View.Home; rivalTarget = null; run { recordVisit() } } }
     /** The countdown reached 00:00 UTC: a new Daily Duel is waiting. */
     fun dayTurned() { if (view == View.Home) run { recordVisit() } }
     /** Sound, vibration, reminder and sign out, opened from your own profile. */
@@ -206,6 +261,34 @@ internal class GameSession(
             if (id == address) sentChallenges = api.sentChallenges()
         }
     }
+    /** Makes the .skr the wallet shared at sign-in the player's name, quietly; a failure leaves the name as it was. */
+    fun adoptSeekerName(label: String) {
+        scope.launch {
+            snapshotFlow { home }.first { it != null }
+            if (home?.player?.displayName.equals(label, ignoreCase = true)) return@launch
+            try { applyName(api.setDisplayName(label)) }
+            catch (e: CancellationException) { throw e }
+            catch (e: Exception) { /* Not a verified Seeker ID, or offline: keep the current name. */ }
+        }
+    }
+    private fun applyName(updated: Player) {
+        if (player?.address == address) player = updated
+        home = home?.copy(player = updated)
+    }
+    /** "Use my Seeker ID name": asks the wallet for the account's .skr label and claims it. */
+    fun useSeekerId(read: suspend () -> Result<String?>) {
+        if (busy || player?.address != address) return
+        seekerNote = null
+        run {
+            val label = read().getOrElse { seekerNote = it.message; return@run }
+            if (label == null) { seekerNote = "Your wallet didn’t share a .skr name. Type it in instead."; editingName = true; return@run }
+            try { applyName(api.setDisplayName(label)) }
+            catch (e: MarketFailure) {
+                if (e.status == 401) throw e
+                seekerNote = e.explanation ?: "Couldn’t confirm $label. Try again."
+            }
+        }
+    }
     fun editName(open: Boolean) {
         if (busy || player?.address != address) return
         nameError = null
@@ -217,9 +300,7 @@ internal class GameSession(
         nameError = null
         run {
             try {
-                val updated = api.setDisplayName(value.trim())
-                player = updated
-                home = home?.copy(player = updated)
+                applyName(api.setDisplayName(value.trim()))
                 editingName = false
             } catch (e: MarketFailure) {
                 if (e.status == 401) throw e

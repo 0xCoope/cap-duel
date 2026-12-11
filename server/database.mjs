@@ -97,10 +97,18 @@ export const stageTwoSql = `
   CREATE INDEX endless_board ON games(kind, finished, address, score);
 `;
 
+// Same steps as hosted/drizzle/0004_skr_invites.sql: challenges sent to a friend by name.
+export const invitesSql = `
+  CREATE TABLE challenge_invites (code TEXT NOT NULL REFERENCES duel_challenges(code), from_address TEXT NOT NULL, to_address TEXT NOT NULL, created TEXT NOT NULL, PRIMARY KEY (code, to_address));
+  CREATE INDEX invite_inbox ON challenge_invites(to_address, created);
+  CREATE INDEX invite_sender ON challenge_invites(from_address, created);
+`;
+
 function migrate(db) {
   const columns = () => new Set(db.prepare('PRAGMA table_info(games)').all().map(column => column.name));
-  for (const [column, sql] of [['mode', upgradeSql], ['kind', stageTwoSql]]) {
-    if (columns().has(column)) continue;
+  const tables = () => new Set(db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map(row => row.name));
+  for (const [column, sql] of [['mode', upgradeSql], ['kind', stageTwoSql], ['challenge_invites', invitesSql]]) {
+    if (columns().has(column) || tables().has(column)) continue;
     db.exec('BEGIN');
     try { db.exec(sql); db.exec('COMMIT'); }
     catch (error) { db.exec('ROLLBACK'); throw error; }

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Debug builds only: lets QA run the hourly challenge check from adb
+     (adb shell am broadcast -n com.cooper.capduel/com.cooper.seekermarketcap.ChallengeReceiver). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <application>
+        <receiver android:name="com.cooper.seekermarketcap.ChallengeReceiver" android:exported="true"
+            tools:replace="android:exported" />
+    </application>
+</manifest>

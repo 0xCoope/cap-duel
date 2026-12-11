@@ -64,6 +64,14 @@ private fun Modifier.mat() = drawBehind {
                         onDispose { lifecycle.removeObserver(observer) }
                     }
                     LaunchedEffect(game.home) { game.home?.let { PlayerSnapshot.save(context, it) } }
+                    LaunchedEffect(game) { ChallengeAlerts.schedule(context.applicationContext) }
+                    // The Seeker ID the wallet shared at sign-in becomes the player's name.
+                    val seekerName by auth.seekerName.collectAsState()
+                    LaunchedEffect(seekerName, game) {
+                        val label = seekerName ?: return@LaunchedEffect
+                        game.adoptSeekerName(label)
+                        auth.seekerName.value = null
+                    }
                     // A challenge link opens its challenge once the first visit has loaded.
                     val link by DeepLinks.challenge.collectAsState()
                     LaunchedEffect(link, game) {

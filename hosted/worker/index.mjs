@@ -4,10 +4,10 @@ import {authenticate, session, newChallenge, visit, logout, updateName, refreshN
 import {home, getGame, startGame, nextQuestion, answerGame, review, profile, leaderboard, history} from './game.mjs';
 import {enrichSnapshot, marketSource} from './markets.mjs';
 import {cutover} from './cutover.mjs';
-import {challengePage, challengeView, createChallenge, myChallenges} from './challenges.mjs';
+import {challengePage, challengeView, createChallenge, inbox, inviteFriend, myChallenges} from './challenges.mjs';
 import {readBody} from './request.mjs';
 
-const release = '0.8.0';
+const release = '0.9.0';
 const HINTS_CRON = '*/15 * * * *';
 // The public origin is bound into every Sign In With Solana message, so it comes from config.
 const originOf = (env, url) => (env.PUBLIC_ORIGIN || url.origin).replace(/\/$/,'');
@@ -59,6 +59,7 @@ async function api(request, env, ctx, url, db) {
     return profile(db,address,clock());
   }
   if (path === '/v1/me' && method === 'GET') return home(db,address,now);
+  if (path === '/v1/inbox' && method === 'GET') return inbox(db,address,now);
   if (path === '/v1/leaderboard' && method === 'GET') {
     return leaderboard(db,address,url.searchParams.get('period') ?? 'week',now,pagination(url.searchParams),url.searchParams.get('genesis') === '1');
   }
@@ -81,7 +82,11 @@ async function api(request, env, ctx, url, db) {
       const at = clock();
       await visit(db,address,at);
       if (parts.length === 2) return startGame(db,marketSource(db,env,clock),address,body.requestId,clock,body.mode,body.kind,body.challenge);
-      if (parts.length === 4 && action === 'challenge') return createChallenge(db,id,address,at,originOf(env,url));
+      if (parts.length === 4 && action === 'challenge') {
+        // {to:"name.skr"} or {toAddress} sends it to a friend; an empty body only makes the link.
+        if (body.to != null || body.toAddress != null) return inviteFriend(db,id,address,body,at,originOf(env,url),env.SOLANA_RPC_URL);
+        return createChallenge(db,id,address,at,originOf(env,url));
+      }
       if (parts.length === 4 && action === 'answer') return answerGame(db,id,address,body,at);
       if (parts.length === 4 && action === 'next') return nextQuestion(db,id,address,body.index,at);
     }
