@@ -163,36 +163,40 @@ export function skrLabel(value) {
   catch { throw fail(400,'invalid_skr','Enter a valid .skr domain.'); }
 }
 
+const owns = (proof, address, time) => proof?.owner === address && expiryOf(proof) > time;
+
 /**
  * Sets the caller's public name: a nickname, or a .skr domain the wallet owns on mainnet.
- * A verified .skr is the player's Seeker ID. A Seeker has one, so once verified it stays:
- * no nickname, no blank, no other .skr. Saving the same .skr again is fine.
+ * A verified .skr is the player's Seeker ID (profiles.seeker_id). A Seeker has one, so no other
+ * .skr takes its place while the wallet still owns it. Since 0.9.1 the player may hide it behind
+ * a nickname (or the wallet address) for privacy, and switch back to it whenever they like.
  */
 export async function updateName(db, address, value, now, rpcUrl, resolve = lookup) {
   if (typeof value !== 'string') throw fail(400,'invalid_name','Enter a nickname or your .skr domain.');
   let label = value.trim();
   const time = Date.parse(now);
-  const skr = label.toLowerCase().endsWith('.skr');
-  const held = await sql(db,'SELECT label FROM player_names WHERE address=? AND valid_until>?',address,time).first();
-  if (held && !(skr && skrLabel(label) === held.label)) {
-    throw fail(409,'skr_locked',`Your name is your Seeker ID, ${held.label}. It stays with your wallet.`);
-  }
   if (!label) {
     await sql(db,'DELETE FROM player_names WHERE address=?',address).run();
     return;
   }
   const upsert = `ON CONFLICT(address) DO UPDATE SET
     label=excluded.label,valid_until=excluded.valid_until,next_check=excluded.next_check`;
-  if (skr) {
+  if (label.toLowerCase().endsWith('.skr')) {
     label = skrLabel(label);
+    const own = (await sql(db,'SELECT seeker_id FROM profiles WHERE address=?',address).first())?.seeker_id;
+    if (own && own !== label && owns(await resolve(own,rpcUrl),address,time)) {
+      throw fail(409,'skr_locked',`Your Seeker ID is ${own}. You can switch back to it or use a nickname.`);
+    }
     const proof = await resolve(label,rpcUrl);
-    if (!proof || proof.owner !== address || expiryOf(proof) <= time) {
+    if (!owns(proof,address,time)) {
       throw fail(422,'skr_not_owned','This .skr domain does not belong to the connected wallet.');
     }
     await db.batch([
       sql(db,'DELETE FROM player_names WHERE label=? AND address<>?',label,address),
+      sql(db,'UPDATE profiles SET seeker_id=NULL WHERE seeker_id=? AND address<>?',label,address),
       sql(db,`INSERT INTO player_names(address,label,valid_until,next_check) VALUES(?,?,?,?) ${upsert}`,
         address,label,...validity(proof,time)),
+      sql(db,'UPDATE profiles SET seeker_id=? WHERE address=?',label,address),
     ]);
     return;
   }
@@ -216,11 +220,15 @@ export async function refreshNames(db, now, rpcUrl) {
   await Promise.all(results.map(async ({address,label}) => {
     let proof;
     try { proof = await lookup(label,rpcUrl); } catch { return; }
-    if (proof?.owner === address && expiryOf(proof) > time) {
+    if (owns(proof,address,time)) {
       await sql(db,`UPDATE player_names SET valid_until=?, next_check=? WHERE address=? AND label=? AND next_check=?`,
         ...validity(proof,time),address,label,lease).run();
     } else {
-      await sql(db,'DELETE FROM player_names WHERE address=? AND label=? AND next_check=?',address,label,lease).run();
+      await db.batch([
+        sql(db,'UPDATE profiles SET seeker_id=NULL WHERE address=? AND seeker_id=? AND EXISTS(SELECT 1 FROM player_names WHERE address=? AND label=? AND next_check=?)',
+          address,label,address,label,lease),
+        sql(db,'DELETE FROM player_names WHERE address=? AND label=? AND next_check=?',address,label,lease),
+      ]);
     }
   }));
 }

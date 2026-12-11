@@ -57,6 +57,13 @@ export async function profile(db, address, now) {
   return response;
 }
 
+/** The caller's own profile, which also says whether they hide their Seeker ID behind another name. */
+export async function ownProfile(db, address, now) {
+  const [player, row] = await Promise.all([profile(db,address,now),
+    db.prepare('SELECT seeker_id FROM profiles WHERE address=?').bind(address).first()]);
+  return {...player, skrHidden: !!row?.seeker_id && player.displayName !== row.seeker_id};
+}
+
 async function ownGame(db,id,address) {
   const row = await db.prepare('SELECT * FROM games WHERE id=? AND address=?').bind(id,address).first();
   if (!row) throw notFound();
@@ -93,7 +100,7 @@ export async function getGame(db,id,address,now) {
 export async function home(db,address,now) {
   const key = snapshotKey(now);
   const [player,standing,active,daily,latest,incoming] = await Promise.all([
-    profile(db,address,now),weekly(db,address,now),db.prepare(activeSql).bind(address).first(),
+    ownProfile(db,address,now),weekly(db,address,now),db.prepare(activeSql).bind(address).first(),
     db.prepare(dailyGameSql).bind(address,key).first(),db.prepare(showcaseSql).first(),incomingChallenges(db,address,now)
   ]);
   let activeGame = null;

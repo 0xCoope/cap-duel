@@ -199,30 +199,61 @@ const skrOwners = {'gabanna.skr':'wallet-B', 'keepcalm.skr':'wallet-C', 'cooper.
   'stranger.skr':'wallet-Z'};
 const resolver = calls => async name => { calls?.push(name); return skrOwners[name] ? {owner:skrOwners[name], expiresAt:null} : null; };
 
-test('a verified .skr is the player\'s Seeker ID and stays: no nickname, blank or other .skr instead', async t => {
+test('a verified .skr is the player\'s Seeker ID: it can hide behind a nickname and come back, never swap for another .skr', async t => {
   const s = setup(t);
   const name = (address, value) => updateName(s.db, address, value, s.clock(), null, resolver());
   const label = address => s.sqlite.prepare('SELECT label FROM player_names WHERE address=?').get(address)?.label ?? null;
+  const seekerId = address => s.sqlite.prepare('SELECT seeker_id FROM profiles WHERE address=?').get(address)?.seeker_id ?? null;
+  const own = async address => hosted.ownProfile(s.db, address, s.clock());
   await name('wallet-A', 'PlayerA2');
   assert.equal(label('wallet-A'), 'PlayerA2');
+  assert.equal((await own('wallet-A')).skrHidden, false);
   await name('wallet-A', '  Cooper.SKR ');
   assert.equal(label('wallet-A'), 'cooper.skr');
-  await assert.rejects(name('wallet-A', 'Cooper'), e => e.status === 409 && e.code === 'skr_locked' && /cooper\.skr/.test(e.message));
-  await assert.rejects(name('wallet-A', ''), e => e.code === 'skr_locked');
-  await assert.rejects(name('wallet-A', 'gabanna.skr'), e => e.code === 'skr_locked');
-  await assert.rejects(name('wallet-A', 'cooper2.skr'), e => e.code === 'skr_locked');
-  await name('wallet-A', 'COOPER.skr');
-  assert.equal(label('wallet-A'), 'cooper.skr');
-  // A player without a Seeker ID can't claim someone else's .skr.
-  await assert.rejects(name('wallet-D', 'gabanna.skr'), e => e.status === 422 && e.code === 'skr_not_owned');
-  // Once the domain is no longer verified (the refresh dropped its validity), the lock lifts.
-  s.sqlite.prepare('UPDATE player_names SET valid_until=? WHERE address=?').run(Date.parse(s.clock()) - 1, 'wallet-A');
+  assert.equal(seekerId('wallet-A'), 'cooper.skr');
+  assert.equal((await own('wallet-A')).skrHidden, false);
+  // Privacy (0.9.1): the Seeker ID hides behind a nickname or the wallet address, and the profile says so.
   await name('wallet-A', 'Cooper');
   assert.equal(label('wallet-A'), 'Cooper');
+  assert.equal(seekerId('wallet-A'), 'cooper.skr');
+  assert.equal((await own('wallet-A')).skrHidden, true);
+  assert.equal((await own('wallet-A')).displayName, 'Cooper');
+  assert.equal((await hosted.profile(s.db, 'wallet-A', s.clock())).skrHidden, undefined);
+  await name('wallet-A', '');
+  assert.equal(label('wallet-A'), null);
+  assert.equal((await own('wallet-A')).skrHidden, true);
+  // No other .skr while the wallet still owns its Seeker ID, not even one it also owns.
+  await assert.rejects(name('wallet-A', 'cooper2.skr'), e => e.status === 409 && e.code === 'skr_locked' && /cooper\.skr/.test(e.message));
+  await assert.rejects(name('wallet-A', 'gabanna.skr'), e => e.code === 'skr_locked');
+  // Switching back is always allowed and re-checked on mainnet.
+  await name('wallet-A', 'COOPER.skr');
+  assert.equal(label('wallet-A'), 'cooper.skr');
+  assert.equal((await own('wallet-A')).skrHidden, false);
+  // A player without a Seeker ID can't claim someone else's .skr.
+  await assert.rejects(name('wallet-D', 'gabanna.skr'), e => e.status === 422 && e.code === 'skr_not_owned');
+  // Once the wallet no longer owns its Seeker ID, it may verify the .skr it owns now.
+  delete skrOwners['cooper.skr'];
+  try {
+    await name('wallet-A', 'cooper2.skr');
+    assert.equal(seekerId('wallet-A'), 'cooper2.skr');
+  } finally { skrOwners['cooper.skr'] = 'wallet-A'; }
   // A nickname player can still clear the name.
   await name('wallet-D', 'Dee');
   await name('wallet-D', '');
   assert.equal(label('wallet-D'), null);
+});
+
+test('a player who hides their .skr can\'t be found by it; their nickname still works', async t => {
+  const s = setup(t);
+  const calls = [];
+  const find = (address, to) => friendFor(s.db, address, {to}, s.clock(), null, resolver(calls));
+  await updateName(s.db, 'wallet-B', 'gabanna.skr', s.clock(), null, resolver());
+  assert.equal((await find('wallet-A', 'gabanna.skr')).friend.address, 'wallet-B');
+  await updateName(s.db, 'wallet-B', 'Gaby', s.clock(), null, resolver());
+  await assert.rejects(find('wallet-A', 'gabanna.skr'), e => e.status === 404 && e.code === 'friend_not_playing' && /hasn’t played/.test(e.message));
+  assert.equal((await find('wallet-A', 'Gaby')).friend.address, 'wallet-B');
+  // A Seeker who never showed their .skr hasn't hidden it: mainnet still finds them.
+  assert.equal((await find('wallet-A', 'keepcalm.skr')).friend.address, 'wallet-C');
 });
 
 test('challenge by .skr: the friend sees it on home and in the inbox, plays it, the sender sees the result', async t => {

@@ -107,11 +107,17 @@ export const invitesSql = `
 // Same step as hosted/drizzle/0005_badges.sql: the badges last worked out for a player, for the leaderboard.
 export const badgesSql = 'ALTER TABLE profiles ADD COLUMN badges TEXT;';
 
+// Same steps as hosted/drizzle/0006_seeker_id.sql: the verified .skr, kept while a nickname is shown.
+export const seekerIdSql = `
+  ALTER TABLE profiles ADD COLUMN seeker_id TEXT;
+  UPDATE profiles SET seeker_id = (SELECT label FROM player_names n WHERE n.address = profiles.address AND n.label LIKE '%.skr');
+`;
+
 function migrate(db) {
   const columns = () => new Set([...db.prepare('PRAGMA table_info(games)').all(), ...db.prepare('PRAGMA table_info(profiles)').all()]
     .map(column => column.name));
   const tables = () => new Set(db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map(row => row.name));
-  for (const [column, sql] of [['mode', upgradeSql], ['kind', stageTwoSql], ['challenge_invites', invitesSql], ['badges', badgesSql]]) {
+  for (const [column, sql] of [['mode', upgradeSql], ['kind', stageTwoSql], ['challenge_invites', invitesSql], ['badges', badgesSql], ['seeker_id', seekerIdSql]]) {
     if (columns().has(column) || tables().has(column)) continue;
     db.exec('BEGIN');
     try { db.exec(sql); db.exec('COMMIT'); }

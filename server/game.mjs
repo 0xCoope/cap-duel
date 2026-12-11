@@ -252,7 +252,10 @@ export function home(db,address,now) {
   const current=active(db,address);
   const key=snapshotKey(now);
   const daily=db.prepare(dailyGameSql).get(address,key);
-  return {profile:profile(db,address,now),weekly:weekly(db,address,now),activeGame:current?viewGame(db,current,now):null,
+  const own=profile(db,address,now);
+  const seekerId=db.prepare('SELECT seeker_id FROM profiles WHERE address=?').get(address)?.seeker_id;
+  // Same as the hosted ownProfile: whether the player hides their Seeker ID behind another name.
+  return {profile:{...own,skrHidden:!!seekerId && own.displayName!==seekerId},weekly:weekly(db,address,now),activeGame:current?viewGame(db,current,now):null,
     daily:dailySummary(key,daily,daily?.finished ? weekly(db,address,now,'day') : null,db.prepare(dailyPlayersSql).get(key).n),
     // Challenges by name live only on the hosted server; the LAN gateway has none to show.
     showcase:showcaseFrom(db.prepare(showcaseSql).get()),incoming:[]};

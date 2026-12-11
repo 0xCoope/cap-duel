@@ -111,7 +111,10 @@ async function findFriend(db, {to, toAddress} = {}, now, rpcUrl, resolve) {
   if (!proof?.owner || (proof.expiresAt != null && Number(proof.expiresAt) * 1000 <= time)) {
     throw new ApiError(404, 'skr_not_found', `${name} is not a registered .skr name.`);
   }
-  const player = await db.prepare('SELECT address FROM profiles WHERE address=?').bind(proof.owner).first();
+  // A player who hides their Seeker ID behind a nickname can't be found by it (0.9.1, privacy):
+  // the answer is the same as for a .skr that has never played.
+  const player = await db.prepare(`SELECT address FROM profiles p WHERE address=? AND (seeker_id IS NULL OR seeker_id<>?
+    OR EXISTS(SELECT 1 FROM player_names n WHERE n.address=p.address AND n.label=p.seeker_id))`).bind(proof.owner, name).first();
   if (!player) throw new ApiError(404, 'friend_not_playing', `${name} hasn’t played Cap Duel yet. Send them a link instead.`);
   return {address:proof.owner, label:name};
 }

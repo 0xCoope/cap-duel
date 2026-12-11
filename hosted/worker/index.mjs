@@ -1,7 +1,7 @@
 import {landingPage,privacyPage,termsPage,iconResponse} from './site.mjs';
 import {ApiError, pagination} from '../../server/util.mjs';
 import {authenticate, session, newChallenge, visit, logout, updateName, refreshNames, refreshGenesis} from './identity.mjs';
-import {home, getGame, startGame, nextQuestion, answerGame, review, profile, leaderboard, history} from './game.mjs';
+import {home, getGame, startGame, nextQuestion, answerGame, review, profile, ownProfile, leaderboard, history} from './game.mjs';
 import {enrichSnapshot, marketSource} from './markets.mjs';
 import {cutover} from './cutover.mjs';
 import {challengePage, challengeView, createChallenge, friendFor, inbox, inviteFriend, myChallenges} from './challenges.mjs';
@@ -56,7 +56,7 @@ async function api(request, env, ctx, url, db) {
   }
   if (path === '/v1/me/name' && method === 'POST') {
     await updateName(db,address,(await jsonBody(request)).displayName,now,env.SOLANA_RPC_URL);
-    return profile(db,address,clock());
+    return ownProfile(db,address,clock());
   }
   if (path === '/v1/me' && method === 'GET') return home(db,address,now);
   if (path === '/v1/inbox' && method === 'GET') return inbox(db,address,now);
