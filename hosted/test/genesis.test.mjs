@@ -25,7 +25,7 @@ test('Seeker Genesis badge: checked at most daily, retried sooner after an RPC f
   assert.equal(await refreshGenesis(db, 'seeker-owner', ms + 86400001, null, check), null);
   assert.equal((await profile(db, 'seeker-owner', now)).genesis, true);
   broken = false; owns = false;
-  assert.equal(await refreshGenesis(db, 'seeker-owner', ms + 86400001 + 4 * 3600000 + 1, null, check), false);
+  assert.equal(await refreshGenesis(db, 'seeker-owner', ms + 86400001 + 3600000 + 1, null, check), false);
   assert.equal((await profile(db, 'seeker-owner', now)).genesis, false);
 });
 
@@ -39,5 +39,19 @@ test('Seeker Genesis check moves to the next mainnet RPC when one refuses', asyn
   const check = async () => { if (++calls === 1) throw new Error('HTTP error (403): Forbidden'); return true; };
   assert.equal(await refreshGenesis(db, 'seeker-owner', Date.parse(now), null, check), true);
   assert.equal(calls, 2);
+  assert.equal((await profile(db, 'seeker-owner', now)).genesis, true);
+});
+
+test('Seeker Genesis check asks again when a node has no Token-2022 index', async t => {
+  const sqlite = openDB(':memory:');
+  t.after(() => sqlite.close());
+  const db = d1(sqlite);
+  const now = '2026-12-11T19:00:00.000Z';
+  visit(sqlite, 'seeker-owner', now);
+  let calls = 0;
+  const unindexed = () => Object.assign(new Error('TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb excluded from account secondary indexes'), {context:{__code:-32010}});
+  const check = async () => { if (++calls <= 3) throw unindexed(); return true; };
+  assert.equal(await refreshGenesis(db, 'seeker-owner', Date.parse(now), null, check), true);
+  assert.equal(calls, 4);
   assert.equal((await profile(db, 'seeker-owner', now)).genesis, true);
 });

@@ -121,12 +121,21 @@ export async function logout(db, authorization) {
   return {ok:true};
 }
 
+// A public RPC balances requests across nodes, and some of Pocket's nodes leave
+// Token-2022 out of their indexes (JSON-RPC error -32010), so the Genesis check
+// failed on about half the calls and holders went without the badge (11 Dec).
+// Another node usually answers, so that error is retried on the same endpoint.
+const unindexedTries = 6;
+const unindexed = e => e?.context?.__code === -32010 || /excluded from account secondary indexes/.test(e?.message ?? '');
+
 // A null answer is an answer; only a failed request moves on to the next endpoint.
 async function onMainnet(rpcUrl, ask) {
   let error;
   for (const url of rpcUrl ? [rpcUrl, ...publicRpcs] : publicRpcs) {
-    try { return await ask(createSolanaRpc(url), {abortSignal:AbortSignal.timeout(4000)}); }
-    catch (e) { error = e; }
+    for (let attempt = 1; attempt <= unindexedTries; attempt++) {
+      try { return await ask(createSolanaRpc(url), {abortSignal:AbortSignal.timeout(4000)}); }
+      catch (e) { error = e; if (!unindexed(e)) break; }
+    }
   }
   throw error;
 }
@@ -227,8 +236,8 @@ export async function refreshGenesis(db, address, nowMs, rpcUrl, check = hasSeek
     await sql(db,'UPDATE profiles SET genesis=? WHERE address=?',owns ? 1 : 0,address).run();
     return owns;
   } catch {
-    // Retry in about four hours rather than tomorrow.
-    await sql(db,'UPDATE profiles SET genesis_checked=? WHERE address=?',nowMs - dayMs + 4 * 3600000,address).run();
+    // Retry in about an hour rather than tomorrow.
+    await sql(db,'UPDATE profiles SET genesis_checked=? WHERE address=?',nowMs - dayMs + 3600000,address).run();
     return null;
   }
 }
