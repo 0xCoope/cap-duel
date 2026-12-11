@@ -5,7 +5,7 @@
 - **Download APK:** [latest release](https://github.com/0xCoope/cap-duel/releases/latest) (`cap-duel.apk`, Android 8.0+)
 - **Solana dApp Store:** live since 10 Dec 2026 as `com.cooper.capduel`. On a Seeker, search **Cap Duel** in the dApp Store or open `solanadappstore://details?id=com.cooper.capduel`.
 - **Website:** [cap-duel.cap-duel-hosted.workers.dev](https://cap-duel.cap-duel-hosted.workers.dev) · [Privacy Policy](https://cap-duel.cap-duel-hosted.workers.dev/privacy) · [Terms of Use](https://cap-duel.cap-duel-hosted.workers.dev/terms)
-- **Demo video:** _link added after upload_
+- **Demo video (1:24, recorded on a Seeker):** https://youtu.be/lWYHfzBbzGI
 - **Live API:** [health check](https://cap-duel.cap-duel-hosted.workers.dev/health)
 - **Network:** wallet sign-in uses **Solana devnet** (`solana:devnet`). Signing in and playing never sends a transaction and costs no SOL. Seeker ID (`.skr`) names and Seeker Genesis Token ownership are read from Solana **mainnet**.
 
