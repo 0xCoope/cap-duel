@@ -332,7 +332,8 @@ Sound and haptics have separate switches in Profile → Feel, persisted.
 - **Round Pips:** five 19×27dp mini cards. Played rounds are yellow with a Check or red with a Close, the current round is a card back with a yellow frame, and future rounds are card backs at 45% alpha with a mat-line frame.
 - **Card Back:** mat-deep with a mat-line lattice, a foil edge, an inset frame (yellow by default) and a CD monogram in CardFace.
 - **Endless counter:** replaces the pips in Endless: "ROUND" in LabelFace and the number in CardFace 26sp signal. The points slot shows the run ("3 IN A ROW").
-- **Mode tiles** (Home, under the Daily Duel): two half-width paper cards, "Meme only" with a pink MEME plate and "Endless" with a teal ∞ plate, title and one line.
+- **Mode tiles** (Home, under the Daily Duel): two half-width paper cards with cover art on top, then the title and two lines. Meme only: two thick coins with the real BONK and WIF logos from CoinGecko, leaning on each other over a dark shadow (flat color, ink outlines). Endless: a glossy infinity tube, cyan → blue → violet → hot orange, with a highlight and a soft shadow (`ModeArt.kt`).
+- **Daily Duel mark** (Home, Daily Duel panel): a comic VS burst. Red/orange/yellow jagged blast, halftone dots, speed lines, two shooting stars, the letters V (red) and S (blue into red) in CardFace with an ink outline and drop.
 - **Fanned Hand:** five 78×108dp mini logo cards fanned at 8° steps from a bottom pivot, with the middle card on top. The line-up is fixed by the server (`showcaseIds`): SOL, SKR, ETH (centre), BTC, PEPE.
 
 ### Cards / Containers
@@ -343,8 +344,8 @@ Sound and haptics have separate switches in Profile → Feel, persisted.
 - **Wallet avatar:** a 5×5 mirrored identicon in ink on a plate picked from the wallet address: signal, teal, pink, foil, bronze or paper-shade.
 - **History row:** Daily tag and date, five 18dp round squares (signal with Check, red with Close, paper-shade with a foil edge if not played), then score in CardFace and points in LabelFace.
 - **Invite panel** (Leaderboard, while fewer than 10 players): "Bring a rival", one line, and the yellow "Invite a friend" (Android share sheet with the site link).
-- **Badge medal:** a 54×66dp mini card with a 9dp corner and a 1.5dp ink ring, a colored plate (teal, signal, pink, bronze, foil or mat) and a short mark in CardFace (1ST, 5/5, ×2, MEME, VS…). Locked badges are paper-shade with a foil ring, a "?" and 55% alpha. The profile prints all 11 in rows of four; tapping one shows how to earn it.
-- **New badge panel** (result): a PaperPanel with a signal edge, a "New badge" tag, a 46dp medal, the title and how it was earned.
+- **Badge pins** (`BadgeArt.kt`): every badge is an enamel pin with its own die-cut silhouette on a 100-unit grid, a colored plate, a 4.5u ink rim, an inner white shine and a soft drop shadow. First duel: teal coin "1". Perfect 5: signal star "5". On fire: pink flame with a signal core. Streak 3 / 7: bronze / silver shield. Podium: mat hexagon with silver-gold-bronze steps. Meme lord: pink crown with signal jewels. Quick draw: teal rounded tile with a white bolt. Endless 10: mat ticket with a signal ∞. Rival: red scalloped seal "VS". Seeker Genesis: holographic cut gem. Locked: the same silhouette in paper-shade with a foil rim and a "?". One drawing serves the profile (56dp, rows of four), the result panel (52dp), leaderboard rows (24dp, up to three) and the shared player card.
+- **New badge panel** (result): a PaperPanel with a signal edge, a "New badge" tag, a 52dp pin, the title and how it was earned.
 - **Rival panel** (challenge result, first on the page): the headline "You win the challenge!" / "@name wins this one" / "It's a tie", then you and the sender with score and points; signal edge for a win, red for a loss.
 - **Next duel line:** Calendar glyph, "NEXT DUEL IN" in LabelFace and the time in CardFace 18sp (ink on paper, signal on the mat). It ticks each minute and refreshes Home when 00:00 UTC passes.
 

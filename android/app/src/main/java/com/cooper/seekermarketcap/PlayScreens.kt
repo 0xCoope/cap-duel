@@ -138,7 +138,7 @@ internal fun dailyStanding(daily: DailyInfo?): String? {
 @Composable private fun DailyPanel(daily: DailyInfo, nextDuel: String?) {
     PaperPanel {
         Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            CardBack(Modifier.size(58.dp, 82.dp).graphicsLayer { rotationZ = -5f }, monogram = 20.sp)
+            VsBurst(Modifier.graphicsLayer { rotationZ = -4f })
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text("Daily Duel", style = MaterialTheme.typography.headlineSmall, color = Ink.ink)
                 Text("${todayLabel()} · the same five duels for every player", style = MaterialTheme.typography.bodySmall,

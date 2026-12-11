@@ -196,15 +196,7 @@ internal fun shareProfile(context: Context, player: Player) {
     context.startActivity(Intent.createChooser(send, "Share your profile"))
 }
 
-/** Plate and mark colors of each badge, as the profile prints them. */
-private val badgeInk = mapOf(
-    "first" to (0xFF14D3A4 to 0xFF14161A), "perfect" to (0xFFFFD400 to 0xFF14161A), "on_fire" to (0xFFF2466B to 0xFF14161A),
-    "streak_3" to (0xFFD08A4E to 0xFF14161A), "streak_7" to (0xFFDCE0E6 to 0xFF14161A), "podium" to (0xFFFFD400 to 0xFF14161A),
-    "meme_lord" to (0xFFF2466B to 0xFF14161A), "quick_draw" to (0xFF14D3A4 to 0xFF14161A), "endless_10" to (0xFF2C2D30 to 0xFFFFD400),
-    "rival" to (0xFFE5322D to 0xFFFFFFFF), "genesis" to (0xFFDCE0E6 to 0xFF14161A),
-)
-
-private fun drawProfileCard(context: Context, player: Player, name: String): Bitmap {
+internal fun drawProfileCard(context: Context, player: Player, name: String): Bitmap {
     val w = 1080f; val h = 1350f
     val bitmap = Bitmap.createBitmap(w.toInt(), h.toInt(), Bitmap.Config.ARGB_8888)
     val c = Canvas(bitmap)
@@ -218,7 +210,6 @@ private fun drawProfileCard(context: Context, player: Player, name: String): Bit
         fontVariationSettings = "'wght' $weight, 'wdth' $width"
     }
     val fill = Paint(Paint.ANTI_ALIAS_FLAG)
-    val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 5f; color = 0xFF14161A.argb() }
 
     // The mat, as on the score card.
     fill.shader = RadialGradient(w / 2, h * .38f, h * .8f, 0xFF2C2D30.argb(), 0xFF1B1C1E.argb(), Shader.TileMode.CLAMP)
@@ -269,25 +260,21 @@ private fun drawProfileCard(context: Context, player: Player, name: String): Bit
         c.drawText(title, x + 2, y + 44, label(26f, 0xFF4A505C))
     }
 
-    // The badges earned, as small printed plates.
+    // The badges earned, as the same enamel pins the profile shows.
     val earned = badgeCatalog.filter { it.id in player.badges }
-    val plateW = 104f; val plateH = 120f; val gap = 16f
+    val plateW = 96f; val gap = 6f
     val fits = ((face.width() - 100 + gap) / (plateW + gap)).toInt()
     val shown = if (earned.size > fits) earned.take(fits - 1) else earned
     shown.forEachIndexed { i, info ->
-        val left = face.left + 50 + i * (plateW + gap)
-        val plate = RectF(left, face.top + 650, left + plateW, face.top + 650 + plateH)
-        val (back, ink) = badgeInk[info.id] ?: (0xFFE2E4E8 to 0xFF14161A)
-        fill.color = back.argb()
-        c.drawRoundRect(plate, 16f, 16f, fill)
-        c.drawRoundRect(plate, 16f, 16f, stroke)
-        val mark = card(if (info.mark.length > 3) 30f else 40f, ink)
-        c.drawText(info.mark, plate.centerX() - mark.measureText(info.mark) / 2, plate.centerY() + mark.textSize / 3, mark)
+        c.save()
+        c.translate(face.left + 46 + i * (plateW + gap), face.top + 660)
+        BadgeArt.draw(c, info.id, plateW, true, italic)
+        c.restore()
     }
     if (shown.size < earned.size) {
         val more = card(44f, 0xFF4A505C)
         val text = "+${earned.size - shown.size}"
-        c.drawText(text, face.left + 50 + shown.size * (plateW + gap) + 8, face.top + 650 + plateH / 2 + 15, more)
+        c.drawText(text, face.left + 50 + shown.size * (plateW + gap) + 8, face.top + 650 + plateW / 2 + 15, more)
     }
     if (earned.isEmpty()) c.drawText("Badges show up here as they’re earned.", face.left + 50, face.top + 720, label(32f, 0xFF4A505C, 600, 100))
     c.restore()

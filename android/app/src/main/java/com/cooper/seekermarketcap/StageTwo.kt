@@ -39,25 +39,21 @@ internal fun kindLabel(mode: String, kind: String, challenge: Boolean = false) =
 }
 internal fun Match.label() = kindLabel(mode, kind, rival != null)
 
-internal data class BadgeInfo(val id: String, val title: String, val mark: String, val howTo: String,
-    val plate: Brush, val markColor: Color = Ink.ink)
+internal data class BadgeInfo(val id: String, val title: String, val howTo: String)
 
-private fun solid(color: Color) = Brush.linearGradient(listOf(color, color))
-private val silver = Brush.linearGradient(listOf(Ink.foil, Color.White, Ink.foil, Color(0xFFB8BEC8)))
-
-/** Every badge, in the order the profile prints them. */
+/** Every badge, in the order the profile prints them. Their art is in BadgeArt. */
 internal val badgeCatalog = listOf(
-    BadgeInfo("first", "First duel", "1ST", "Finish your first game.", solid(Ink.teal)),
-    BadgeInfo("perfect", "Perfect 5", "5/5", "Get all five right in one game.", solid(Ink.signal)),
-    BadgeInfo("on_fire", "On fire", "×2", "Hit the ×2 combo: five right answers in a row.", solid(Ink.pink)),
-    BadgeInfo("streak_3", "Streak 3", "3D", "Play the Daily Duel three days in a row.", solid(Ink.bronze)),
-    BadgeInfo("streak_7", "Streak 7", "7D", "Play the Daily Duel seven days in a row.", silver),
-    BadgeInfo("podium", "Podium", "TOP3", "Finish a Daily Duel in the top three (with three or more players).", solid(Ink.signal)),
-    BadgeInfo("meme_lord", "Meme lord", "MEME", "Get 20 meme-token duels right.", solid(Ink.pink)),
-    BadgeInfo("quick_draw", "Quick draw", "<2S", "Answer right in under two seconds.", solid(Ink.teal)),
-    BadgeInfo("endless_10", "Endless 10", "10+", "Get ten in a row in Endless.", solid(Ink.mat), Ink.signal),
-    BadgeInfo("rival", "Rival", "VS", "Win a challenge against a friend.", solid(Ink.red), Ink.onMat),
-    BadgeInfo("genesis", "Seeker Genesis", "GEN", "Hold the Seeker Genesis Token in this wallet.", silver),
+    BadgeInfo("first", "First duel", "Finish your first game."),
+    BadgeInfo("perfect", "Perfect 5", "Get all five right in one game."),
+    BadgeInfo("on_fire", "On fire", "Hit the ×2 combo: five right answers in a row."),
+    BadgeInfo("streak_3", "Streak 3", "Play the Daily Duel three days in a row."),
+    BadgeInfo("streak_7", "Streak 7", "Play the Daily Duel seven days in a row."),
+    BadgeInfo("podium", "Podium", "Finish a Daily Duel in the top three (with three or more players)."),
+    BadgeInfo("meme_lord", "Meme lord", "Get 20 meme-token duels right."),
+    BadgeInfo("quick_draw", "Quick draw", "Answer right in under two seconds."),
+    BadgeInfo("endless_10", "Endless 10", "Get ten in a row in Endless."),
+    BadgeInfo("rival", "Rival", "Win a challenge against a friend."),
+    BadgeInfo("genesis", "Seeker Genesis", "Hold the Seeker Genesis Token in this wallet."),
 )
 private fun badge(id: String) = badgeCatalog.find { it.id == id }
 
@@ -66,24 +62,8 @@ private val boardOrder = listOf("genesis", "rival", "endless_10", "streak_7", "p
     "streak_3", "quick_draw", "first")
 internal fun boardBadges(held: List<String>): List<BadgeInfo> = boardOrder.filter { it in held }.take(3).mapNotNull(::badge)
 
-/** A badge's mark on its plate, small enough for a leaderboard row. */
-@Composable internal fun BadgeChip(info: BadgeInfo) {
-    val shape = RoundedCornerShape(4.dp)
-    Text(info.mark, style = tagStyle.copy(fontSize = 9.sp), color = info.markColor, maxLines = 1,
-        modifier = Modifier.clip(shape).background(info.plate).border(1.dp, Ink.ink, shape)
-            .padding(horizontal = 5.dp, vertical = 2.dp).semantics { contentDescription = info.title })
-}
-
-/** A badge printed like a tiny trading card: a colored plate with its mark. Locked ones are blank and faded. */
-@Composable internal fun BadgeMedal(info: BadgeInfo, earned: Boolean, width: Int = 54) {
-    val shape = RoundedCornerShape(9.dp)
-    Box(Modifier.size(width.dp, (width * 1.22f).dp).graphicsLayer { if (!earned) alpha = .55f }.clip(shape)
-        .background(if (earned) info.plate else solid(Ink.paperShade))
-        .border(1.5.dp, if (earned) Ink.ink else Ink.foil, shape), contentAlignment = Alignment.Center) {
-        Text(if (earned) info.mark else "?", style = cardStyle.copy(fontSize = (width * .3f).sp, lineHeight = (width * .32f).sp),
-            color = if (earned) info.markColor else Ink.inkSoft, maxLines = 1)
-    }
-}
+/** A badge small enough for a leaderboard row. */
+@Composable internal fun BadgeChip(info: BadgeInfo) = BadgeIcon(info, true, 24.dp)
 
 /** The profile's badge grid. Tap one to read how it is earned. */
 @Composable internal fun BadgesPanel(held: List<String>) {
@@ -103,7 +83,7 @@ internal fun boardBadges(held: List<String>): List<BadgeInfo> = boardOrder.filte
                         .padding(vertical = 6.dp)
                         .clearAndSetSemantics { contentDescription = info.title + (if (earned) ", earned. " else ", locked. ") + info.howTo },
                         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        BadgeMedal(info, earned)
+                        BadgeIcon(info, earned, 56.dp)
                         Text(info.title, style = MaterialTheme.typography.labelSmall, color = if (earned) Ink.ink else Ink.inkSoft,
                             textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
@@ -126,7 +106,7 @@ internal fun boardBadges(held: List<String>): List<BadgeInfo> = boardOrder.filte
         Tag(if (earned.size == 1) "New badge" else "${earned.size} new badges")
         earned.forEach { info ->
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                BadgeMedal(info, true, 46)
+                BadgeIcon(info, true, 52.dp)
                 Column(Modifier.weight(1f)) {
                     Text(info.title, style = MaterialTheme.typography.headlineSmall, color = Ink.ink)
                     Text(info.howTo, style = MaterialTheme.typography.bodySmall, color = Ink.inkSoft)
@@ -141,29 +121,24 @@ internal fun boardBadges(held: List<String>): List<BadgeInfo> = boardOrder.filte
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("MORE WAYS TO PLAY", style = tagStyle, color = Ink.onMatSoft)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            ModeTile("Meme only", "Five duels between meme tokens.", "MEME", Ink.pink, Modifier.weight(1f), !controller.busy) {
+            ModeTile("Meme only", "Five duels between meme tokens.", Modifier.weight(1f), !controller.busy, { MemeCover() }) {
                 controller.play("free", "meme")
             }
-            ModeTile("Endless", "Keep going until your first miss.", "∞", Ink.teal, Modifier.weight(1f), !controller.busy) {
+            ModeTile("Endless", "Keep going until your first miss.", Modifier.weight(1f), !controller.busy, { EndlessCover() }) {
                 controller.play("free", "endless")
             }
         }
     }
 }
 
-@Composable private fun ModeTile(title: String, detail: String, mark: String, plate: Color, modifier: Modifier, enabled: Boolean,
+/** A mode as a small card: its cover art on top, then the name and one line on how it plays. */
+@Composable private fun ModeTile(title: String, detail: String, modifier: Modifier, enabled: Boolean, cover: @Composable () -> Unit,
     onClick: () -> Unit) {
-    Row(modifier.paper(RoundedCornerShape(16.dp), 6.dp).clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-        .heightIn(min = 76.dp).padding(10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(38.dp, 50.dp).clip(RoundedCornerShape(7.dp)).background(plate)
-            .border(1.5.dp, Ink.ink, RoundedCornerShape(7.dp)), contentAlignment = Alignment.Center) {
-            Text(mark, style = cardStyle.copy(fontSize = if (mark.length > 2) 11.sp else 22.sp), color = Ink.ink, maxLines = 1)
-        }
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleMedium, color = Ink.ink, maxLines = 1)
-            Text(detail, style = MaterialTheme.typography.bodySmall, color = Ink.inkSoft, maxLines = 2)
-        }
+    Column(modifier.paper(RoundedCornerShape(16.dp), 6.dp).clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+        .padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { cover() }
+        Text(title, style = MaterialTheme.typography.titleMedium, color = Ink.ink, maxLines = 1)
+        Text(detail, style = MaterialTheme.typography.bodySmall, color = Ink.inkSoft, maxLines = 2, minLines = 2)
     }
 }
 

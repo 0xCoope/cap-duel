@@ -108,10 +108,13 @@ private const val COINGECKO_URL = "https://www.coingecko.com/?utm_source=cap-due
     }
 }
 
-@Composable internal fun SecondaryAction(label: String, enabled: Boolean = true, modifier: Modifier = Modifier, onClick: () -> Unit) {
+/** An outlined button: white on the mat, or ink when it sits on paper ([onPaper]). */
+@Composable internal fun SecondaryAction(label: String, enabled: Boolean = true, modifier: Modifier = Modifier, onPaper: Boolean = false,
+    onClick: () -> Unit) {
+    val ink = if (onPaper) Ink.ink else Ink.onMat
     OutlinedButton(onClick, enabled = enabled, modifier = modifier.fillMaxWidth().heightIn(min = 52.dp),
-        shape = RoundedCornerShape(14.dp), border = BorderStroke(1.5.dp, if (enabled) Ink.onMat else Ink.matLine),
-        colors = ButtonDefaults.outlinedButtonColors(contentColor = Ink.onMat, disabledContentColor = Ink.onMatSoft)) {
+        shape = RoundedCornerShape(14.dp), border = BorderStroke(1.5.dp, if (enabled) ink else if (onPaper) Ink.foil else Ink.matLine),
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = ink, disabledContentColor = if (onPaper) Ink.inkSoft else Ink.onMatSoft)) {
         Text(label, style = MaterialTheme.typography.labelLarge)
     }
 }

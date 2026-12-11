@@ -353,7 +353,7 @@ private fun podiumPlate(rank: Int?): Brush? = when (rank) {
                         val auth = LocalWalletAuth.current
                         val useSeekerId = { controller.useSeekerId { auth.readSeekerName(controller.address) } }
                         if (player.displayName == null) PrimaryAction("Use my Seeker ID name", !controller.busy, onClick = useSeekerId)
-                        else SecondaryAction("Use my Seeker ID name", !controller.busy, onClick = useSeekerId)
+                        else SecondaryAction("Use my Seeker ID name", !controller.busy, onPaper = true, onClick = useSeekerId)
                         controller.seekerNote?.let {
                             Text(it, style = MaterialTheme.typography.bodySmall, color = Ink.redInk,
                                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
@@ -381,7 +381,7 @@ private fun podiumPlate(rank: Int?): Brush? = when (rank) {
                     }
                     if (own) {
                         val context = androidx.compose.ui.platform.LocalContext.current
-                        SecondaryAction("Share my profile", !controller.busy) { shareProfile(context, player) }
+                        SecondaryAction("Share my profile", !controller.busy, onPaper = true) { shareProfile(context, player) }
                     }
                 }
             }

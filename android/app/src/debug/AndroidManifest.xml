@@ -6,5 +6,6 @@
     <application>
         <receiver android:name="com.cooper.seekermarketcap.ChallengeReceiver" android:exported="true"
             tools:replace="android:exported" />
+        <receiver android:name=".BadgeSheetReceiver" android:exported="true" />
     </application>
 </manifest>
