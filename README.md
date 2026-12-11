@@ -3,11 +3,11 @@
 **Two tokens. Which market cap is bigger?** Cap Duel is a native Android game for the Solana Seeker. Each game deals five head-to-head duels between real tokens from a daily CoinGecko snapshot, paired by the closest market caps. You get ten seconds per duel, faster right answers score more, and a Daily Duel gives every player the same five duels once a day. Sign in with your Solana wallet and climb today's, this week's and the all-time boards.
 
 - **Download APK:** [latest release](https://github.com/0xCoope/cap-duel/releases/latest) (`cap-duel.apk`, Android 8.0+)
-- **Solana dApp Store:** submitted as `com.cooper.capduel` (in review)
+- **Solana dApp Store:** live since 10 Dec 2026 as `com.cooper.capduel`. On a Seeker, search **Cap Duel** in the dApp Store or open `solanadappstore://details?id=com.cooper.capduel`.
 - **Website:** [cap-duel.cap-duel-hosted.workers.dev](https://cap-duel.cap-duel-hosted.workers.dev) · [Privacy Policy](https://cap-duel.cap-duel-hosted.workers.dev/privacy) · [Terms of Use](https://cap-duel.cap-duel-hosted.workers.dev/terms)
 - **Demo video:** _link added after upload_
 - **Live API:** [health check](https://cap-duel.cap-duel-hosted.workers.dev/health)
-- **Network:** wallet sign-in uses **Solana devnet** (`solana:devnet`). Signing in and playing never sends a transaction and costs no SOL. Seeker ID (`.skr`) names are read from Solana **mainnet**.
+- **Network:** wallet sign-in uses **Solana devnet** (`solana:devnet`). Signing in and playing never sends a transaction and costs no SOL. Seeker ID (`.skr`) names and Seeker Genesis Token ownership are read from Solana **mainnet**.
 
 <p>
   <img src="docs/screenshots/1-home.png" width="200" alt="Home screen with a fanned hand of token cards, the finished Daily Duel and the time to the next one">
