@@ -10,10 +10,14 @@
 - **Network:** wallet sign-in uses **Solana devnet** (`solana:devnet`). Signing in and playing never sends a transaction and costs no SOL. Seeker ID (`.skr`) names and Seeker Genesis Token ownership are read from Solana **mainnet**.
 
 <p>
-  <img src="docs/screenshots/1-home.png" width="200" alt="Home screen with a fanned hand of token cards, the finished Daily Duel and the time to the next one">
-  <img src="docs/screenshots/2-matchup.png" width="200" alt="Duel revealed: chain and category hints, both cards flipped, the winner stamped TRUMPS, CoinGecko attribution">
-  <img src="docs/screenshots/3-result.png" width="200" alt="Daily Duel score card with points per round, today's standing and the countdown to the next duel">
-  <img src="docs/screenshots/4-leaderboard.png" width="200" alt="Weekly leaderboard with podium plates, wallet avatars and the invite panel">
+  <img src="docs/screenshots/1-home.png" width="250" alt="Home screen: a fanned hand of token cards, the Daily Duel, Free play, and the Meme only and Endless modes">
+  <img src="docs/screenshots/2-combo.png" width="250" alt="Duel revealed: chain and category hints, both cards flipped, the winner stamped TRUMPS and a ×2 combo">
+  <img src="docs/screenshots/3-modes.png" width="250" alt="A Meme only duel between SHIB and PEPE with the timer turning red">
+</p>
+<p>
+  <img src="docs/screenshots/4-challenge.png" width="250" alt="A friend's challenge: the same five duels and the score to beat">
+  <img src="docs/screenshots/5-result.png" width="250" alt="Result card: 5/5, points per round, weekly rank, three new badges and Challenge a friend">
+  <img src="docs/screenshots/6-badges.png" width="250" alt="Profile with 11 badges, the challenges you sent and game history">
 </p>
 
 Built for the [Long Tail hackathon](https://superteam.fun/earn/listing/long-tail-seeker-mobile-apps-with-coingecko-data) (CoinGecko API × Superteam), Seeker Mobile Apps track. This is a new project: everything here was built during the hackathon, starting 1 Dec 2026, from the official Solana Mobile Kotlin template.
