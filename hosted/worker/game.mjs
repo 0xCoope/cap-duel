@@ -25,7 +25,19 @@ export async function leaderboard(db, address, name, now, {offset,limit}, genesi
     db.prepare('SELECT COUNT(DISTINCT address) AS n FROM games WHERE ' + filter).bind(start).first(),
     weekly(db,address,now,name,genesisOnly)
   ]);
-  return {rows:page.results,own,total:count.n,nextOffset:nextOffset(offset,limit,count.n)};
+  return {rows:await withBadges(db,page.results,now),own,total:count.n,nextOffset:nextOffset(offset,limit,count.n)};
+}
+
+// Rows show the badges saved with each profile (see profile()). Working them out takes six queries a player,
+// too many for a whole page, so only a few players never saved yet are worked out here.
+const BADGE_FILLS = 4;
+async function withBadges(db, rows, now) {
+  if (!rows.length) return rows;
+  const saved = new Map((await db.prepare(`SELECT address,badges FROM profiles WHERE address IN (${rows.map(() => '?').join(',')})`)
+    .bind(...rows.map(r => r.address)).all()).results.map(r => [r.address, r.badges]));
+  const missing = rows.filter(r => saved.get(r.address) == null).slice(0, BADGE_FILLS);
+  await Promise.all(missing.map(r => profile(db,r.address,now).then(p => saved.set(r.address, JSON.stringify(p.badges)))));
+  return rows.map(r => ({...r, badges:JSON.parse(saved.get(r.address) ?? '[]')}));
 }
 
 export async function profile(db, address, now) {
@@ -38,8 +50,11 @@ export async function profile(db, address, now) {
     db.prepare(rivalSql).bind(address,address).first(),
   ]);
   if (!user) throw notFound();
-  return profileResponse(address,named?.label ?? null,user,stats,now,
+  const response = profileResponse(address,named?.label ?? null,user,stats,now,
     {dailyDays:days.results.map(r=>r.day), podium:!!podium, rival:!!rival});
+  const badges = JSON.stringify(response.badges);
+  if (badges !== user.badges) await db.prepare('UPDATE profiles SET badges=? WHERE address=?').bind(badges,address).run();
+  return response;
 }
 
 async function ownGame(db,id,address) {

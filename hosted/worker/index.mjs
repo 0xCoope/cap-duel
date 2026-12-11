@@ -4,7 +4,7 @@ import {authenticate, session, newChallenge, visit, logout, updateName, refreshN
 import {home, getGame, startGame, nextQuestion, answerGame, review, profile, leaderboard, history} from './game.mjs';
 import {enrichSnapshot, marketSource} from './markets.mjs';
 import {cutover} from './cutover.mjs';
-import {challengePage, challengeView, createChallenge, inbox, inviteFriend, myChallenges} from './challenges.mjs';
+import {challengePage, challengeView, createChallenge, friendFor, inbox, inviteFriend, myChallenges} from './challenges.mjs';
 import {readBody} from './request.mjs';
 
 const release = '0.9.0';
@@ -60,6 +60,7 @@ async function api(request, env, ctx, url, db) {
   }
   if (path === '/v1/me' && method === 'GET') return home(db,address,now);
   if (path === '/v1/inbox' && method === 'GET') return inbox(db,address,now);
+  if (path === '/v1/friends/find' && method === 'POST') return friendFor(db,address,await jsonBody(request),now,env.SOLANA_RPC_URL);
   if (path === '/v1/leaderboard' && method === 'GET') {
     return leaderboard(db,address,url.searchParams.get('period') ?? 'week',now,pagination(url.searchParams),url.searchParams.get('genesis') === '1');
   }

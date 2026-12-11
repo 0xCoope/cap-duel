@@ -78,7 +78,8 @@ export function weekly(db, address, now, name='week', genesisOnly=false) {
 
 export function leaderboard(db, address, name, now, {offset,limit}, genesisOnly=false) {
   const {sql,filter,start} = period(name,now,genesisOnly);
-  const rows = db.prepare(sql + ' SELECT * FROM ranks ORDER BY points DESC, address LIMIT ? OFFSET ?').all(start,Date.parse(now),limit,offset);
+  const rows = db.prepare(sql + ' SELECT * FROM ranks ORDER BY points DESC, address LIMIT ? OFFSET ?').all(start,Date.parse(now),limit,offset)
+    .map(row => ({...row, badges:profile(db,row.address,now).badges}));
   const total = db.prepare('SELECT COUNT(DISTINCT address) AS n FROM games WHERE ' + filter).get(start).n;
   return {rows, own:weekly(db,address,now,name,genesisOnly), total, nextOffset:nextOffset(offset,limit,total)};
 }

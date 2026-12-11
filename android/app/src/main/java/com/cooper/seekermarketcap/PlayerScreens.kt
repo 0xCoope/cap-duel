@@ -83,9 +83,11 @@ private fun podiumPlate(rank: Int?): Brush? = when (rank) {
             Text(title, color = Ink.ink, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val detail = listOfNotNull(shortWallet(row.address).takeIf { row.displayName != null || me },
                 "Unranked".takeIf { me && row.rank == null })
-            if (detail.isNotEmpty() || row.genesis) Row(horizontalArrangement = Arrangement.spacedBy(6.dp),
+            // Up to three of the player's badges, the rarest first; older servers send only the Genesis flag.
+            val shown = boardBadges(row.badges.ifEmpty { if (row.genesis) listOf("genesis") else emptyList() })
+            if (detail.isNotEmpty() || shown.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(5.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                if (row.genesis) GenesisBadge(compact = true)
+                shown.forEach { BadgeChip(it) }
                 if (detail.isNotEmpty()) Text(detail.joinToString(" · "), color = Ink.inkSoft,
                     style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
@@ -112,7 +114,7 @@ private fun podiumPlate(rank: Int?): Brush? = when (rank) {
     }
 }
 
-/** Endless: this week or all time. Every board: everyone or Seeker Genesis holders only. */
+/** Endless: this week or all time. */
 @Composable private fun BoardFilters(controller: GameSession) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         val chip = FilterChipDefaults.filterChipColors(containerColor = Ink.matShade, labelColor = Ink.onMat,
@@ -124,8 +126,6 @@ private fun podiumPlate(rank: Int?): Brush? = when (rank) {
             }
             Spacer(Modifier.weight(1f))
         }
-        FilterChip(controller.genesisOnly, { controller.board(controller.period, !controller.genesisOnly) }, { Text("Genesis only") },
-            enabled = !controller.busy, colors = chip, modifier = Modifier.heightIn(min = 48.dp))
     }
 }
 
@@ -139,7 +139,7 @@ private fun podiumPlate(rank: Int?): Brush? = when (rank) {
             item { TopBar() }
             item { Title("Leaderboard") }
             item { PeriodSwitch(controller) }
-            item { BoardFilters(controller) }
+            if (controller.period.endless) item { BoardFilters(controller) }
             item {
                 BodyText(when (controller.period) {
                     Period.Day -> "Today’s Daily Duel. Everyone plays the same five duels; resets at 00:00 UTC."
@@ -147,7 +147,7 @@ private fun podiumPlate(rank: Int?): Brush? = when (rank) {
                     Period.All -> "Points from every completed game."
                     Period.EndlessWeek -> "Best Endless run since Monday 00:00 UTC: right answers in a row before the first miss."
                     Period.EndlessAll -> "Best Endless run ever: right answers in a row before the first miss."
-                } + if (controller.genesisOnly) " Seeker Genesis holders only." else "")
+                })
             }
             if (board != null) {
                 // Pin your own line only while it is not already in the loaded rows.
@@ -158,7 +158,6 @@ private fun podiumPlate(rank: Int?): Brush? = when (rank) {
                 }
                 if (board.rows.isEmpty()) item {
                     PaperPanel { BodyText(when {
-                        controller.genesisOnly -> "No Seeker Genesis holder on this board yet."
                         controller.period == Period.Day -> "No one has played today’s Daily Duel yet. Be first."
                         controller.period.endless -> "No Endless runs yet. Start one from the home screen."
                         else -> "Finish a game to join the leaderboard." }, Ink.inkSoft) }
@@ -168,19 +167,21 @@ private fun podiumPlate(rank: Int?): Brush? = when (rank) {
                 }
                 if (board.next != null) item { SecondaryAction("Show more", !controller.busy, onClick = controller::moreRankings) }
                 // A young board: ask players to bring rivals until there are ten.
-                if (board.total < 10) item { InvitePanel(board.total) }
+                if (board.total < 10) item { InvitePanel(board.total, controller) }
             }
         }
     }
 }
 
-@Composable private fun InvitePanel(players: Int) {
+@Composable private fun InvitePanel(players: Int, controller: GameSession) {
     val context = androidx.compose.ui.platform.LocalContext.current
+    FriendFinderDialog(controller)
     PaperPanel(Modifier.padding(top = 6.dp)) {
         Text("Bring a rival", style = MaterialTheme.typography.titleLarge, color = Ink.ink)
-        BodyText(if (players <= 1) "The board is wide open. Send a friend the game and see who reads the market better."
-            else "Only $players players here so far. Send a friend the game and see who reads the market better.", Ink.inkSoft)
-        PrimaryAction("Invite a friend") { shareInvite(context) }
+        BodyText(if (players <= 1) "The board is wide open. Challenge a friend by their .skr name and see who reads the market better."
+            else "Only $players players here so far. Challenge a friend by their .skr name and see who reads the market better.", Ink.inkSoft)
+        PrimaryAction("Challenge a friend", !controller.busy, onClick = controller::openFriendFinder)
+        TextAction("Send the app link instead", !controller.busy, Ink.mat) { shareInvite(context) }
     }
 }
 
@@ -199,9 +200,7 @@ private fun podiumPlate(rank: Int?): Brush? = when (rank) {
                     colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Ink.mat, focusedLabelColor = Ink.mat,
                         cursorColor = Ink.mat, focusedTextColor = Ink.ink, unfocusedTextColor = Ink.ink),
                 )
-                Text(controller.nameError ?: if (player.displayName?.endsWith(".skr") == true)
-                    "This is your Seeker ID. You can switch to another .skr you own." else
-                    "Use a nickname or a .skr domain you own. Leave it blank to show your wallet address.",
+                Text(controller.nameError ?: "Use a nickname or a .skr domain you own. Leave it blank to show your wallet address.",
                     color = if (controller.nameError == null) Ink.inkSoft else Ink.redInk, style = MaterialTheme.typography.bodySmall)
             }
         },
@@ -343,7 +342,8 @@ private fun podiumPlate(rank: Int?): Brush? = when (rank) {
                                 style = MaterialTheme.typography.labelMedium)
                             if (player.genesis) GenesisBadge()
                         }
-                        if (own && player.displayName != null) IconButton({ controller.editName(true) }, enabled = !controller.busy,
+                        // A Seeker ID comes from the wallet and stays; only a nickname can be edited.
+                        if (own && player.displayName != null && !player.displayName.endsWith(".skr")) IconButton({ controller.editName(true) }, enabled = !controller.busy,
                             modifier = Modifier.size(48.dp)) {
                             CapIcon(CapGlyph.Edit, Modifier.size(20.dp), Ink.inkSoft)
                         }
@@ -378,6 +378,10 @@ private fun podiumPlate(rank: Int?): Brush? = when (rank) {
                         Stat("endless best", player.bestEndless?.toString() ?: "—", Modifier.weight(1f))
                         Stat("badges", "${player.badges.size}/${badgeCatalog.size}", Modifier.weight(1f))
                         Spacer(Modifier.weight(1f))
+                    }
+                    if (own) {
+                        val context = androidx.compose.ui.platform.LocalContext.current
+                        SecondaryAction("Share my profile", !controller.busy) { shareProfile(context, player) }
                     }
                 }
             }

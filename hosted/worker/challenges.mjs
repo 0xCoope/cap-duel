@@ -116,6 +116,29 @@ async function findFriend(db, {to, toAddress} = {}, now, rpcUrl, resolve) {
   return {address:proof.owner, label:name};
 }
 
+/** One open challenge per friend and INVITES_PER_DAY a day. */
+async function checkInvite(db, address, to, who, now) {
+  const open = await db.prepare(`SELECT 1 AS x FROM challenge_invites i JOIN duel_challenges c ON c.code=i.code
+    WHERE i.from_address=? AND i.to_address=? AND c.expires>?
+      AND NOT EXISTS(SELECT 1 FROM games g WHERE g.challenge=i.code AND g.address=i.to_address AND g.finished IS NOT NULL)`)
+    .bind(address, to, now).first();
+  if (open) throw new ApiError(409, 'invite_open', `${who} hasn’t played your last challenge yet. Wait for their score.`);
+  const since = new Date(Date.parse(now) - 86400000).toISOString();
+  const sent = await db.prepare('SELECT COUNT(*) AS n FROM challenge_invites WHERE from_address=? AND created>?').bind(address, since).first();
+  if (sent.n >= INVITES_PER_DAY) throw new ApiError(429, 'invite_limit', `You can send ${INVITES_PER_DAY} challenges a day. Try again tomorrow.`);
+}
+
+/**
+ * Finds the friend to challenge before the game is played ({to}: .skr name or nickname),
+ * with the same checks a send makes, so a typo or a friend without Cap Duel shows up front.
+ */
+export async function friendFor(db, address, body, now, rpcUrl, resolve = lookup) {
+  const friend = await findFriend(db, body, now, rpcUrl, resolve);
+  if (friend.address === address) throw new ApiError(400, 'own_invite', 'That’s you. Enter a friend’s name.');
+  await checkInvite(db, address, friend.address, friend.label ?? 'Your friend', now);
+  return {friend:{address:friend.address, displayName:friend.label ?? null}};
+}
+
 /**
  * Sends one of the caller's finished free games to a friend by name ({to}) or by wallet ({toAddress}).
  * The friend gets the same challenge code a link would carry, so either way they play the same five pairs.
@@ -131,14 +154,7 @@ export async function inviteFriend(db, gameId, address, body, now, origin, rpcUr
   if (same) return reply;
   const played = await db.prepare('SELECT 1 AS x FROM games WHERE challenge=? AND address=?').bind(link.code, friend.address).first();
   if (played) throw new ApiError(409, 'friend_played', `${who} already took this challenge.`);
-  const open = await db.prepare(`SELECT 1 AS x FROM challenge_invites i JOIN duel_challenges c ON c.code=i.code
-    WHERE i.from_address=? AND i.to_address=? AND c.expires>?
-      AND NOT EXISTS(SELECT 1 FROM games g WHERE g.challenge=i.code AND g.address=i.to_address AND g.finished IS NOT NULL)`)
-    .bind(address, friend.address, now).first();
-  if (open) throw new ApiError(409, 'invite_open', `${who} hasn’t played your last challenge yet. Wait for their score.`);
-  const since = new Date(Date.parse(now) - 86400000).toISOString();
-  const sent = await db.prepare('SELECT COUNT(*) AS n FROM challenge_invites WHERE from_address=? AND created>?').bind(address, since).first();
-  if (sent.n >= INVITES_PER_DAY) throw new ApiError(429, 'invite_limit', `You can send ${INVITES_PER_DAY} challenges a day. Try again tomorrow.`);
+  await checkInvite(db, address, friend.address, who, now);
   await db.prepare('INSERT OR IGNORE INTO challenge_invites(code,from_address,to_address,created) VALUES(?,?,?,?)')
     .bind(link.code, address, friend.address, now).run();
   return reply;

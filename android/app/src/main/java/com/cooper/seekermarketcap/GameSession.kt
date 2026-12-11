@@ -41,6 +41,10 @@ internal class GameSession(
     var inviting by mutableStateOf<Match?>(null); private set
     var inviteError by mutableStateOf<String?>(null); private set
     var invited by mutableStateOf<Friend?>(null); private set
+    /** The "Challenge a friend" sheet opened before a game: its error, and whether the friend has no Cap Duel yet. */
+    var findingFriend by mutableStateOf(false); private set
+    var findError by mutableStateOf<String?>(null); private set
+    var friendMissing by mutableStateOf(false); private set
     /** A player picked on the leaderboard: the next finished game goes to them. */
     var rivalTarget by mutableStateOf<Friend?>(null); private set
     private var profileFrom = View.Home
@@ -124,12 +128,14 @@ internal class GameSession(
      * Resumes the unfinished game, or starts Free Play ("free") or today's Daily Duel ("daily").
      * [kind] picks the free game: "classic", "meme" (Meme only) or "endless".
      */
-    fun play(mode: String = "free", kind: String = "classic") {
+    fun play(mode: String = "free", kind: String = "classic") { run { startGame(mode, kind) } }
+    /** Resumes your unfinished game, or starts a new one (a retry restores the same game). */
+    private suspend fun startGame(mode: String, kind: String) {
         val active = home?.active
-        if (active != null) { run { showGame(api.getGame(active.id)) }; return }
+        if (active != null) { showGame(api.getGame(active.id)); return }
         val slot = "$mode/$kind"
         val key = startKeys.getOrPut(slot) { UUID.randomUUID().toString() }
-        run { showGame(api.start(key, mode, kind)); startKeys.remove(slot) }
+        showGame(api.start(key, mode, kind)); startKeys.remove(slot)
     }
     /** Opens a challenge link: the sender, the score to beat and, once played, everyone's results. */
     fun openChallenge(code: String) {
@@ -173,6 +179,26 @@ internal class GameSession(
         play("free", "classic")
     }
     fun forgetRival() { rivalTarget = null }
+    /** "Challenge a friend" before playing: type their .skr, play five duels, then send them the score to beat. */
+    fun openFriendFinder() { if (!busy) { findingFriend = true; findError = null; friendMissing = false } }
+    fun closeFriendFinder() { if (!busy) { findingFriend = false; findError = null; friendMissing = false } }
+    fun findFriend(name: String) {
+        if (busy) return
+        if (name.isBlank()) { findError = "Enter your friend’s .skr name."; return }
+        findError = null; friendMissing = false
+        run {
+            val friend = try { api.findFriend(name.trim()) }
+            catch (e: MarketFailure) {
+                if (e.status == 401) throw e
+                findError = e.explanation ?: "Couldn’t find that player. Try again."
+                friendMissing = e.code == "friend_not_playing"
+                return@run
+            } catch (e: java.io.IOException) { findError = "Couldn’t reach the game server. Try again."; return@run }
+            findingFriend = false
+            rivalTarget = friend
+            startGame("free", "classic")
+        }
+    }
     /** Opens the "Challenge a friend" sheet for a finished free game. */
     fun openInvite(match: Match) {
         if (busy || !match.challengeable) return
@@ -291,6 +317,7 @@ internal class GameSession(
     }
     fun editName(open: Boolean) {
         if (busy || player?.address != address) return
+        if (open && player?.displayName?.endsWith(".skr") == true) return  // a Seeker ID stays
         nameError = null
         editingName = open
     }

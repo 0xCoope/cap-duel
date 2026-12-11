@@ -156,17 +156,17 @@ export function skrLabel(value) {
 
 /**
  * Sets the caller's public name: a nickname, or a .skr domain the wallet owns on mainnet.
- * A verified .skr is the player's Seeker ID, so it can only be swapped for another .skr
- * the wallet owns, never for a nickname or the bare wallet address.
+ * A verified .skr is the player's Seeker ID. A Seeker has one, so once verified it stays:
+ * no nickname, no blank, no other .skr. Saving the same .skr again is fine.
  */
 export async function updateName(db, address, value, now, rpcUrl, resolve = lookup) {
   if (typeof value !== 'string') throw fail(400,'invalid_name','Enter a nickname or your .skr domain.');
   let label = value.trim();
   const time = Date.parse(now);
   const skr = label.toLowerCase().endsWith('.skr');
-  if (!skr) {
-    const held = await sql(db,'SELECT label FROM player_names WHERE address=? AND valid_until>?',address,time).first();
-    if (held) throw fail(409,'skr_locked',`Your name is your Seeker ID, ${held.label}. You can switch to another .skr you own.`);
+  const held = await sql(db,'SELECT label FROM player_names WHERE address=? AND valid_until>?',address,time).first();
+  if (held && !(skr && skrLabel(label) === held.label)) {
+    throw fail(409,'skr_locked',`Your name is your Seeker ID, ${held.label}. It stays with your wallet.`);
   }
   if (!label) {
     await sql(db,'DELETE FROM player_names WHERE address=?',address).run();

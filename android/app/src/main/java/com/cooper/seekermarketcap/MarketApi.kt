@@ -23,7 +23,8 @@ internal data class Pick(
     /** Combo multiplier for this answer: 1.5 on the third and fourth right answer in a row, 2 on the fifth. */
     val multiplier: Double = 1.0,
 )
-internal data class Standing(val address: String, val rank: Int?, val points: Int, val games: Int, val displayName: String?, val genesis: Boolean = false)
+internal data class Standing(val address: String, val rank: Int?, val points: Int, val games: Int, val displayName: String?, val genesis: Boolean = false,
+    val badges: List<String> = emptyList())
 internal data class Player(
     val address: String, val streak: Int, val best: Int, val games: Int, val accuracy: Double?, val perfect: Int,
     val displayName: String?, val points: Int = 0, val genesis: Boolean = false,
@@ -108,7 +109,8 @@ private fun JSONObject.coin() = Coin(getString("id"), getString("name"), getStri
 private fun JSONObject.pairing() = Pairing(getJSONObject("left").coin(), getJSONObject("right").coin())
 private fun JSONObject.displayName(): String? = if (isNull("displayName")) null else getString("displayName")
 private fun JSONObject.flag(key: String) = when (val value = opt(key)) { is Boolean -> value; is Number -> value.toInt() == 1; else -> false }
-private fun JSONObject.standing() = Standing(getString("address"), optionalInt("rank"), getInt("points"), getInt("games"), displayName(), flag("genesis"))
+private fun JSONObject.standing() = Standing(getString("address"), optionalInt("rank"), getInt("points"), getInt("games"), displayName(), flag("genesis"),
+    strings("badges") ?: emptyList())
 private fun JSONObject.player() = Player(getString("address"), getInt("currentStreak"), getInt("bestStreak"),
     getInt("games"), optionalDouble("accuracy"), getInt("perfectGames"), displayName(),
     optionalInt("points") ?: 0, flag("genesis"), optionalInt("bestEndless"), strings("badges") ?: emptyList())
@@ -196,6 +198,11 @@ internal class MarketApi(private val session: String) {
         })
         val friend = json.getJSONObject("friend")
         return ChallengeLink(json.getString("code"), json.getString("url")) to Friend(friend.getString("address"), friend.displayName())
+    }
+    /** Checks a friend by .skr name or nickname before you play the game you'll send them. */
+    suspend fun findFriend(to: String): Friend {
+        val friend = request("/friends/find", JSONObject().put("to", to)).getJSONObject("friend")
+        return Friend(friend.getString("address"), friend.displayName())
     }
     /** Challenges waiting for you and friends' results on yours: what the hourly check looks at. */
     suspend fun inbox() = request("/inbox").inbox()

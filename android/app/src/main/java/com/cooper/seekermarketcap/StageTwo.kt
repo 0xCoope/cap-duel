@@ -61,6 +61,19 @@ internal val badgeCatalog = listOf(
 )
 private fun badge(id: String) = badgeCatalog.find { it.id == id }
 
+/** Leaderboard rows show three badges at most: Genesis, then the hardest to earn; First duel only when there is room. */
+private val boardOrder = listOf("genesis", "rival", "endless_10", "streak_7", "podium", "on_fire", "perfect", "meme_lord",
+    "streak_3", "quick_draw", "first")
+internal fun boardBadges(held: List<String>): List<BadgeInfo> = boardOrder.filter { it in held }.take(3).mapNotNull(::badge)
+
+/** A badge's mark on its plate, small enough for a leaderboard row. */
+@Composable internal fun BadgeChip(info: BadgeInfo) {
+    val shape = RoundedCornerShape(4.dp)
+    Text(info.mark, style = tagStyle.copy(fontSize = 9.sp), color = info.markColor, maxLines = 1,
+        modifier = Modifier.clip(shape).background(info.plate).border(1.dp, Ink.ink, shape)
+            .padding(horizontal = 5.dp, vertical = 2.dp).semantics { contentDescription = info.title })
+}
+
 /** A badge printed like a tiny trading card: a colored plate with its mark. Locked ones are blank and faded. */
 @Composable internal fun BadgeMedal(info: BadgeInfo, earned: Boolean, width: Int = 54) {
     val shape = RoundedCornerShape(9.dp)
@@ -273,6 +286,50 @@ internal fun who(name: String?, address: String) = name?.let(::nameLabel) ?: sho
     TextButton({ ask.launch(android.Manifest.permission.POST_NOTIFICATIONS) }, modifier = Modifier.heightIn(min = 48.dp)) {
         Text("Notify me when they play", color = Ink.mat, style = MaterialTheme.typography.labelLarge)
     }
+}
+
+/** "Challenge a friend" before a game: their .skr first, then five duels whose score they get to beat. */
+@Composable internal fun FriendFinderDialog(controller: GameSession) {
+    if (!controller.findingFriend) return
+    val context = LocalContext.current
+    var draft by rememberSaveable { mutableStateOf("") }
+    val find = { controller.findFriend(draft) }
+    AlertDialog(
+        onDismissRequest = controller::closeFriendFinder, containerColor = Ink.paper,
+        title = { Text("Challenge a friend", style = MaterialTheme.typography.headlineMedium, color = Ink.ink) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(11.dp)) {
+                OutlinedTextField(
+                    value = draft, onValueChange = { draft = it }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                    enabled = !controller.busy, label = { Text("Friend’s .skr name") }, shape = RoundedCornerShape(12.dp),
+                    placeholder = { Text("name.skr") }, isError = controller.findError != null,
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                        keyboardType = androidx.compose.ui.text.input.KeyboardType.Uri,
+                        imeAction = androidx.compose.ui.text.input.ImeAction.Go),
+                    keyboardActions = androidx.compose.foundation.text.KeyboardActions(onGo = { find() }),
+                    colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Ink.mat, focusedLabelColor = Ink.mat,
+                        cursorColor = Ink.mat, focusedTextColor = Ink.ink, unfocusedTextColor = Ink.ink),
+                )
+                Text(controller.findError ?: "Play five duels, then send them your score to beat. " +
+                    "They’ll see it on their Cap Duel home screen and get a notification.",
+                    color = if (controller.findError == null) Ink.inkSoft else Ink.redInk, style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+            }
+        },
+        confirmButton = {
+            Button(onClick = find, enabled = !controller.busy,
+                colors = ButtonDefaults.buttonColors(containerColor = Ink.signal, contentColor = Ink.ink,
+                    disabledContainerColor = Ink.paperShade, disabledContentColor = Ink.inkSoft)) {
+                Text(if (controller.busy) "Checking…" else "Play", style = MaterialTheme.typography.labelLarge)
+            }
+        },
+        dismissButton = {
+            // A friend without Cap Duel gets the app first.
+            if (controller.friendMissing) TextButton({ controller.closeFriendFinder(); shareInvite(context) }, enabled = !controller.busy) {
+                Text("Send the app", color = Ink.ink)
+            } else TextButton(controller::closeFriendFinder, enabled = !controller.busy) { Text("Cancel", color = Ink.ink) }
+        }
+    )
 }
 
 /** "Challenge a friend": type their .skr and send, or share a link with anyone. Errors and the sent state stay here. */

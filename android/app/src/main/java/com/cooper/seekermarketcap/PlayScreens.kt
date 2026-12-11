@@ -104,7 +104,9 @@ internal fun dailyStanding(daily: DailyInfo?): String? {
             }
         }
         ModeTiles(controller)
+        SecondaryAction("Challenge a friend", !controller.busy, onClick = controller::openFriendFinder)
     }
+    FriendFinderDialog(controller)
     PlayerCard(home, Modifier.clickable(enabled = !controller.busy, role = Role.Button) {
         controller.profile(controller.address, View.Home)
     })
