@@ -29,6 +29,8 @@ internal data class Player(
     val address: String, val streak: Int, val best: Int, val games: Int, val accuracy: Double?, val perfect: Int,
     val displayName: String?, val points: Int = 0, val genesis: Boolean = false,
     val bestEndless: Int? = null, val badges: List<String> = emptyList(),
+    /** Own profile only: the player shows a nickname (or the wallet) instead of their verified .skr. */
+    val skrHidden: Boolean = false,
 )
 /** The sender of the challenge being played, and the score to beat. */
 internal data class Rival(val code: String, val address: String, val displayName: String?, val score: Int, val points: Int)
@@ -113,7 +115,7 @@ private fun JSONObject.standing() = Standing(getString("address"), optionalInt("
     strings("badges") ?: emptyList())
 private fun JSONObject.player() = Player(getString("address"), getInt("currentStreak"), getInt("bestStreak"),
     getInt("games"), optionalDouble("accuracy"), getInt("perfectGames"), displayName(),
-    optionalInt("points") ?: 0, flag("genesis"), optionalInt("bestEndless"), strings("badges") ?: emptyList())
+    optionalInt("points") ?: 0, flag("genesis"), optionalInt("bestEndless"), strings("badges") ?: emptyList(), flag("skrHidden"))
 private fun JSONObject.strings(key: String): List<String>? = optJSONArray(key)?.let { a -> List(a.length()) { a.getString(it) } }
 private fun JSONObject.play() = ChallengePlay(getString("address"), displayName(), getInt("score"), getInt("points"))
 private fun JSONObject.rival(): Rival? = optJSONObject("challenge")?.let { c ->

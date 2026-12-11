@@ -292,6 +292,7 @@ internal class GameSession(
         scope.launch {
             snapshotFlow { home }.first { it != null }
             if (home?.player?.displayName.equals(label, ignoreCase = true)) return@launch
+            if (home?.player?.skrHidden == true) return@launch  // they chose a nickname over their .skr (0.9.1)
             try { applyName(api.setDisplayName(label)) }
             catch (e: CancellationException) { throw e }
             catch (e: Exception) { /* Not a verified Seeker ID, or offline: keep the current name. */ }
@@ -317,7 +318,6 @@ internal class GameSession(
     }
     fun editName(open: Boolean) {
         if (busy || player?.address != address) return
-        if (open && player?.displayName?.endsWith(".skr") == true) return  // a Seeker ID stays
         nameError = null
         editingName = open
     }

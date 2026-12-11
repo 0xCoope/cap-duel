@@ -51,7 +51,7 @@ export const landingPage = release => page('Cap Duel — which token has the big
 <div class="card"><b>Meme only and Endless</b><span>Five meme-token duels, or keep going until your first miss.</span></div>
 <div class="card"><b>Challenge a friend</b><span>Send a link: your friend plays the same five duels and you see who won.</span></div>
 <div class="card"><b>Leaderboards</b><span>Today, this week, all time and Endless, by wallet or .skr name.</span></div>
-<div class="card"><b>Badges and Genesis</b><span>Eleven badges to earn, and a Genesis-only board for Seeker Genesis holders.</span></div>
+<div class="card"><b>Badges and Genesis</b><span>Eleven badges to earn, and a foil badge for Seeker Genesis holders.</span></div>
 <div class="card"><b>Widget and reminder</b><span>A home-screen widget and an optional daily reminder.</span></div>
 <div class="card"><b>Live market data</b><span>Prices and market caps powered by CoinGecko.</span></div></div>
 <h2>Not financial advice</h2><p>Cap Duel is a game. Points have no monetary value, there are no purchases, prizes or bets, and nothing in the app is investment advice.</p>
@@ -62,7 +62,7 @@ export const privacyPage = page('Cap Duel — Privacy Policy', `<article class="
 <p>This policy explains what data the Cap Duel app and its game server collect and why. Cap Duel is made by an independent developer (0xCooper). Contact: <a href="mailto:${CONTACT}">${CONTACT}</a>.</p>
 <h2>What we collect</h2><ul>
 <li><b>Wallet address.</b> When you sign in, your wallet signs a message that proves you own the address. We store the public address. We never receive your private keys or seed phrase, and the app never asks you to approve a transaction.</li>
-<li><b>Display name.</b> Optional. You can set a nickname or use a .skr name that your wallet owns.</li>
+<li><b>Display name.</b> Optional. You can set a nickname or use a .skr name that your wallet owns. You can hide your .skr behind a nickname at any time: other players then see only the nickname and can’t find you by your .skr.</li>
 <li><b>Game results.</b> The pairs you were shown, your answers, answer times, score, points and when you played. They power the leaderboards, your streak and your game history.</li>
 <li><b>Sign-in session.</b> A random session token so you stay signed in. Signing out ends it.</li>
 <li><b>Public blockchain data.</b> We look up whether your wallet holds a Seeker Genesis Token and which .skr name it owns. This data is already public on Solana.</li></ul>

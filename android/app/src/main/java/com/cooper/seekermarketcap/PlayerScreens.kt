@@ -196,21 +196,24 @@ private fun podiumPlate(rank: Int?): Brush? = when (rank) {
 }
 
 @Composable private fun EditDisplayName(controller: GameSession, player: Player) {
-    var draft by rememberSaveable(player.address) { mutableStateOf(player.displayName.orEmpty()) }
+    // Opened from a .skr name, the dialog hides it behind a nickname (0.9.1, privacy).
+    val hiding = remember(player.address) { player.displayName?.endsWith(".skr") == true }
+    var draft by rememberSaveable(player.address) { mutableStateOf(if (hiding) "" else player.displayName.orEmpty()) }
     AlertDialog(
         onDismissRequest = { controller.editName(false) }, containerColor = Ink.paper,
-        title = { Text(if (player.displayName == null) "Claim your name" else "Display name",
+        title = { Text(when { hiding -> "Use a nickname"; player.displayName == null -> "Claim your name"; else -> "Display name" },
             style = MaterialTheme.typography.headlineMedium, color = Ink.ink) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(11.dp)) {
                 OutlinedTextField(
                     value = draft, onValueChange = { draft = it }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-                    enabled = !controller.busy, label = { Text("Display name") }, shape = RoundedCornerShape(12.dp),
-                    placeholder = { Text("Nickname or name.skr") }, isError = controller.nameError != null,
+                    enabled = !controller.busy, label = { Text(if (hiding) "Nickname" else "Display name") }, shape = RoundedCornerShape(12.dp),
+                    placeholder = { Text(if (hiding) "e.g. capking" else "Nickname or name.skr") }, isError = controller.nameError != null,
                     colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Ink.mat, focusedLabelColor = Ink.mat,
                         cursorColor = Ink.mat, focusedTextColor = Ink.ink, unfocusedTextColor = Ink.ink),
                 )
-                Text(controller.nameError ?: "Use a nickname or a .skr domain you own. Leave it blank to show your wallet address.",
+                Text(controller.nameError ?: if (hiding) "Other players see this instead of ${player.displayName}, and friends can’t find you by your .skr. Switch back anytime from your profile."
+                    else "Use a nickname or a .skr domain you own. Leave it blank to show your wallet address.",
                     color = if (controller.nameError == null) Ink.inkSoft else Ink.redInk, style = MaterialTheme.typography.bodySmall)
             }
         },
@@ -352,13 +355,19 @@ private fun podiumPlate(rank: Int?): Brush? = when (rank) {
                                 style = MaterialTheme.typography.labelMedium)
                             if (player.genesis) GenesisBadge()
                         }
-                        // A Seeker ID comes from the wallet and stays; only a nickname can be edited.
+                        // A nickname is edited in place; a .skr is hidden with "Use a nickname instead" below.
                         if (own && player.displayName != null && !player.displayName.endsWith(".skr")) IconButton({ controller.editName(true) }, enabled = !controller.busy,
                             modifier = Modifier.size(48.dp)) {
                             CapIcon(CapGlyph.Edit, Modifier.size(20.dp), Ink.inkSoft)
                         }
                     }
+                    // Privacy (0.9.1): a Seeker can show a nickname instead of their .skr, and switch back.
+                    if (own && player.displayName?.endsWith(".skr") == true) {
+                        TextAction("Use a nickname instead", !controller.busy, Ink.mat) { controller.editName(true) }
+                    }
                     if (own && player.displayName?.endsWith(".skr") != true) {
+                        if (player.skrHidden) Text("Your .skr is hidden from other players.", color = Ink.inkSoft,
+                            style = MaterialTheme.typography.bodySmall)
                         // The Seeker ID from the wallet; typing a name stays as the fallback.
                         val auth = LocalWalletAuth.current
                         val useSeekerId = { controller.useSeekerId { auth.readSeekerName(controller.address) } }

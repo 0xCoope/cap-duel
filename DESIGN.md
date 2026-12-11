@@ -292,7 +292,7 @@ Everything has die-cut rounded corners and there are no sharp rectangles. The fa
 ### Buttons
 - **Primary** (`PrimaryAction`): a full-width signal-yellow slab, 56dp minimum, 14dp corners, a 6dp shadow, with a CardFace 21sp label. Disabled: mat-shade fill, on-mat-soft label, no shadow. Loading uses a disabled state with a progress label ("Waiting for wallet…").
 - **Secondary** (`SecondaryAction`): an outlined 1.5dp white border on the mat, transparent, 52dp, with a UiFace label-large label. Disabled: the border turns `mat-line` and the label `on-mat-soft`.
-- **Text** (`TextAction`): an underlined label-large label, 48dp minimum height, for low-weight options (How to play, Skip, Edit display name).
+- **Text** (`TextAction`): an underlined label-large label, 48dp minimum height, for low-weight options (How to play, Skip, Edit display name, "Use a nickname instead" under a .skr name on Profile, 0.9.1).
 - **Pressed:** Material ripple on buttons. Trading cards scale to 0.96.
 
 ### Trading Card (signature)

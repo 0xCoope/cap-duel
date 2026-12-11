@@ -7,7 +7,7 @@ import {cutover} from './cutover.mjs';
 import {challengePage, challengeView, createChallenge, friendFor, inbox, inviteFriend, myChallenges} from './challenges.mjs';
 import {readBody} from './request.mjs';
 
-const release = '0.9.0';
+const release = '0.9.1';
 const HINTS_CRON = '*/15 * * * *';
 // The public origin is bound into every Sign In With Solana message, so it comes from config.
 const originOf = (env, url) => (env.PUBLIC_ORIGIN || url.origin).replace(/\/$/,'');
