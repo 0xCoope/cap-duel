@@ -19,6 +19,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
@@ -178,5 +179,38 @@ import kotlin.math.sin
             letter(s, sx, android.graphics.LinearGradient(0f, top, 0f, base, 0xFF2BB8F5.toInt(), 0xFFD0242A.toInt(),
                 android.graphics.Shader.TileMode.CLAMP))
         }
+    }
+}
+
+/** Bring a rival: two player tokens, teal and pink, side by side over a shadow, with a signal "+" for the one you invite. */
+@Composable internal fun FriendsArt(modifier: Modifier = Modifier) {
+    Canvas(modifier.size(96.dp, 84.dp)) {
+        val w = size.width; val h = size.height
+        val line = 1.5.dp.toPx()
+        drawOval(Color(0xE61E1E1E), Offset(w * .08f, h * .82f), Size(w * .84f, h * .16f))
+        fun token(cx: Float, cy: Float, r: Float, face: Color, edge: Color, person: Color) {
+            val depth = r * .18f
+            drawCircle(edge, r, Offset(cx, cy + depth))
+            drawCircle(Ink.ink, r, Offset(cx, cy + depth), style = Stroke(line))
+            drawCircle(face, r, Offset(cx, cy))
+            // The player: a head and shoulders, cut off by the rim.
+            val rim = Path().apply { addOval(androidx.compose.ui.geometry.Rect(Offset(cx, cy), r * .9f)) }
+            clipPath(rim) {
+                drawCircle(person, r * .3f, Offset(cx, cy - r * .2f))
+                drawCircle(Ink.ink, r * .3f, Offset(cx, cy - r * .2f), style = Stroke(line))
+                drawOval(person, Offset(cx - r * .58f, cy + r * .2f), Size(r * 1.16f, r * 1.1f))
+                drawOval(Ink.ink, Offset(cx - r * .58f, cy + r * .2f), Size(r * 1.16f, r * 1.1f), style = Stroke(line))
+            }
+            drawCircle(Ink.ink, r * .9f, Offset(cx, cy), style = Stroke(1.dp.toPx()))
+            drawCircle(Ink.ink, r, Offset(cx, cy), style = Stroke(line))
+        }
+        token(w * .64f, h * .44f, w * .25f, Color(0xFFF2466B), Color(0xFFA82A47), Ink.paper)
+        token(w * .34f, h * .52f, w * .27f, Color(0xFF14D3A4), Color(0xFF0B8A6B), Ink.paper)
+        // The invite: a signal "+" sticker on the top right.
+        val c = Offset(w * .86f, h * .17f); val r = w * .11f
+        drawCircle(Ink.signal, r, c)
+        drawCircle(Ink.ink, r, c, style = Stroke(line))
+        drawLine(Ink.ink, Offset(c.x - r * .5f, c.y), Offset(c.x + r * .5f, c.y), 2.2.dp.toPx(), StrokeCap.Round)
+        drawLine(Ink.ink, Offset(c.x, c.y - r * .5f), Offset(c.x, c.y + r * .5f), 2.2.dp.toPx(), StrokeCap.Round)
     }
 }

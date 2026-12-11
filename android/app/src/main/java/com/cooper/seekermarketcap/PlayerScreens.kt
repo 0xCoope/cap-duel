@@ -173,13 +173,23 @@ private fun podiumPlate(rank: Int?): Brush? = when (rank) {
     }
 }
 
-@Composable private fun InvitePanel(players: Int, controller: GameSession) {
+/** Challenge a friend by .skr, or send them the app. [players] is the board's size; null on Home, where it is not known. */
+@Composable internal fun InvitePanel(players: Int?, controller: GameSession) {
     val context = androidx.compose.ui.platform.LocalContext.current
     FriendFinderDialog(controller)
-    PaperPanel(Modifier.padding(top = 6.dp)) {
-        Text("Bring a rival", style = MaterialTheme.typography.titleLarge, color = Ink.ink)
-        BodyText(if (players <= 1) "The board is wide open. Challenge a friend by their .skr name and see who reads the market better."
-            else "Only $players players here so far. Challenge a friend by their .skr name and see who reads the market better.", Ink.inkSoft)
+    PaperPanel(Modifier.padding(top = 6.dp), edge = Ink.signal) {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            FriendsArt()
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text("Bring a rival", style = MaterialTheme.typography.headlineSmall, color = Ink.ink)
+                val pitch = "Challenge a friend by their .skr name and see who reads the market better."
+                Text(when {
+                    players == null -> pitch
+                    players <= 1 -> "The board is wide open. $pitch"
+                    else -> "Only $players players here so far. $pitch"
+                }, style = MaterialTheme.typography.bodySmall, color = Ink.inkSoft)
+            }
+        }
         PrimaryAction("Challenge a friend", !controller.busy, onClick = controller::openFriendFinder)
         TextAction("Send the app link instead", !controller.busy, Ink.mat) { shareInvite(context) }
     }
