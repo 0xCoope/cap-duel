@@ -57,7 +57,8 @@ test('existing profiles can edit only their own public name, including a verifie
   await request('/profiles/'+owner+'/name',b,{displayName:'Invalid change'},404);
   await request('/me/name',b,{address:owner,displayName:'Tester'});
   assert.equal((await get()).displayName,null);
-  assert.equal((await save(a,'COOper')).currentStreak,3);
+  // The old sign-in streak no longer shows as current (no Daily Duels), but the best of 5 is kept.
+  assert.equal((await save(a,'COOper')).currentStreak,0);
   await save(b,'cooper',409);
   assert.equal((await get()).displayName,'COOper');
   for (const period of ['week','all']) {

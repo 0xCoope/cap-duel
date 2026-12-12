@@ -65,7 +65,16 @@ private fun podiumPlate(rank: Int?): Brush? = when (rank) {
     else -> null
 }
 
-@Composable private fun StandingLine(row: Standing, me: Boolean, enabled: Boolean, unit: String = "PTS", onOpen: () -> Unit) {
+/** The short line under a name: how many games and how accurate, so a board shows skill as well as volume. */
+private fun standingStat(row: Standing, period: Period): String? = when {
+    row.games <= 0 -> null
+    period == Period.Day -> "${row.correct}/5 right"
+    period == Period.Endless -> if (row.games == 1) "1 run" else "${row.games} runs"
+    period == Period.Memes -> if (row.games == 1) "1 game" else "${row.games} games"
+    else -> "${if (row.games == 1) "1 game" else "${row.games} games"} · ${Math.round(row.correct * 20.0 / row.games)}%"
+}
+
+@Composable private fun StandingLine(row: Standing, me: Boolean, enabled: Boolean, unit: String = "PTS", stat: String? = null, onOpen: () -> Unit) {
     val shape = RoundedCornerShape(14.dp)
     Row(Modifier.fillMaxWidth().paper(shape, if (me) 8.dp else 4.dp, if (me) Ink.signal else Ink.foil)
         .clickable(enabled = enabled, role = Role.Button, onClick = onOpen).heightIn(min = 62.dp)
@@ -83,8 +92,7 @@ private fun podiumPlate(rank: Int?): Brush? = when (rank) {
             val name = row.displayName?.let(::nameLabel)
             val title = if (me) listOfNotNull("You", name).joinToString(" · ") else name ?: shortWallet(row.address)
             Text(title, color = Ink.ink, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            val detail = listOfNotNull(shortWallet(row.address).takeIf { row.displayName != null || me },
-                "Unranked".takeIf { me && row.rank == null })
+            val detail = listOfNotNull(stat, shortWallet(row.address).takeIf { stat == null && (row.displayName != null || me) })
             // Up to three of the player's badges, the rarest first; older servers send only the Genesis flag.
             val shown = boardBadges(row.badges.ifEmpty { if (row.genesis) listOf("genesis") else emptyList() })
             if (detail.isNotEmpty() || shown.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(5.dp),
@@ -134,17 +142,24 @@ private fun podiumPlate(rank: Int?): Brush? = when (rank) {
             item {
                 BodyText(when (controller.period) {
                     Period.Day -> "Today’s Daily Duel. Everyone plays the same five duels; resets at 00:00 UTC."
-                    Period.Week -> "Points from every game since Monday 00:00 UTC. Endless runs rank on their own board."
-                    Period.All -> "Points from every completed game."
+                    Period.Week -> "Daily Duel points since Monday 00:00 UTC. Same five duels for everyone, once a day."
+                    Period.All -> "Daily Duel points, all time. Points from games before Daily-only scoring stay."
                     Period.Memes -> "Best Meme only game ever: five duels between meme tokens."
                     Period.Endless -> "Best Endless run ever: right answers in a row before the first miss."
                 })
             }
             if (board != null) {
                 // Pin your own line only while it is not already in the loaded rows.
-                if (board.rows.none { it.address == controller.address }) stickyHeader {
+                // Not on this board yet: say how to get on it instead of pinning "unranked, 0".
+                if (board.own.rank == null) item {
+                    PaperPanel { BodyText(when (controller.period) {
+                        Period.Memes -> "Finish a Meme only game to get on this board."
+                        Period.Endless -> "Finish an Endless run to get on this board."
+                        else -> "Play today’s Daily Duel to get on the board." }, Ink.ink) }
+                } else if (board.rows.none { it.address == controller.address }) stickyHeader {
                     Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                        StandingLine(board.own, true, !controller.busy, unit) { controller.profile(controller.address) }
+                        StandingLine(board.own, true, !controller.busy, unit, standingStat(board.own, controller.period)) {
+                            controller.profile(controller.address) }
                     }
                 }
                 if (board.rows.isEmpty()) item {
@@ -155,7 +170,8 @@ private fun podiumPlate(rank: Int?): Brush? = when (rank) {
                         else -> "Finish a game to join the leaderboard." }, Ink.inkSoft) }
                 }
                 items(board.rows, key = { it.address }) { row ->
-                    StandingLine(row, row.address == controller.address, !controller.busy, unit) { controller.profile(row.address) }
+                    StandingLine(row, row.address == controller.address, !controller.busy, unit, standingStat(row, controller.period)) {
+                        controller.profile(row.address) }
                 }
                 if (board.next != null) item { SecondaryAction("Show more", !controller.busy, onClick = controller::moreRankings) }
                 // A young board: ask players to bring rivals until there are ten.

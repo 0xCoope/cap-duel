@@ -33,15 +33,15 @@ export function messageFor(input, address) {
   ].join('\n');
 }
 
+// Records the day of the latest visit. Since 0.9.2 the streak comes from Daily Duels played
+// (profileResponse), so visits no longer move streak or best_streak; older best streaks stay.
 export function visit(db, address, now) {
   const day = dayOf(now);
   const prior = db.prepare('SELECT * FROM profiles WHERE address=?').get(address);
   if (!prior) {
-    db.prepare('INSERT INTO profiles(address,last_day,streak,best_streak) VALUES (?, ?, 1, 1)').run(address, day);
+    db.prepare('INSERT INTO profiles(address,last_day,streak,best_streak) VALUES (?, ?, 0, 0)').run(address, day);
   } else if (prior.last_day < day) {
-    const current = daysBetween(prior.last_day, day) === 1 ? prior.streak + 1 : 1;
-    db.prepare('UPDATE profiles SET last_day=?, streak=?, best_streak=max(best_streak, ?) WHERE address=?')
-      .run(day, current, current, address);
+    db.prepare('UPDATE profiles SET last_day=? WHERE address=?').run(day, address);
   }
 }
 

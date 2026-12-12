@@ -52,12 +52,17 @@ const rankedSql = (filter, score = 'SUM(points)') => `WITH totals AS (
   LEFT JOIN profiles p ON p.address=totals.address
 )`;
 // Endless runs rank on a board of their own (best run), so they never inflate the points boards.
-// Meme only games count on the points boards and also rank on an all-time board of their own by each wallet's
-// best game, so one strong game can reach the top. The app shows only the all-time Endless board since 0.9.2;
+// Meme only games rank on an all-time board of their own by each wallet's best game, so one strong
+// game can reach the top; until DAILY_BOARDS_FROM they also counted on the points boards. The app shows only the all-time Endless board since 0.9.2;
 // 'endless-week' stays for older apps.
+// From this UTC day the Week and All time boards count only Daily Duels: everyone plays the same
+// five pairs once a day, so the boards reward coming back and playing well rather than volume.
+// Points from every game finished before it stay on the boards, so no one already ranked drops.
+export const DAILY_BOARDS_FROM = '2026-12-15';
+const pointsGames = `kind<>'endless' AND (mode='daily' OR finished < '${DAILY_BOARDS_FROM}')`;
 const periodFilters = {
-  week: ["finished >= ? AND kind<>'endless'", weekStart],
-  all: ["finished >= ? AND kind<>'endless'", () => ''],
+  week: ["finished >= ? AND " + pointsGames, weekStart],
+  all: ["finished >= ? AND " + pointsGames, () => ''],
   day: ["mode='daily' AND day=? AND finished IS NOT NULL", snapshotKey],
   'endless-week': ["finished >= ? AND kind='endless'", weekStart, 'MAX(score)'],
   'endless-all': ["finished >= ? AND kind='endless'", () => '', 'MAX(score)'],
@@ -131,9 +136,21 @@ export function badgesFrom(user, stats, {dailyDays = [], podium = false, rival =
   return BADGES.filter(id => earned[id]);
 }
 
+/** Days in a row with a finished Daily Duel, ending today or yesterday; 0 once a day is missed. */
+export function currentDailyRun(days, today) {
+  const list = [...new Set(days.map(d => d.slice(0,10)))].sort();
+  if (!list.length || daysBetween(list.at(-1), today) > 1) return 0;
+  let run = 1;
+  for (let i = list.length - 1; i > 0 && daysBetween(list[i-1], list[i]) === 1; i--) run++;
+  return run;
+}
+
+// The streak counts Daily Duels played, not app opens. Until 0.9.2 it counted sign-ins; that
+// best_streak is kept, so no player's best goes down.
 export function profileResponse(address, displayName, user, stats, now, extra = {}) {
-  return {address, displayName, currentStreak:daysBetween(user.last_day,dayOf(now)) <= 1 ? user.streak : 0,
-    bestStreak:user.best_streak, genesis:user.genesis===1, games:stats.games, points:stats.points,
+  const days = extra.dailyDays ?? [];
+  return {address, displayName, currentStreak:currentDailyRun(days, dayOf(now)),
+    bestStreak:Math.max(user.best_streak ?? 0, longestDailyRun(days)), genesis:user.genesis===1, games:stats.games, points:stats.points,
     accuracy:stats.games ? stats.correct * 20 / stats.games : null, perfectGames:stats.perfectGames,
     bestEndless:stats.bestEndless ?? null, badges:badgesFrom(user, stats, extra)};
 }

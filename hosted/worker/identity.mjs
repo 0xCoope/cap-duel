@@ -55,14 +55,12 @@ export async function newChallenge(db, address, now, origin, chain = 'devnet') {
 
 // When accepting a sign-in, checking the same challenge inside every write makes
 // two concurrent, correctly signed submissions produce exactly one session.
+// Since 0.9.2 the streak comes from Daily Duels played, so a visit only records its day.
 function recordVisit(db, address, now, challengeId) {
   const condition = challengeId ? 'EXISTS (SELECT 1 FROM challenges WHERE id=? AND expires>?)' : '1';
-  const nextStreak = `CASE WHEN profiles.last_day=date(excluded.last_day,'-1 day')
-    THEN profiles.streak+1 ELSE 1 END`;
   return sql(db, `INSERT INTO profiles(address,last_day,streak,best_streak)
-    SELECT ?,?,1,1 WHERE ${condition}
-    ON CONFLICT(address) DO UPDATE SET last_day=excluded.last_day,
-    streak=${nextStreak},best_streak=max(profiles.best_streak,${nextStreak})
+    SELECT ?,?,0,0 WHERE ${condition}
+    ON CONFLICT(address) DO UPDATE SET last_day=excluded.last_day
     WHERE profiles.last_day<excluded.last_day`,
     address, now.slice(0,10), ...(challengeId ? [challengeId,now] : []));
 }

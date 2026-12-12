@@ -128,7 +128,7 @@ internal fun dailyStanding(daily: DailyInfo?): String? {
             CapIcon(CapGlyph.Chevron, Modifier.size(16.dp), Ink.inkSoft)
         }
         HorizontalDivider(color = Ink.foil, modifier = Modifier.padding(vertical = 2.dp))
-        CardStatRow("DAY STREAK", if (player.streak == 1) "1 day" else "${player.streak} days", big = true)
+        CardStatRow("DAILY STREAK", if (player.streak == 1) "1 day" else "${player.streak} days", big = true)
         CardStatRow("POINTS THIS WEEK", home.weekly.points.toString())
         CardStatRow("WEEKLY RANK", home.weekly.rank?.let { "#$it" } ?: "—")
     }

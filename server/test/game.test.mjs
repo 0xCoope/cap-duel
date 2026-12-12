@@ -156,7 +156,7 @@ test('persistent idempotent five-question cycle, summaries, private reviews and 
   assert.equal(s.calls(),5+excludedCategories.length+chainLists.length+tagLists.length);
 });
 
-test('day-boundary snapshot, weekly scoring, login streak reset, data outage and previous-day review access',async t=>{
+test('day-boundary snapshot, weekly scoring, visits without a streak, data outage and previous-day review access',async t=>{
   const s=await setup(t);
   const a=await s.auth(), b=await s.auth();
   s.at('2026-12-06T23:58:00.000Z'); // Sunday
@@ -180,7 +180,8 @@ test('day-boundary snapshot, weekly scoring, login streak reset, data outage and
   assert.equal(g.kind,'classic');
   assert.equal(g.score,5);
   await s.next(g,a.token);
-  assert.equal((await s.request('/visit',a.token,{})).profile.currentStreak,3);
+  // Since 0.9.2 only Daily Duels make a streak: a free game and daily visits do not.
+  assert.equal((await s.request('/visit',a.token,{})).profile.currentStreak,0);
   const w=await s.request('/leaderboard?period=week',b.token);
   assert.equal(w.own.rank,null);
   assert.equal(w.rows.length,1);
@@ -191,8 +192,36 @@ test('day-boundary snapshot, weekly scoring, login streak reset, data outage and
   s.at('2026-12-09T08:00:00.000Z');
   assert.equal((await s.request('/profiles/'+a.address,b.token)).currentStreak,0);
   const reopened=await s.request('/visit',a.token,{});
-  assert.equal(reopened.profile.currentStreak,1);
-  assert.equal(reopened.profile.bestStreak,3);
+  assert.equal(reopened.profile.currentStreak,0);
+  assert.equal(reopened.profile.bestStreak,0);
+});
+
+test('from 15 Dec the points boards add only Daily Duels; earlier games stay, and the streak counts Daily Duels',async t=>{
+  const s=await setup(t);
+  const a=await s.auth(), b=await s.auth();
+  const play=async(token,score,mode)=>s.next(await s.complete(token,score,mode),token); // through to the result
+  s.at('2026-12-14T10:00:00.000Z'); // Monday, before the switch: every five-round game counts
+  await play(a.token,5);
+  await play(b.token,1,'daily');
+  s.at('2026-12-15T10:00:00.000Z');
+  await play(a.token,5);           // free game after the switch: practice, not on the points boards
+  await play(b.token,2,'daily');
+  s.at('2026-12-16T10:00:00.000Z');
+  await play(b.token,3,'daily');
+  const board=async period=>Object.fromEntries((await s.request('/leaderboard?period='+period,a.token)).rows.map(r=>[r.address,[r.points,r.correct,r.games]]));
+  for (const period of ['week','all']) {
+    const rows=await board(period);
+    assert.equal(rows[a.address][2],1,period);   // only the game from 14 Dec
+    assert.equal(rows[b.address][2],3,period);   // all three Daily Duels
+    assert.equal(rows[b.address][1],6,period);
+  }
+  const pb=await s.request('/profiles/'+b.address,a.token);
+  assert.equal(pb.currentStreak,3);
+  assert.equal(pb.bestStreak,3);
+  assert.equal((await s.request('/profiles/'+a.address,b.token)).currentStreak,0);
+  s.at('2026-12-18T10:00:00.000Z');       // a missed day ends the streak; the best stays
+  const later=await s.request('/profiles/'+b.address,a.token);
+  assert.deepEqual([later.currentStreak,later.bestStreak],[0,3]);
 });
 
 test('five distinct pairs over ten tokens and compact-value tie exclusion',()=>{

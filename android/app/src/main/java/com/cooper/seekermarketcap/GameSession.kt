@@ -22,7 +22,7 @@ internal class GameSession(
     var busy by mutableStateOf(false); private set
     var issue by mutableStateOf<String?>(null); private set
     var pendingChoice by mutableStateOf<String?>(null); private set
-    var period by mutableStateOf(Period.Week); private set
+    var period by mutableStateOf(Period.Day); private set
     var standings by mutableStateOf<Rankings?>(null); private set
     var player by mutableStateOf<Player?>(null); private set
     var editingName by mutableStateOf(false); private set

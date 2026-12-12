@@ -24,7 +24,7 @@ internal data class Pick(
     val multiplier: Double = 1.0,
 )
 internal data class Standing(val address: String, val rank: Int?, val points: Int, val games: Int, val displayName: String?, val genesis: Boolean = false,
-    val badges: List<String> = emptyList())
+    val badges: List<String> = emptyList(), val correct: Int = 0)
 internal data class Player(
     val address: String, val streak: Int, val best: Int, val games: Int, val accuracy: Double?, val perfect: Int,
     val displayName: String?, val points: Int = 0, val genesis: Boolean = false,
@@ -112,7 +112,7 @@ private fun JSONObject.pairing() = Pairing(getJSONObject("left").coin(), getJSON
 private fun JSONObject.displayName(): String? = if (isNull("displayName")) null else getString("displayName")
 private fun JSONObject.flag(key: String) = when (val value = opt(key)) { is Boolean -> value; is Number -> value.toInt() == 1; else -> false }
 private fun JSONObject.standing() = Standing(getString("address"), optionalInt("rank"), getInt("points"), getInt("games"), displayName(), flag("genesis"),
-    strings("badges") ?: emptyList())
+    strings("badges") ?: emptyList(), optionalInt("correct") ?: 0)
 private fun JSONObject.player() = Player(getString("address"), getInt("currentStreak"), getInt("bestStreak"),
     getInt("games"), optionalDouble("accuracy"), getInt("perfectGames"), displayName(),
     optionalInt("points") ?: 0, flag("genesis"), optionalInt("bestEndless"), strings("badges") ?: emptyList(), flag("skrHidden"))
