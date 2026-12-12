@@ -1,6 +1,6 @@
 import { dayOf, nextOffset, ApiError } from '../../server/util.mjs';
 import { makePairs, seededRandom, snapshotKey, unavailable } from '../../server/markets.mjs';
-import { advance, answerMarks, dailyDaysSql, dailyGameSql, dailyPlayersSql, dailySummary, dealFor, detailedAnswers, emptyStanding,
+import { advance, answerMarks, dailyDaysSql, dailyGameSql, dailyPlayersSql, dailyLeaderSql, dailySummary, yesterdayKey, yesterdaySummary, dealFor, detailedAnswers, emptyStanding,
   finishesGame, gameResponse, gameRules, judge, period, podiumSql, profileResponse, rivalSql, showcaseFrom, showcaseSql, statsSql,
   validChoice, validIndex, validKind, validMode } from '../../server/game.mjs';
 import { challengeCode, incomingChallenges, rivalOf } from './challenges.mjs';
@@ -108,9 +108,12 @@ export async function home(db,address,now) {
     const {taken,coins} = await snapshot(db,active);
     activeGame = gameResponse(active,taken,coins,standing,now);
   }
-  const [dailyStanding, players] = await Promise.all([daily?.finished ? weekly(db,address,now,'day') : null,
-    db.prepare(dailyPlayersSql).bind(key).first()]);
-  return {profile:player,weekly:standing,activeGame,daily:dailySummary(key,daily,dailyStanding,players.n),showcase:showcaseFrom(latest),incoming};
+  const yesterday = yesterdayKey(now);
+  const [leaderSql, ...leaderArgs] = dailyLeaderSql(yesterday, now);
+  const [dailyStanding, players, lastStanding, leader] = await Promise.all([daily?.finished ? weekly(db,address,now,'day') : null,
+    db.prepare(dailyPlayersSql).bind(key).first(), weekly(db,address,now,'yesterday'), db.prepare(leaderSql).bind(...leaderArgs).first()]);
+  return {profile:player,weekly:standing,activeGame,daily:dailySummary(key,daily,dailyStanding,players.n),
+    yesterday:yesterdaySummary(yesterday,lastStanding,leader),showcase:showcaseFrom(latest),incoming};
 }
 
 export async function startGame(db,markets,address,requestId,clock,requestedMode,requestedKind,requestedChallenge) {

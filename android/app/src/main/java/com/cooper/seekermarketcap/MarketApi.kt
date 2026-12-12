@@ -71,7 +71,7 @@ internal data class Match(
 }
 /** [players]: wallets that have finished today's Daily Duel so far. */
 internal data class DailyInfo(val status: String, val gameId: String?, val score: Int?, val points: Int?, val rank: Int?,
-    val players: Int? = null) {
+    val players: Int? = null, val day: String? = null) {
     val available get() = status == "available"
     val completed get() = status == "completed"
 }
@@ -79,7 +79,11 @@ internal data class HomeInfo(
     val player: Player, val weekly: Standing, val active: Match?,
     val daily: DailyInfo? = null, val showcase: List<Coin> = emptyList(),
     val incoming: List<IncomingChallenge> = emptyList(),
+    val yesterday: Yesterday? = null,
 )
+/** Yesterday's Daily Duel: the field, the winner, and your rank and score (null if you skipped it). */
+internal data class Yesterday(val players: Int, val best: Int, val bestName: String?, val bestAddress: String,
+    val rank: Int?, val score: Int?)
 internal data class GameEntry(
     val id: String, val finished: Boolean, val whenPlayed: String, val score: Int, val answered: Int, val canReview: Boolean,
     val mode: String = "free", val points: Int = 0, val kind: String = "classic", val challenge: String? = null,
@@ -147,7 +151,7 @@ private fun JSONObject.inbox() = Inbox(optJSONArray("incoming")?.objects()?.map 
         ChallengeResult(it.getString("code"), it.play(), it.getString("finishedAt"), it.optInt("ownPoints"), it.optBoolean("beat", false))
     } ?: emptyList())
 private fun JSONObject.daily() = DailyInfo(getString("status"), optionalString("gameId"), optionalInt("score"),
-    optionalInt("points"), optionalInt("rank"), optionalInt("players"))
+    optionalInt("points"), optionalInt("rank"), optionalInt("players"), optionalString("day"))
 
 internal class MarketApi(private val session: String) {
     private suspend fun request(path: String, body: JSONObject? = null): JSONObject = withContext(Dispatchers.IO) {
@@ -183,7 +187,11 @@ internal class MarketApi(private val session: String) {
         return HomeInfo(json.getJSONObject("profile").player(), json.getJSONObject("weekly").standing(),
             json.optJSONObject("activeGame")?.match(), json.optJSONObject("daily")?.daily(),
             json.optJSONArray("showcase")?.objects()?.map { it.coin() } ?: emptyList(),
-            json.optJSONArray("incoming")?.objects()?.map { it.incoming() } ?: emptyList())
+            json.optJSONArray("incoming")?.objects()?.map { it.incoming() } ?: emptyList(),
+            json.optJSONObject("yesterday")?.let {
+                Yesterday(it.getInt("players"), it.getInt("best"), it.optionalString("bestName"), it.optString("bestAddress"),
+                    it.optionalInt("rank"), it.optionalInt("score"))
+            })
     }
     suspend fun start(requestId: String, mode: String, kind: String = "classic", challenge: String? = null) =
         request("/games", JSONObject().put("requestId", requestId).put("mode", mode).put("kind", kind)

@@ -64,6 +64,7 @@ const periodFilters = {
   week: ["finished >= ? AND " + pointsGames, weekStart],
   all: ["finished >= ? AND " + pointsGames, () => ''],
   day: ["mode='daily' AND day=? AND finished IS NOT NULL", snapshotKey],
+  yesterday: ["mode='daily' AND day=? AND finished IS NOT NULL", now => yesterdayKey(now)],
   'endless-week': ["finished >= ? AND kind='endless'", weekStart, 'MAX(score)'],
   'endless-all': ["finished >= ? AND kind='endless'", () => '', 'MAX(score)'],
   'meme-all': ["finished >= ? AND kind='meme'", () => '', 'MAX(points)'],
@@ -212,6 +213,21 @@ export function dailySummary(key, game, standing, players = null) {
     points:game.points, rank:game.finished ? standing?.rank ?? null : null, players};
 }
 export const dailyGameSql = "SELECT * FROM games WHERE address=? AND mode='daily' AND day=?";
+/** Yesterday's Daily Duel (UTC), for the "Yesterday" line on the home screen. */
+export const yesterdayKey = now => snapshotKey(new Date(Date.parse(now) - 86_400_000).toISOString());
+/** The winner of a day's board (first by points, then address, like the board), with the field size. */
+export const dailyLeaderSql = (key, now) => {
+  const {sql} = period('yesterday', now);
+  return [sql + ' SELECT address, displayName, correct, (SELECT COUNT(*) FROM ranks) AS players FROM ranks ORDER BY points DESC, address LIMIT 1',
+    key, Date.parse(now)];
+};
+/** Null when nobody finished yesterday's duel; rank and score are null when this player skipped it. */
+export function yesterdaySummary(key, standing, leader) {
+  if (!leader?.players) return null;
+  const played = standing?.rank != null;
+  return {day:key, players:leader.players, best:leader.correct, bestName:leader.displayName ?? null, bestAddress:leader.address,
+    rank:played ? standing.rank : null, score:played ? standing.correct : null};
+}
 export const dailyPlayersSql = "SELECT COUNT(DISTINCT address) AS n FROM games WHERE mode='daily' AND day=? AND finished IS NOT NULL";
 
 /** Right (true) or wrong (false) for each answered round, judged on the game's own snapshot. */
@@ -278,6 +294,8 @@ export function home(db,address,now) {
   // Same as the hosted ownProfile: whether the player hides their Seeker ID behind another name.
   return {profile:{...own,skrHidden:!!seekerId && own.displayName!==seekerId},weekly:weekly(db,address,now),activeGame:current?viewGame(db,current,now):null,
     daily:dailySummary(key,daily,daily?.finished ? weekly(db,address,now,'day') : null,db.prepare(dailyPlayersSql).get(key).n),
+    yesterday:(() => { const [sql,...args] = dailyLeaderSql(yesterdayKey(now),now);
+      return yesterdaySummary(yesterdayKey(now),weekly(db,address,now,'yesterday'),db.prepare(sql).get(...args)); })(),
     // Challenges by name live only on the hosted server; the LAN gateway has none to show.
     showcase:showcaseFrom(db.prepare(showcaseSql).get()),incoming:[]};
 }

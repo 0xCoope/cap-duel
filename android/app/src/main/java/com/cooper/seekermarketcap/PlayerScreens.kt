@@ -198,7 +198,7 @@ private fun standingStat(row: Standing, period: Period): String? = when {
 @Composable internal fun InvitePanel(players: Int?, controller: GameSession) {
     val context = androidx.compose.ui.platform.LocalContext.current
     FriendFinderDialog(controller)
-    PaperPanel(Modifier.padding(top = 6.dp), edge = Ink.signal) {
+    PaperPanel(Modifier.padding(top = 6.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             FriendsArt()
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -211,7 +211,8 @@ private fun standingStat(row: Standing, period: Period): String? = when {
                 }, style = MaterialTheme.typography.bodySmall, color = Ink.inkSoft)
             }
         }
-        PrimaryAction("Challenge a friend", !controller.busy, onClick = controller::openFriendFinder)
+        // Not yellow: the screen's one yellow action is the Daily Duel (or the leaderboard's tab).
+        SecondaryAction("Challenge a friend", !controller.busy, onPaper = true, onClick = controller::openFriendFinder)
         TextAction("Send the app link instead", !controller.busy, Ink.mat) { shareInvite(context) }
     }
 }

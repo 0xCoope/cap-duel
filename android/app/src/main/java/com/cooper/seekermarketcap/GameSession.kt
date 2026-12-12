@@ -239,17 +239,23 @@ internal class GameSession(
      */
     fun shareMatch(match: Match, card: () -> String?, share: (String?) -> Unit) {
         if (!match.completed) return
+        run { share(linkFor(match) { card() }) }
+    }
+    /** "Share" on the home screen once today's Daily Duel is done: loads that game, then shares it like the result does. */
+    fun shareToday(card: (Match) -> String?, share: (Match, String?) -> Unit) {
+        val id = home?.daily?.gameId ?: return
         run {
-            val url = try {
-                val preview = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { card() }
-                api.share(match.id, preview).also { link ->
-                    if (match.challengeable) game = game?.takeIf { it.id == match.id }?.copy(challengeCode = link.code) ?: game
-                }.url
-            } catch (e: MarketFailure) { if (e.status == 401) throw e; null
-            } catch (e: java.io.IOException) { null }
-            share(url)
+            val match = api.getGame(id)
+            share(match, linkFor(match) { card(match) })
         }
     }
+    private suspend fun linkFor(match: Match, card: () -> String?): String? = try {
+        val preview = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { card() }
+        api.share(match.id, preview).also { link ->
+            if (match.challengeable) game = game?.takeIf { it.id == match.id }?.copy(challengeCode = link.code) ?: game
+        }.url
+    } catch (e: MarketFailure) { if (e.status == 401) throw e; null
+    } catch (e: java.io.IOException) { null }
     /** Turns a finished free game into a challenge link and hands it to [share]. */
     fun challengeFriend(match: Match, share: (ChallengeLink) -> Unit) {
         if (!match.challengeable) return

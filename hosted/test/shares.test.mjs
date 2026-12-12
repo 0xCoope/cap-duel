@@ -1,5 +1,6 @@
 // 0.9.2 sharing: every shared result links to a page for that game, and the page unfurls on X
 // with the preview picture the app uploaded (or the site's own picture without one).
+// Also the Daily Duel number and the home screen's "Yesterday" line.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { openDB } from '../../server/database.mjs';
@@ -122,4 +123,19 @@ test('the landing page and the site picture are ready for link previews', () => 
   const sof = bytes.findIndex((b, i) => b === 0xFF && (bytes[i+1] === 0xC0 || bytes[i+1] === 0xC2));
   assert.equal(bytes.readUInt16BE(sof + 5), 630);
   assert.equal(bytes.readUInt16BE(sof + 7), 1200);
+});
+
+test('home shows yesterday\'s Daily Duel: your rank and score, the field and the best score', async t => {
+  const s = setup(t, '2026-12-13T10:00:00.000Z');
+  await s.finish('wallet-A', 'daily', 'classic', [true, true, true, true, false]);
+  await s.finish('wallet-B', 'daily', 'classic', [true, true, true, true, true]);
+  visit(s.sqlite, 'wallet-C', s.start);
+  const nextDay = '2026-12-14T08:00:00.000Z';
+  const a = await hosted.home(s.db, 'wallet-A', nextDay);
+  // wallet-B won with 5/5; it has no name, so the app prints its short wallet.
+  assert.deepEqual(a.yesterday, {day:'2026-12-13/pool-v2', players:2, best:5, bestName:null, bestAddress:'wallet-B', rank:2, score:4});
+  const c = await hosted.home(s.db, 'wallet-C', nextDay);
+  assert.deepEqual(c.yesterday, {day:'2026-12-13/pool-v2', players:2, best:5, bestName:null, bestAddress:'wallet-B', rank:null, score:null});
+  // Nobody played the day before: no line at all.
+  assert.equal((await hosted.home(s.db, 'wallet-A', s.start)).yesterday, null);
 });

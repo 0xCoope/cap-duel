@@ -182,6 +182,16 @@ private const val COINGECKO_URL = "https://www.coingecko.com/?utm_source=cap-due
             .semantics { contentDescription = "Seeker Genesis holder" })
 }
 
+/** A page at least one screen tall, so a weighted spacer can push its action down into thumb reach; it still scrolls. */
+@Composable internal fun FillPage(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    BoxWithConstraints(modifier.fillMaxSize()) {
+        val viewport = maxHeight
+        Column(Modifier.fillMaxWidth().verticalScroll(androidx.compose.foundation.rememberScrollState()).heightIn(min = viewport)
+            .padding(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp), content = content)
+    }
+}
+
 @Composable internal fun ScrollPage(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     Column(modifier.fillMaxSize().verticalScroll(androidx.compose.foundation.rememberScrollState())
         .padding(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 24.dp),

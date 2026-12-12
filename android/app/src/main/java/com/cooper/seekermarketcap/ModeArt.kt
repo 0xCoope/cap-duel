@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
@@ -32,6 +33,40 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
+
+/** Free play: two face-down token cards dealt against each other, the yellow VS seal between them. */
+@Composable internal fun FreeCover(modifier: Modifier = Modifier) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val face = androidx.compose.runtime.remember {
+        runCatching { androidx.core.content.res.ResourcesCompat.getFont(context, R.font.archivo_italic) }.getOrNull()
+    }
+    Canvas(modifier.size(124.dp, 92.dp)) {
+        val w = size.width; val h = size.height
+        drawOval(Color(0xE61E1E1E), Offset(w * .12f, h * .82f), Size(w * .76f, h * .16f))
+        val corner = androidx.compose.ui.geometry.CornerRadius(5.dp.toPx())
+        fun card(cx: Float, degrees: Float) = rotate(degrees, Offset(cx, h * .47f)) {
+            val cw = w * .36f; val ch = h * .8f
+            val left = cx - cw / 2; val top = h * .47f - ch / 2
+            drawRoundRect(Ink.paper, Offset(left, top), Size(cw, ch), corner)
+            drawRoundRect(Ink.foil, Offset(left, top), Size(cw, ch), corner, style = Stroke(1.5.dp.toPx()))
+            val pad = cw * .13f
+            drawRoundRect(Ink.paperShade, Offset(left + pad, top + ch * .14f), Size(cw - 2 * pad, cw - 2 * pad), corner)
+            for (i in 0..1) drawRoundRect(Ink.mat, Offset(left + cw * .42f, top + ch * (.72f + i * .12f)), Size(cw * .45f, ch * .07f),
+                androidx.compose.ui.geometry.CornerRadius(1.5.dp.toPx()))
+        }
+        card(w * .31f, -8f)
+        card(w * .69f, 7f)
+        val r = h * .19f; val c = Offset(w * .5f, h * .34f)
+        drawCircle(Ink.signal, r, c)
+        drawCircle(Ink.ink, r, c, style = Stroke(1.8.dp.toPx()))
+        drawIntoCanvas {
+            it.nativeCanvas.drawText("VS", c.x, c.y + r * .36f, android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                typeface = face; textSize = r * 1.05f; textAlign = android.graphics.Paint.Align.CENTER; color = Ink.ink.toArgb()
+                fontVariationSettings = "'wght' 900, 'wdth' 62"
+            })
+        }
+    }
+}
 
 /** Meme only: two thick coins with real Solana meme-token logos, leaning on each other over a shadow. */
 @Composable internal fun MemeCover(modifier: Modifier = Modifier) {

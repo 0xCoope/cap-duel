@@ -53,7 +53,7 @@ private fun Modifier.mat() = drawBehind {
                     Onboarding(closeIntro)
                 }
                 address == null || token == null ->
-                    ScrollPage(Modifier.safeDrawingPadding()) { Welcome(account, auth::connect) { showIntro = true } }
+                    FillPage(Modifier.safeDrawingPadding()) { Welcome(account, auth::connect) { showIntro = true } }
                 else -> key(address, token) {
                     val scope = rememberCoroutineScope()
                     val game = remember { GameSession(MarketApi(token), address, scope, auth::invalidate) }
@@ -116,7 +116,11 @@ private fun Modifier.mat() = drawBehind {
                 }
             }
         }
-        GameNavigation(c)
+        // Mid-game the tabs are hidden: switching away during a question used to burn the round.
+        val midGame = c.view == View.Play && c.game?.phase.let { it == "question" || it == "reveal" }
+        if (midGame) Spacer(Modifier.fillMaxWidth().background(Ink.matShade)
+            .windowInsetsBottomHeight(WindowInsets.safeDrawing))
+        else GameNavigation(c)
     }
 }
 

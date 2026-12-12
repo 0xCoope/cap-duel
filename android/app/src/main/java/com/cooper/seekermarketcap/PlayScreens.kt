@@ -20,6 +20,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.style.TextOverflow
@@ -31,12 +32,14 @@ import kotlinx.coroutines.launch
 import androidx.compose.animation.core.LinearEasing
 
 
-@Composable internal fun Welcome(state: WalletAuthState, connect: () -> Unit, howTo: () -> Unit) {
+@Composable internal fun ColumnScope.Welcome(state: WalletAuthState, connect: () -> Unit, howTo: () -> Unit) {
     TopBar()
     FannedHand(starterHand, Modifier.padding(top = 6.dp))
     Title("Which cap is bigger?")
     BodyText("Two real tokens, ten seconds, five rounds. Pick the one with the bigger market cap and climb the board.",
         Ink.onMat)
+    // The sign-in button sits low, where the thumb rests.
+    Spacer(Modifier.weight(1f))
     PrimaryAction(if (state.busy) "Waiting for wallet…" else "Sign in with Seeker", !state.busy, onClick = connect)
     BodyText("You sign a message to connect your wallet. No transaction, and playing is free.")
     if (!state.error.isNullOrBlank()) {
@@ -77,9 +80,12 @@ internal fun dailyStanding(daily: DailyInfo?): String? {
 @Composable internal fun HomeScreen(controller: GameSession) {
     val home = controller.home
     TopBar()
-    FannedHand(home?.showcase?.takeIf { it.size >= 5 } ?: starterHand)
-    Title("Which cap is bigger?")
-    if (home == null) return
+    if (home == null) {
+        // Until home lands, the fanned hand holds the screen; once it does, today's duel takes the top.
+        FannedHand(starterHand)
+        Title("Which cap is bigger?")
+        return
+    }
     val active = home.active
     val daily = home.daily
     // Challenges friends sent by name come first: they expire in a week.
@@ -93,17 +99,8 @@ internal fun dailyStanding(daily: DailyInfo?): String? {
         }
         PrimaryAction("Resume game", !controller.busy) { controller.play(active.mode) }
     } else {
-        if (daily != null) DailyPanel(daily, if (daily.completed) rememberNextDuel(controller::dayTurned) else null)
-        when {
-            daily?.available == true -> {
-                PrimaryAction("Play Daily Duel", !controller.busy) { controller.play("daily") }
-                SecondaryAction("Free play", !controller.busy) { controller.play("free") }
-            }
-            else -> {
-                PrimaryAction("Free play", !controller.busy) { controller.play("free") }
-                if (daily?.completed == true) SecondaryAction("Today’s board", !controller.busy) { controller.board(Period.Day) }
-            }
-        }
+        if (daily != null) DailyCard(controller, home, daily)
+        else PrimaryAction("Free play", !controller.busy) { controller.play("free") }
         ModeTiles(controller)
         InvitePanel(null, controller)
     }
@@ -135,24 +132,78 @@ internal fun dailyStanding(daily: DailyInfo?): String? {
     }
 }
 
-@Composable private fun DailyPanel(daily: DailyInfo, nextDuel: String?) {
-    PaperPanel {
-        Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            VsBurst(Modifier.graphicsLayer { rotationZ = -4f })
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text("Daily Duel", style = MaterialTheme.typography.headlineSmall, color = Ink.ink)
-                Text("${todayLabel()} · the same five duels for every player", style = MaterialTheme.typography.bodySmall,
-                    color = Ink.inkSoft)
-                if (daily.completed) {
-                    val parts = listOfNotNull(daily.score?.let { "$it/5" }, daily.points?.let { "$it pts" },
-                        daily.rank?.let { rank -> daily.players?.takeIf { it > 1 }?.let { "#$rank of $it today" } ?: "#$rank today" })
-                    Text("Done · " + parts.joinToString(" · "), style = MaterialTheme.typography.labelLarge, color = Ink.ink)
-                    nextDuel?.let { NextDuelLine(it) }
-                } else {
-                    Text("One run a day. A new deal at 00:00 UTC.", style = MaterialTheme.typography.labelMedium, color = Ink.ink)
+/** "Yesterday: #4 of 21 · 4/5 · best 5/5", or the winner when you skipped it; null when nobody played. */
+internal fun yesterdayLine(y: Yesterday?): String? {
+    y ?: return null
+    if (y.rank != null && y.score != null) {
+        val rank = if (y.players > 1) "#${y.rank} of ${y.players}" else "#${y.rank}"
+        return "Yesterday: $rank · ${y.score}/5 · best ${y.best}/5"
+    }
+    val players = if (y.players == 1) "1 player" else "${y.players} players"
+    return "Yesterday: $players, best ${who(y.bestName, y.bestAddress)} ${y.best}/5"
+}
+
+/**
+ * Today's Daily Duel, printed as the top card of the home screen: its number, your streak, then either
+ * yesterday and the way in, or today's score, your standing and the countdown. One yellow action under it.
+ */
+@Composable private fun DailyCard(controller: GameSession, home: HomeInfo, daily: DailyInfo) {
+    val context = LocalContext.current
+    val day = daily.day ?: java.time.LocalDate.now(java.time.ZoneOffset.UTC).toString()
+    val number = dailyNumber(day)
+    val streak = home.player.streak
+    Column(Modifier.fillMaxWidth().graphicsLayer { rotationZ = -.8f }.paper(RoundedCornerShape(20.dp), 10.dp)) {
+        Row(Modifier.fillMaxWidth().background(Ink.mat).padding(horizontal = 16.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Text((if (number > 0) "DAILY DUEL #$number" else "DAILY DUEL") + " · " + todayLabel().uppercase(), style = tagStyle,
+                color = Ink.onMat, modifier = Modifier.weight(1f))
+            if (streak > 0) Row(Modifier.semantics(mergeDescendants = true) { contentDescription = "$streak-day Daily streak" },
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                CapIcon(CapGlyph.Flame, Modifier.size(16.dp), Ink.signal)
+                Text("$streak", style = cardStyle.copy(fontSize = 17.sp, lineHeight = 18.sp), color = Ink.signal)
+            }
+        }
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (daily.completed) {
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text("${daily.score ?: 0}", style = cardStyle.copy(fontSize = 64.sp, lineHeight = 60.sp), color = Ink.ink)
+                    Text("/5", style = MaterialTheme.typography.headlineMedium, color = Ink.inkSoft,
+                        modifier = Modifier.padding(bottom = 6.dp, start = 2.dp))
+                    Spacer(Modifier.weight(1f))
+                    daily.points?.let {
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text("$it", style = MaterialTheme.typography.headlineLarge, color = Ink.ink)
+                            Text("POINTS", style = tagStyle, color = Ink.inkSoft)
+                        }
+                    }
+                }
+                dailyStanding(daily)?.let { Text(it, style = MaterialTheme.typography.titleMedium, color = Ink.ink) }
+                NextDuelLine(rememberNextDuel(controller::dayTurned))
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    VsBurst(Modifier.graphicsLayer { rotationZ = -4f })
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(if (daily.status == "active") "Your run is waiting" else "Today’s five duels",
+                            style = MaterialTheme.typography.headlineSmall, color = Ink.ink)
+                        Text("The same pairs for every player. One run, then a new deal at 00:00 UTC.",
+                            style = MaterialTheme.typography.bodySmall, color = Ink.inkSoft)
+                    }
+                }
+                yesterdayLine(home.yesterday)?.let {
+                    HorizontalDivider(color = Ink.foil)
+                    Text(it, style = MaterialTheme.typography.labelLarge, color = Ink.ink)
                 }
             }
         }
+    }
+    if (daily.completed) {
+        val sharer = sharerOf(home.player)
+        PrimaryAction("Share today’s result", !controller.busy) {
+            controller.shareToday({ match -> previewCardBase64(context, match, sharer) }) { match, url -> shareResult(context, match, url, sharer) }
+        }
+        TextAction("Today’s board", !controller.busy) { controller.board(Period.Day) }
+    } else {
+        PrimaryAction(if (daily.status == "active") "Resume Daily Duel" else "Play Daily Duel", !controller.busy) { controller.play("daily") }
     }
 }
 
@@ -276,7 +327,7 @@ internal fun dailyStanding(daily: DailyInfo?): String? {
             // Before the pick the hint sits right under the cards and the attribution stays at the bottom.
             val hint = when {
                 waiting != null -> "Locking in your pick…"
-                !match.endless && match.index == 5 -> "The two caps are within 15% of each other."
+                !match.endless && match.index == 5 -> "The closest call of the five."
                 match.index == 1 -> "Tap the card you think is bigger."
                 else -> ""
             }
@@ -422,6 +473,15 @@ private const val LOW_SCORE = 2
             controller.board(when { match.daily -> Period.Day; match.endless -> Period.Endless; match.meme -> Period.Memes; else -> Period.Week })
         }
     }
+    if (high) {
+        val ask = remember(match.id) { RatePrompt.due(context) }
+        if (ask) {
+            LaunchedEffect(match.id) { RatePrompt.shown(context) }
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                TextAction("Enjoying Cap Duel? Rate it on the dApp Store", !controller.busy, Ink.onMatSoft) { RatePrompt.open(context) }
+            }
+        }
+    }
 }
 
 /** A tough game: the duels that got away and how far apart they were, so a low score reads as a lesson, not a verdict. */
@@ -432,7 +492,7 @@ private const val LOW_SCORE = 2
         else String.format(java.util.Locale.US, "%.1f%%", pct)
     PaperPanel {
         Text("Missed duels", style = MaterialTheme.typography.headlineSmall, color = Ink.ink)
-        BodyText("Every round is closer than the last: the first gap is the widest, the final duel is within 15%.", Ink.inkSoft)
+        BodyText("Every round is closer than the last: the first gap is the widest, the final duel the narrowest.", Ink.inkSoft)
         misses.forEach { pick ->
             val bigger = if (pick.winner == pick.pair.left.id) pick.pair.left else pick.pair.right
             val smaller = if (bigger == pick.pair.left) pick.pair.right else pick.pair.left

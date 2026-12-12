@@ -116,29 +116,34 @@ internal fun boardBadges(held: List<String>): List<BadgeInfo> = boardOrder.filte
     }
 }
 
-/** Under the Daily Duel: the two other ways to play, as small cards. */
+/** Under the Daily Duel: the other three ways to play, as a row of small cards. */
 @Composable internal fun ModeTiles(controller: GameSession) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("MORE WAYS TO PLAY", style = tagStyle, color = Ink.onMatSoft)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            ModeTile("Meme only", "Five duels between meme tokens.", Modifier.weight(1f), !controller.busy, { MemeCover() }) {
+        Row(Modifier.fillMaxWidth().height(androidx.compose.foundation.layout.IntrinsicSize.Max),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ModeTile("Free play", "Five duels", Modifier.weight(1f), !controller.busy, { FreeCover() }) { controller.play("free") }
+            ModeTile("Meme only", "Meme tokens", Modifier.weight(1f), !controller.busy, { MemeCover() }) {
                 controller.play("free", "meme")
             }
-            ModeTile("Endless", "Keep going until your first miss.", Modifier.weight(1f), !controller.busy, { EndlessCover() }) {
+            ModeTile("Endless", "Until a miss", Modifier.weight(1f), !controller.busy, { EndlessCover() }) {
                 controller.play("free", "endless")
             }
         }
     }
 }
 
-/** A mode as a small card: its cover art on top, then the name and one line on how it plays. */
+/** A mode as a small card: its cover art shrunk on top, then the name and how it plays in two words. */
 @Composable private fun ModeTile(title: String, detail: String, modifier: Modifier, enabled: Boolean, cover: @Composable () -> Unit,
     onClick: () -> Unit) {
-    Column(modifier.paper(RoundedCornerShape(16.dp), 6.dp).clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-        .padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { cover() }
-        Text(title, style = MaterialTheme.typography.titleMedium, color = Ink.ink, maxLines = 1)
-        Text(detail, style = MaterialTheme.typography.bodySmall, color = Ink.inkSoft, maxLines = 2, minLines = 2)
+    Column(modifier.fillMaxHeight().paper(RoundedCornerShape(14.dp), 5.dp)
+        .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+        .padding(start = 10.dp, end = 10.dp, top = 4.dp, bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+        Box(Modifier.fillMaxWidth().height(58.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.requiredSize(124.dp, 92.dp).graphicsLayer { scaleX = .62f; scaleY = .62f }) { cover() }
+        }
+        Text(title, style = MaterialTheme.typography.titleSmall, color = Ink.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(detail, style = MaterialTheme.typography.labelSmall, color = Ink.inkSoft, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
