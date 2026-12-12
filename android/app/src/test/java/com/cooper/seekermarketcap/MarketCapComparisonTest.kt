@@ -13,12 +13,12 @@ class MarketCapComparisonTest {
     }
 
     @Test fun largeComparisonsUseMultiplesStartingAtTwo() {
-        assertEquals("B’s market cap is 2× as large as A’s.", comparison(20.0, 40.0))
-        assertEquals("A’s market cap is 1,825× as large as B’s.", comparison(182_513.0, 100.0))
+        assertEquals("B’s market cap is 2× A’s.", comparison(20.0, 40.0))
+        assertEquals("A’s market cap is 1,825× B’s.", comparison(182_513.0, 100.0))
     }
 
     @Test fun closeComparisonsUsePercentages() {
-        assertEquals("B’s market cap is 15% higher than A’s.", comparison(100.0, 115.0))
-        assertEquals("A’s market cap is less than 0.1% higher than B’s.", comparison(100_001.0, 100_000.0))
+        assertEquals("B’s market cap is 15% bigger than A’s.", comparison(100.0, 115.0))
+        assertEquals("A’s market cap is less than 0.1% bigger than B’s.", comparison(100_001.0, 100_000.0))
     }
 }
