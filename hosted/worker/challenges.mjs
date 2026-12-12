@@ -198,15 +198,17 @@ const shortAddress = address => address.slice(0, 4) + '…' + address.slice(-4);
  * The web page behind a challenge link. With Cap Duel installed the link opens the app
  * directly (Android App Links); otherwise this page offers the app and an "Open" button.
  */
-export async function challengePage(db, rawCode, now, release) {
+export async function challengePage(db, rawCode, now, release, origin = '') {
   let code;
   try { code = challengeCode(rawCode); } catch { code = null; }
-  const row = code ? await db.prepare(`SELECT c.expires,g.address,g.score,g.points,g.kind,n.label FROM duel_challenges c
+  const row = code ? await db.prepare(`SELECT c.expires,g.address,g.score,g.points,g.kind,n.label,
+      (SELECT 1 FROM share_cards s WHERE s.game_id=g.id) AS card FROM duel_challenges c
     JOIN games g ON g.id=c.game_id ${nameJoin} WHERE c.code=?`).bind(Date.parse(now), code).first() : null;
+  const preview = {image: row?.card ? `${origin}/c/${code}/card.jpg` : `${origin}/og.jpg`};
   if (!row) {
     return {status:404, html:pageShell('Cap Duel — challenge not found', `<h1>Challenge not found</h1>
 <p class="lead">This link is broken or was never created. Ask your friend to send it again.</p>
-<a class="btn" href="/">Get Cap Duel</a>`, 'Cap Duel challenge')};
+<a class="btn" href="/">Get Cap Duel</a>`, 'Cap Duel challenge', preview)};
   }
   const name = escape(row.label ? '@' + row.label : shortAddress(row.address));
   const expired = row.expires <= now;
@@ -219,7 +221,7 @@ export async function challengePage(db, rawCode, now, release) {
 <p class="lead">${row.points} points. Same five token duels, ten seconds each: can you beat it?</p>
 ${expired ? '<p class="lead"><b>This challenge has expired.</b> Ask for a new one.</p>' :
   `<a class="btn" href="${intent}">Open in Cap Duel</a>`}
-<a class="btn ghost" href="/cap-duel.apk" download>Get the app v${escape(release)}</a>
-<p class="muted">Cap Duel is a free market-cap guessing game for Solana Seeker. No purchases, no bets.</p></div></section>`,
-    `${name} scored ${row.score}/5 on Cap Duel. Can you beat it?`)};
+<a class="btn ghost" href="solanadappstore://details?id=com.cooper.capduel">Get it on Solana dApp Store</a>
+<p class="muted"><a href="/cap-duel.apk" download>Or download the APK v${escape(release)}</a>. Cap Duel is a free market-cap guessing game for Solana Seeker. No purchases, no bets.</p></div></section>`,
+    `${name} scored ${row.score}/5 on Cap Duel. Can you beat it?`, preview)};
 }

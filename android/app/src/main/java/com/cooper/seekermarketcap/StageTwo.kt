@@ -326,6 +326,23 @@ internal fun who(name: String?, address: String) = name?.let(::nameLabel) ?: sho
                         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                     NotifyMeAction()
                 } else {
+                    // Players you already duel with: one tap sends this game to them.
+                    val rivals = controller.recentRivals
+                    if (rivals.isNotEmpty()) {
+                        Text("RECENT RIVALS", style = tagStyle, color = Ink.inkSoft)
+                        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            rivals.forEach { rival ->
+                                val name = who(rival.displayName, rival.address)
+                                Text(name, style = MaterialTheme.typography.labelLarge, color = Ink.ink, maxLines = 1,
+                                    modifier = Modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(10.dp))
+                                        .border(1.5.dp, Ink.ink, RoundedCornerShape(10.dp))
+                                        .clickable(enabled = !controller.busy, role = androidx.compose.ui.semantics.Role.Button,
+                                            onClickLabel = "Send to $name") { controller.sendInvite(match, toAddress = rival.address) }
+                                        .wrapContentHeight().padding(horizontal = 12.dp, vertical = 10.dp))
+                            }
+                        }
+                    }
                     OutlinedTextField(
                         value = draft, onValueChange = { draft = it }, singleLine = true, modifier = Modifier.fillMaxWidth(),
                         enabled = !controller.busy, label = { Text("Friend’s .skr name") }, shape = RoundedCornerShape(12.dp),

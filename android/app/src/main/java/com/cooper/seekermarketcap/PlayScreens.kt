@@ -22,6 +22,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -242,7 +243,10 @@ internal fun dailyStanding(daily: DailyInfo?): String? {
                     val shown = if (pick == null) leftMs else (limit - (pick.elapsedMs ?: limit)).coerceAtLeast(0L)
                     FuseBar(shown, limit, frozen = pick != null)
                 }
-                Text("Which has the bigger market cap?", style = MaterialTheme.typography.headlineSmall, color = Ink.onMat)
+                // Round five is the knife-edge: say so, so a miss there reads as expected and a hit as a brag.
+                val finalDuel = !match.endless && match.index == 5
+                Text(if (finalDuel) "Final duel: which cap is bigger?" else "Which has the bigger market cap?",
+                    style = MaterialTheme.typography.headlineSmall, color = if (finalDuel) Ink.signal else Ink.onMat)
                 Box(Modifier.fillMaxWidth().then(if (roomy) Modifier.weight(1f) else Modifier).padding(top = 6.dp, bottom = 10.dp)) {
                     Row(Modifier.fillMaxWidth()
                         .then(if (roomy) Modifier.fillMaxHeight().heightIn(max = cardWidth / .45f) else Modifier.height(cardWidth / .58f)),
@@ -270,7 +274,12 @@ internal fun dailyStanding(daily: DailyInfo?): String? {
             }
             // The footer keeps the reveal's height from the start, so the cards never resize mid-flip.
             // Before the pick the hint sits right under the cards and the attribution stays at the bottom.
-            val hint = if (waiting != null) "Locking in your pick…" else "Tap the card you think is bigger."
+            val hint = when {
+                waiting != null -> "Locking in your pick…"
+                !match.endless && match.index == 5 -> "The two caps are within 15% of each other."
+                match.index == 1 -> "Tap the card you think is bigger."
+                else -> ""
+            }
             if (pick == null && roomy) {
                 Box(Modifier.fillMaxWidth().heightIn(min = 212.dp)) {
                     Text(hint, style = MaterialTheme.typography.titleMedium, color = Ink.onMat,
@@ -327,16 +336,26 @@ internal fun dailyStanding(daily: DailyInfo?): String? {
     }
 }
 
+/** The right answers a game needs before its result leads with sharing; below [LOW_SCORE] it leads with another go. */
+private const val HIGH_SCORE = 4
+private const val LOW_SCORE = 2
+
 @Composable private fun Results(controller: GameSession, match: Match) {
     val feel = LocalFeel.current
     val view = LocalView.current
     val context = LocalContext.current
     LaunchedEffect(match.id) { if (controller.consumeFinish(match.id)) feel?.play(GameFeel.Cue.Finish, view) }
+    val sharer = sharerOf(controller.home?.player)
+    val share = {
+        controller.shareMatch(match, { previewCardBase64(context, match, sharer) }) { url -> shareResult(context, match, url, sharer) }
+    }
+    val low = !match.endless && match.score <= LOW_SCORE
+    val high = !match.endless && match.score >= HIGH_SCORE
     TopBar()
     InviteDialog(controller)
     RivalPanel(match)
     if (controller.game?.id == match.id) NewBadgePanel(controller.freshBadges)
-    ScoreCard(match, controller.home?.player?.bestEndless)
+    ScoreCard(match, controller.home?.player?.bestEndless, controller.home?.player?.streak?.takeIf { low })
     if (match.daily) {
         val daily = controller.home?.daily?.takeIf { it.gameId == match.id && it.completed }
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -347,31 +366,57 @@ internal fun dailyStanding(daily: DailyInfo?): String? {
             NextDuelLine(rememberNextDuel(), onPaper = false)
         }
     }
+    if (low) MissedDuels(match)
+    // One yellow action, picked by what this result invites: a rematch, a brag, or another go.
+    val playAgain = { if (match.daily) controller.play("free") else controller.play("free", match.kind) }
+    val playLabel = if (match.daily) "Free play" else "Play again"
+    var shareShown = true
+    var playShown = true
+    val target = controller.rivalTarget
+    val rival = match.rival
     when {
-        match.challengeable -> {
-            val target = controller.rivalTarget
-            if (target != null) {
-                // Picked on the leaderboard: one tap sends this game to them.
-                PrimaryAction("Send to ${who(target.displayName, target.address)}", !controller.busy) {
-                    controller.sendInvite(match, toAddress = target.address)
-                }
-                SecondaryAction("Challenge someone else", !controller.busy) { controller.openInvite(match) }
-            } else {
-                PrimaryAction("Challenge a friend", !controller.busy) { controller.openInvite(match) }
-                SecondaryAction("Play again", !controller.busy) { controller.play("free", match.kind) }
+        match.challengeable && target != null -> {
+            // Picked on the leaderboard: one tap sends this game to them.
+            PrimaryAction("Send to ${who(target.displayName, target.address)}", !controller.busy) {
+                controller.sendInvite(match, toAddress = target.address)
             }
+            SecondaryAction("Challenge someone else", !controller.busy) { controller.openInvite(match) }
+            shareShown = false; playShown = false
+        }
+        rival != null -> {
+            PrimaryAction("Rematch ${who(rival.displayName, rival.address)}", !controller.busy) {
+                controller.challengePlayer(Friend(rival.address, rival.displayName))
+            }
+            SecondaryAction("Share result", !controller.busy, onClick = share)
+            playShown = false
         }
         match.endless -> {
             PrimaryAction("Play again", !controller.busy) { controller.play("free", "endless") }
-            SecondaryAction("Share result", !controller.busy) { shareResult(context, match) }
+            SecondaryAction("Share result", !controller.busy, onClick = share)
+        }
+        high -> {
+            PrimaryAction("Share result", !controller.busy, onClick = share)
+            if (match.challengeable) { SecondaryAction("Challenge a friend", !controller.busy) { controller.openInvite(match) }; playShown = false }
+            else SecondaryAction(playLabel, !controller.busy, onClick = playAgain)
+        }
+        low -> {
+            PrimaryAction(playLabel, !controller.busy, onClick = playAgain)
+            if (match.challengeable) { SecondaryAction("Challenge a friend", !controller.busy) { controller.openInvite(match) }; shareShown = false }
+            else SecondaryAction("Share result", !controller.busy, onClick = share)
+        }
+        match.challengeable -> {
+            PrimaryAction("Challenge a friend", !controller.busy) { controller.openInvite(match) }
+            SecondaryAction(playLabel, !controller.busy, onClick = playAgain)
+            shareShown = false
         }
         else -> {
-            PrimaryAction("Share result", !controller.busy) { shareResult(context, match) }
-            SecondaryAction("Free play", !controller.busy) { controller.play("free") }
+            PrimaryAction("Share result", !controller.busy, onClick = share)
+            SecondaryAction(playLabel, !controller.busy, onClick = playAgain)
         }
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-        if (match.challengeable) TextAction("Share", !controller.busy) { shareResult(context, match) }
+        if (!shareShown) TextAction("Share", !controller.busy, onClick = share)
+        else if (!playShown) TextAction(playLabel, !controller.busy, onClick = playAgain)
         TextAction("Review", !controller.busy) { controller.openReview(match.id) }
         TextAction("Leaderboard", !controller.busy) {
             controller.board(when { match.daily -> Period.Day; match.endless -> Period.Endless; match.meme -> Period.Memes; else -> Period.Week })
@@ -379,13 +424,37 @@ internal fun dailyStanding(daily: DailyInfo?): String? {
     }
 }
 
+/** A tough game: the duels that got away and how far apart they were, so a low score reads as a lesson, not a verdict. */
+@Composable private fun MissedDuels(match: Match) {
+    val misses = match.answers.filter { !it.correct }.sortedBy { it.index }
+    if (misses.isEmpty()) return
+    fun gap(pct: Double) = if (pct >= 100) String.format(java.util.Locale.US, "%.1f×", 1 + pct / 100)
+        else String.format(java.util.Locale.US, "%.1f%%", pct)
+    PaperPanel {
+        Text("Missed duels", style = MaterialTheme.typography.headlineSmall, color = Ink.ink)
+        BodyText("Every round is closer than the last: the first gap is the widest, the final duel is within 15%.", Ink.inkSoft)
+        misses.forEach { pick ->
+            val bigger = if (pick.winner == pick.pair.left.id) pick.pair.left else pick.pair.right
+            val smaller = if (bigger == pick.pair.left) pick.pair.right else pick.pair.left
+            Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("R${pick.index}", style = tagStyle, color = Ink.inkSoft)
+                Text("${bigger.symbol.uppercase()} > ${smaller.symbol.uppercase()}", style = cardStyle.copy(fontSize = 19.sp),
+                    color = Ink.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                Text("by ${gap(pick.difference)}", style = MaterialTheme.typography.labelLarge, color = Ink.inkSoft)
+            }
+        }
+    }
+}
+
 /** [best]: the player's best Endless run, printed on an Endless card. */
-@Composable internal fun ScoreCard(match: Match, best: Int? = null) {
+/** [streak]: shown instead of the weekly rank after a tough game, so the card ends on something to keep. */
+@Composable internal fun ScoreCard(match: Match, best: Int? = null, streak: Int? = null) {
     val rank = match.weekly?.rank
     Column(Modifier.fillMaxWidth().graphicsLayer { rotationZ = -1.2f }.paper(RoundedCornerShape(20.dp), 12.dp)) {
         Row(Modifier.fillMaxWidth().background(Ink.mat).padding(horizontal = 16.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            Text((if (match.daily) "DAILY DUEL · " + todayLabel().uppercase() else match.label().uppercase()), style = tagStyle,
+            Text((if (match.daily) shareLabel(match).uppercase() else match.label().uppercase()), style = tagStyle,
                 color = Ink.onMat, modifier = Modifier.weight(1f))
             Text(if (match.score == 5 && !match.endless) "PERFECT" else "FINAL", style = tagStyle, color = Ink.signal)
         }
@@ -408,7 +477,8 @@ internal fun dailyStanding(daily: DailyInfo?): String? {
                     Stat("best run", (listOfNotNull(best, match.score).maxOrNull() ?: match.score).toString(), Modifier.weight(1f))
                     Stat("rounds played", match.answers.size.toString(), Modifier.weight(1f))
                 } else {
-                    Stat("weekly rank", rank?.let { "#$it" } ?: "—", Modifier.weight(1f))
+                    if (streak != null) Stat("daily streak", if (streak == 1) "1 day" else "$streak days", Modifier.weight(1f))
+                    else Stat("weekly rank", rank?.let { "#$it" } ?: "—", Modifier.weight(1f))
                     Stat("points this week", (match.weekly?.points ?: 0).toString(), Modifier.weight(1f))
                 }
             }

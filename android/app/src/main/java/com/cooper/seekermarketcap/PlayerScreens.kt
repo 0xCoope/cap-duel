@@ -74,7 +74,9 @@ private fun standingStat(row: Standing, period: Period): String? = when {
     else -> "${if (row.games == 1) "1 game" else "${row.games} games"} · ${Math.round(row.correct * 20.0 / row.games)}%"
 }
 
-@Composable private fun StandingLine(row: Standing, me: Boolean, enabled: Boolean, unit: String = "PTS", stat: String? = null, onOpen: () -> Unit) {
+/** [onDuel]: the crossed-swords button on someone else's line, which plays a game and sends it to them. */
+@Composable private fun StandingLine(row: Standing, me: Boolean, enabled: Boolean, unit: String = "PTS", stat: String? = null,
+    onDuel: (() -> Unit)? = null, onOpen: () -> Unit) {
     val shape = RoundedCornerShape(14.dp)
     Row(Modifier.fillMaxWidth().paper(shape, if (me) 8.dp else 4.dp, if (me) Ink.signal else Ink.foil)
         .clickable(enabled = enabled, role = Role.Button, onClick = onOpen).heightIn(min = 62.dp)
@@ -105,6 +107,14 @@ private fun standingStat(row: Standing, period: Period): String? = when {
         Column(horizontalAlignment = Alignment.End) {
             Text("${row.points}", style = cardStyle.copy(fontSize = 22.sp, lineHeight = 24.sp), color = Ink.ink)
             Text(unit, style = tagStyle, color = Ink.inkSoft)
+        }
+        if (onDuel != null) {
+            val label = "Challenge " + (row.displayName?.let(::nameLabel) ?: shortWallet(row.address))
+            Box(Modifier.size(44.dp).clip(RoundedCornerShape(10.dp)).border(1.5.dp, Ink.ink, RoundedCornerShape(10.dp))
+                .clickable(enabled = enabled, role = Role.Button, onClickLabel = label, onClick = onDuel)
+                .semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
+                CapIcon(CapGlyph.Arena, Modifier.size(22.dp), Ink.ink)
+            }
         }
     }
 }
@@ -170,7 +180,10 @@ private fun standingStat(row: Standing, period: Period): String? = when {
                         else -> "Finish a game to join the leaderboard." }, Ink.inkSoft) }
                 }
                 items(board.rows, key = { it.address }) { row ->
-                    StandingLine(row, row.address == controller.address, !controller.busy, unit, standingStat(row, controller.period)) {
+                    val mine = row.address == controller.address
+                    StandingLine(row, mine, !controller.busy, unit, standingStat(row, controller.period),
+                        onDuel = if (mine) null
+                            else ({ controller.challengePlayer(Friend(row.address, row.displayName)) })) {
                         controller.profile(row.address) }
                 }
                 if (board.next != null) item { SecondaryAction("Show more", !controller.busy, onClick = controller::moreRankings) }

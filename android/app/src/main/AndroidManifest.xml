@@ -34,12 +34,14 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="https" android:host="cap-duel.cap-duel-hosted.workers.dev" android:pathPrefix="/c/" />
             </intent-filter>
-            <!-- The challenge page's "Open in Cap Duel" button. -->
+            <!-- The challenge page's "Open in Cap Duel" button (capduel://c/CODE) and the shared-result
+                 page's "Play" button (capduel://open, which just opens the app). -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="capduel" android:host="c" />
+                <data android:scheme="capduel" android:host="open" />
             </intent-filter>
         </activity>
 

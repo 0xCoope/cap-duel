@@ -1,0 +1,103 @@
+// Shared results (0.9.2): every share carries a link to a page for that game, and the link
+// unfurls on X and Telegram with the preview picture the app drew. Free and Meme only games
+// link to their challenge (same five pairs); Daily Duels and Endless runs get a page of their own.
+import { ApiError, daysBetween } from '../../server/util.mjs';
+import { pageShell } from './site.mjs';
+import { createChallenge, challengeCode } from './challenges.mjs';
+
+/** Daily Duel #1 was played on 10 Dec 2026; the number counts UTC days from there. */
+export const FIRST_DAILY = '2026-12-10';
+export const dailyNumber = day => Math.round(daysBetween(FIRST_DAILY, day.slice(0,10))) + 1;
+export const STORE_URL = 'solanadappstore://details?id=com.cooper.capduel';
+/** Opens the installed app; without it Chrome falls back to the page with the download links. */
+export const openAppIntent = origin =>
+  `intent://open#Intent;scheme=capduel;package=com.cooper.capduel;S.browser_fallback_url=${encodeURIComponent(origin + '/')};end`;
+// The preview is a 1200x630 JPEG (about 60-150 KB); anything bigger or not a JPEG is refused.
+export const CARD_MAX_BYTES = 400 * 1024;
+
+const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const newCode = () => [...crypto.getRandomValues(new Uint8Array(6))].map(b => ALPHABET[b % ALPHABET.length]).join('');
+const escape = text => String(text).replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+const shortAddress = address => address.slice(0, 4) + '…' + address.slice(-4);
+const nameJoin = `LEFT JOIN player_names n ON n.address=g.address AND (n.valid_until IS NULL OR n.valid_until>?)`;
+
+function decodeCard(card) {
+  if (card == null) return null;
+  if (typeof card !== 'string' || card.length > Math.ceil(CARD_MAX_BYTES * 4 / 3) + 4) throw new ApiError(400, 'invalid_card', 'Invalid preview picture.');
+  let bytes;
+  try { bytes = Uint8Array.from(atob(card), c => c.charCodeAt(0)); }
+  catch { throw new ApiError(400, 'invalid_card', 'Invalid preview picture.'); }
+  if (bytes.length < 1000 || bytes.length > CARD_MAX_BYTES || bytes[0] !== 0xFF || bytes[1] !== 0xD8 || bytes[2] !== 0xFF) {
+    throw new ApiError(400, 'invalid_card', 'Invalid preview picture.');
+  }
+  return bytes;
+}
+
+/**
+ * POST /v1/games/:id/share {card?: base64 JPEG}: the link for one of the caller's finished games,
+ * made once and reused. Free and Meme only games share their challenge link.
+ */
+export async function shareGame(db, gameId, address, body, now, origin) {
+  const game = await db.prepare('SELECT id,mode,kind,finished FROM games WHERE id=? AND address=?').bind(gameId, address).first();
+  if (!game) throw new ApiError(404, 'not_found', 'Not found.');
+  if (!game.finished) throw new ApiError(400, 'not_finished', 'Finish the game first.');
+  const card = decodeCard(body?.card);
+  if (card) {
+    await db.prepare(`INSERT INTO share_cards(game_id,address,image,created) VALUES(?,?,?,?)
+      ON CONFLICT(game_id) DO UPDATE SET image=excluded.image, created=excluded.created`).bind(gameId, address, card, now).run();
+  }
+  if (game.mode === 'free' && game.kind !== 'endless') {
+    const link = await createChallenge(db, gameId, address, now, origin);
+    return {url:link.url, code:link.code, challenge:true};
+  }
+  const existing = () => db.prepare('SELECT code FROM game_shares WHERE game_id=?').bind(gameId).first();
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const found = await existing();
+    if (found) return {url:`${origin}/s/${found.code}`, code:found.code, challenge:false};
+    await db.prepare('INSERT OR IGNORE INTO game_shares(code,game_id,address,created) VALUES(?,?,?,?)')
+      .bind(newCode(), gameId, address, now).run();
+  }
+  throw new ApiError(503, 'share_unavailable', 'Could not make a link. Please try again.');
+}
+
+/** GET /c/CODE/card.jpg and /s/CODE/card.jpg: the preview picture, or null when there is none. */
+export async function cardImage(db, kind, rawCode) {
+  let code;
+  try { code = challengeCode(rawCode); } catch { return null; }
+  const table = kind === 'c' ? 'duel_challenges' : 'game_shares';
+  const row = await db.prepare(`SELECT s.image FROM ${table} x JOIN share_cards s ON s.game_id=x.game_id WHERE x.code=?`).bind(code).first();
+  if (!row?.image) return null;
+  return row.image instanceof Uint8Array ? row.image : new Uint8Array(row.image);
+}
+
+/** Link-preview tags for a page; [image] is an absolute URL. */
+export const previewOf = (origin, image) => ({image: image ?? `${origin}/og.jpg`});
+
+/** /s/CODE: a shared Daily Duel or Endless run, with the way in for whoever opens it. */
+export async function sharePage(db, rawCode, now, release, origin) {
+  let code;
+  try { code = challengeCode(rawCode); } catch { code = null; }
+  const row = code ? await db.prepare(`SELECT g.address,g.score,g.points,g.mode,g.kind,g.day,n.label,
+      (SELECT 1 FROM share_cards s WHERE s.game_id=g.id) AS card
+    FROM game_shares x JOIN games g ON g.id=x.game_id ${nameJoin} WHERE x.code=?`).bind(Date.parse(now), code).first() : null;
+  if (!row) {
+    return {status:404, html:pageShell('Cap Duel — link not found', `<h1>Link not found</h1>
+<p class="lead">This link is broken or was never made.</p><a class="btn" href="/">Get Cap Duel</a>`, 'Cap Duel', previewOf(origin))};
+  }
+  const name = escape(row.label ?? shortAddress(row.address));
+  const endless = row.kind === 'endless';
+  const title = endless ? `${name}: ${row.score} in a row on Cap Duel` : `${name} scored ${row.score}/5 on Daily Duel #${dailyNumber(row.day)}`;
+  const lead = endless
+    ? 'Endless: which market cap is bigger, until the first miss. Can you go further?'
+    : `${row.points} points. Every player gets the same five market-cap duels today, ten seconds each. Can you beat it?`;
+  const description = endless ? `${row.score} in a row on Cap Duel Endless. Can you go further?` : `${row.score}/5 on today's Daily Duel. Can you beat it?`;
+  return {status:200, html:pageShell(title, `
+<section class="hero"><div>
+<p class="muted">${endless ? 'Endless run' : 'Daily Duel #' + dailyNumber(row.day)} · code ${code}</p>
+<h1>${title}</h1>
+<p class="lead">${lead}</p>
+<a class="btn" href="${escape(openAppIntent(origin))}">${endless ? 'Play Endless' : 'Play today’s Daily Duel'}</a>
+<a class="btn ghost" href="${STORE_URL}">Get it on Solana dApp Store</a>
+<p class="muted"><a href="/cap-duel.apk" download>Or download the APK v${escape(release)}</a>. Cap Duel is a free market-cap guessing game for Solana Seeker. No purchases, no bets.</p></div></section>`,
+    description, previewOf(origin, row.card ? `${origin}/s/${code}/card.jpg` : null))};
+}

@@ -1,4 +1,5 @@
 import {landingPage,privacyPage,termsPage,iconResponse} from './site.mjs';
+import {OG_JPG} from './og.mjs';
 import {ApiError, pagination} from '../../server/util.mjs';
 import {authenticate, session, newChallenge, visit, logout, updateName, refreshNames, refreshGenesis} from './identity.mjs';
 import {home, getGame, startGame, nextQuestion, answerGame, review, profile, ownProfile, leaderboard, history} from './game.mjs';
@@ -6,6 +7,7 @@ import {enrichSnapshot, marketSource} from './markets.mjs';
 import {cutover} from './cutover.mjs';
 import {challengePage, challengeView, createChallenge, friendFor, inbox, inviteFriend, myChallenges} from './challenges.mjs';
 import {readBody} from './request.mjs';
+import {cardImage, CARD_MAX_BYTES, sharePage, shareGame} from './shares.mjs';
 
 const release = '0.9.1';
 const HINTS_CRON = '*/15 * * * *';
@@ -78,6 +80,15 @@ async function api(request, env, ctx, url, db) {
       if (parts.length === 3) return getGame(db,id,address,now);
       if (parts.length === 4 && action === 'review') return review(db,id,address,now);
     }
+    if (method === 'POST' && parts.length === 4 && action === 'share') {
+      // Carries the preview picture, so it may be bigger than other requests.
+      const bytes = await readBody(request,Math.ceil(CARD_MAX_BYTES*4/3)+1024);
+      if (bytes === null) throw new ApiError(413,'too_large','The preview picture is too big.');
+      let body;
+      try { body = bytes.length ? JSON.parse(new TextDecoder().decode(bytes)) : {}; }
+      catch { throw new ApiError(400,'invalid_json','Invalid JSON.'); }
+      return shareGame(db,id,address,body,clock(),originOf(env,url));
+    }
     if (method === 'POST') {
       const body = await jsonBody(request);
       const at = clock();
@@ -119,10 +130,24 @@ export default {
       const read = request.method === 'GET' || request.method === 'HEAD';
       if (url.pathname === '/cap-duel.apk' && read) return await apk(request,env);
       if (read && (url.pathname === '/icon.png' || url.pathname === '/favicon.ico')) return iconResponse(request.method === 'HEAD');
-      if (read && sitePages[url.pathname]) return new Response(request.method === 'HEAD' ? null : sitePages[url.pathname](),{headers:{'content-type':'text/html; charset=utf-8','cache-control':'public, max-age=300'}});
+      if (read && sitePages[url.pathname]) return new Response(request.method === 'HEAD' ? null : sitePages[url.pathname](originOf(env,url)),{headers:{'content-type':'text/html; charset=utf-8','cache-control':'public, max-age=300'}});
       if (url.pathname === '/.well-known/assetlinks.json' && read) return json(appLinks);
+      const card = read && url.pathname.match(/^\/([cs])\/([^/]+)\/card\.jpg$/);
+      if (card) {
+        const image = await cardImage(primary(env.DB),card[1],card[2]);
+        if (!image) throw notFound();
+        return new Response(request.method === 'HEAD' ? null : image,{headers:{'content-type':'image/jpeg',
+          'cache-control':'public, max-age=3600','x-content-type-options':'nosniff'}});
+      }
+      if (read && url.pathname === '/og.jpg') return new Response(request.method === 'HEAD' ? null : Uint8Array.from(atob(OG_JPG), c => c.charCodeAt(0)),
+        {headers:{'content-type':'image/jpeg','cache-control':'public, max-age=86400'}});
+      if (read && /^\/s\/[^/]+$/.test(url.pathname)) {
+        const page = await sharePage(primary(env.DB),url.pathname.slice(3),clock(),release,originOf(env,url));
+        return new Response(request.method === 'HEAD' ? null : page.html,{status:page.status,
+          headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-store'}});
+      }
       if (read && /^\/c\/[^/]+$/.test(url.pathname)) {
-        const page = await challengePage(primary(env.DB),url.pathname.slice(3),clock(),release);
+        const page = await challengePage(primary(env.DB),url.pathname.slice(3),clock(),release,originOf(env,url));
         return new Response(request.method === 'HEAD' ? null : page.html,{status:page.status,
           headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-store'}});
       }
@@ -158,4 +183,4 @@ const appLinks = [
   {relation:['delegate_permission/common.handle_all_urls'],target:{namespace:'android_app',package_name:'com.cooper.capduel',sha256_cert_fingerprints:['31:6A:25:76:00:88:47:AC:F3:BA:ED:A6:3A:C8:34:3C:82:0D:9C:C7:57:AD:05:C7:9F:BF:67:54:DD:25:7D:C5']}},
   {relation:['delegate_permission/common.handle_all_urls'],target:{namespace:'android_app',package_name:'com.cooper.seekermarketcap',sha256_cert_fingerprints:['42:B1:11:F7:36:3A:78:8A:DB:65:A0:13:20:6F:4E:53:57:75:69:81:83:E9:FB:39:7A:B8:D3:1D:E3:84:C3:53']}}
 ];
-const sitePages = {'/':() => landingPage(release),'/privacy':() => privacyPage,'/terms':() => termsPage};
+const sitePages = {'/':origin => landingPage(release,origin),'/privacy':() => privacyPage,'/terms':() => termsPage};

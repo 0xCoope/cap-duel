@@ -188,6 +188,11 @@ internal class MarketApi(private val session: String) {
     suspend fun start(requestId: String, mode: String, kind: String = "classic", challenge: String? = null) =
         request("/games", JSONObject().put("requestId", requestId).put("mode", mode).put("kind", kind)
             .apply { if (challenge != null) put("challenge", challenge) }).match()
+    /** The link for a finished game, made once; [card] is the base64 JPEG link preview. Free and Meme only games share their challenge. */
+    suspend fun share(gameId: String, card: String?): ChallengeLink {
+        val json = request("/games/" + gameId + "/share", JSONObject().apply { if (card != null) put("card", card) })
+        return ChallengeLink(json.getString("code"), json.getString("url"))
+    }
     suspend fun createChallenge(gameId: String): ChallengeLink {
         val json = request("/games/" + gameId + "/challenge", JSONObject())
         return ChallengeLink(json.getString("code"), json.getString("url"))

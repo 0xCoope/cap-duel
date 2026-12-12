@@ -164,7 +164,8 @@ private const val COINGECKO_URL = "https://www.coingecko.com/?utm_source=cap-due
                     else CapIcon(if (pick.correct) CapGlyph.Check else CapGlyph.Close, Modifier.size(18.dp),
                         if (pick.correct) Ink.ink else Ink.onMat)
                 }
-                if (showPoints) Text(if (pick == null) "–" else "+${pick.points}", style = tagStyle, color = Ink.inkSoft,
+                // A miss prints nothing under its chip: the cross already says it, "+0" only rubs it in.
+                if (showPoints) Text(if (pick?.correct == true) "+${pick.points}" else " ", style = tagStyle, color = Ink.inkSoft,
                     modifier = Modifier.padding(top = 3.dp))
             }
         }

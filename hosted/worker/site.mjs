@@ -24,38 +24,47 @@ h1{font-size:clamp(2.6rem,11vw,4.4rem)}h2{font-size:1.6rem;margin-top:2.2rem}
 ol{padding-left:1.2rem}li{margin:.3rem 0}
 .doc{background:#F2F2F0;color:#14161A;border-radius:18px;padding:1.6rem 1.5rem;box-shadow:0 14px 30px #0006}
 .doc h1{font-size:2.4rem}.doc h2{font-size:1.25rem;margin-top:1.6rem}.doc a{color:#14161A}.doc p,.doc li{color:#2a2d33}
-.muted{color:#8f9399;font-size:.9rem}footer{margin-top:3rem;color:#C9CBCF;font-size:.92rem;display:flex;flex-wrap:wrap;gap:.4rem 1.2rem}footer a{color:#C9CBCF}`;
+.muted{color:#a3a7ad;font-size:.9rem}footer{margin-top:3rem;color:#C9CBCF;font-size:.92rem;display:flex;flex-wrap:wrap;gap:.4rem 1.2rem}footer a{color:#C9CBCF}`;
 
-const page = (title, body, description) => `<!doctype html><html lang="en"><head><meta charset="utf-8">
+// [preview] adds link-preview tags for X, Telegram and other apps: {image: absolute URL of a 1200x630 picture}.
+const previewTags = (title, description, preview) => !preview ? '' : `
+<meta property="og:type" content="website"><meta property="og:site_name" content="Cap Duel">
+<meta property="og:title" content="${title}"><meta property="og:description" content="${description}">
+<meta property="og:image" content="${preview.image}"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image"><meta name="twitter:site" content="@0xC00per">
+<meta name="twitter:title" content="${title}"><meta name="twitter:description" content="${description}"><meta name="twitter:image" content="${preview.image}">`;
+
+const page = (title, body, description, preview) => `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#2C2D30">
-<title>${title}</title><meta name="description" content="${description}"><link rel="icon" href="${ICON}"><style>${css}</style></head>
+<title>${title}</title><meta name="description" content="${description}">${previewTags(title, description, preview)}<link rel="icon" href="${ICON}"><style>${css}</style></head>
 <body><main><header><img src="${ICON}" alt=""><a href="/">Cap Duel</a></header>${body}
 <footer><a href="/">Home</a><a href="/privacy">Privacy Policy</a><a href="/terms">Terms of Use</a><a href="mailto:${CONTACT}">${CONTACT}</a><a href="https://x.com/0xC00per">X: @0xC00per</a>
 <span>Market data powered by <a href="${CG}">CoinGecko</a></span></footer></main></body></html>`;
 
 export const pageShell = page;
 
-export const landingPage = release => page('Cap Duel — which token has the bigger market cap?', `
+export const landingPage = (release, origin) => page('Cap Duel — which token has the bigger market cap?', `
 <section class="hero"><img src="${ICON}" alt="Cap Duel app icon">
 <div><h1>Which cap is bigger?</h1>
 <p class="lead">Cap Duel is a fast market-cap guessing game for the Solana Seeker. Two real tokens, ten seconds, one tap: pick the one with the bigger market cap.</p>
-<a class="btn" href="/cap-duel.apk" download>Download APK v${release}</a><a class="btn ghost" href="#how">How to play</a>
-<p class="muted">Coming to the Solana dApp Store. Android 8.0 or newer; made for Seeker.</p></div></section>
+<a class="btn" href="solanadappstore://details?id=com.cooper.capduel">Get it on Solana dApp Store</a><a class="btn ghost" href="/cap-duel.apk" download>Download APK v${release}</a>
+<p class="muted">On the Solana dApp Store since 10 December 2026. Android 8.0 or newer; made for Seeker. <a href="#how">How to play</a></p></div></section>
 <h2 id="how">How to play</h2><ol>
 <li>Connect your Solana wallet. Sign-in proves the wallet is yours; nothing is ever sent or spent.</li>
 <li>Each game deals five duels. Tap the token you think has the bigger market cap before the 10-second timer runs out.</li>
-<li>Right answers score points, faster answers score more, and three in a row start a combo (×1.5, then ×2). Climb the daily, weekly and all-time leaderboards.</li></ol>
+<li>Right answers score points, faster answers score more, and three in a row start a combo (×1.5, then ×2). The first duel is easy; the final duel is a knife-edge.</li>
+<li>The Daily Duel builds your streak and your place on the daily, weekly and all-time boards.</li></ol>
 <h2>What's inside</h2><div class="cards">
 <div class="card"><b>Daily Duel</b><span>The same five duels for every player, once a day.</span></div>
 <div class="card"><b>Free play</b><span>Unlimited games with fresh pairs from hundreds of tokens.</span></div>
 <div class="card"><b>Meme only and Endless</b><span>Five meme-token duels, or keep going until your first miss.</span></div>
 <div class="card"><b>Challenge a friend</b><span>Send a link: your friend plays the same five duels and you see who won.</span></div>
-<div class="card"><b>Leaderboards</b><span>Today, this week, all time and Endless, by wallet or .skr name.</span></div>
+<div class="card"><b>Leaderboards</b><span>Today, this week and all time for the Daily Duel, plus Memes and Endless boards for your best game.</span></div>
 <div class="card"><b>Badges and Genesis</b><span>Eleven badges to earn, and a foil badge for Seeker Genesis holders.</span></div>
 <div class="card"><b>Widget and reminder</b><span>A home-screen widget and an optional daily reminder.</span></div>
 <div class="card"><b>Live market data</b><span>Prices and market caps powered by CoinGecko.</span></div></div>
 <h2>Not financial advice</h2><p>Cap Duel is a game. Points have no monetary value, there are no purchases, prizes or bets, and nothing in the app is investment advice.</p>
-`, 'Cap Duel: a market-cap guessing game for Solana Seeker with a Daily Duel and leaderboards.');
+`, 'Cap Duel: a market-cap guessing game for Solana Seeker with a Daily Duel and leaderboards.', {image:`${origin}/og.jpg`});
 
 export const privacyPage = page('Cap Duel — Privacy Policy', `<article class="doc">
 <h1>Privacy Policy</h1><p class="muted">Last updated: ${UPDATED}</p>

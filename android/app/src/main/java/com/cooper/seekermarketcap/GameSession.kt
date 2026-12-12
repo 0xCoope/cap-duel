@@ -41,6 +41,8 @@ internal class GameSession(
     var inviting by mutableStateOf<Match?>(null); private set
     var inviteError by mutableStateOf<String?>(null); private set
     var invited by mutableStateOf<Friend?>(null); private set
+    /** Up to four players you recently traded challenges with, for one-tap sends in the "Challenge a friend" sheet. */
+    var recentRivals by mutableStateOf<List<Friend>>(emptyList()); private set
     /** The "Challenge a friend" sheet opened before a game: its error, and whether the friend has no Cap Duel yet. */
     var findingFriend by mutableStateOf(false); private set
     var findError by mutableStateOf<String?>(null); private set
@@ -203,6 +205,13 @@ internal class GameSession(
     fun openInvite(match: Match) {
         if (busy || !match.challengeable) return
         inviting = match; inviteError = null; invited = null
+        // Quietly, outside run{}: the sheet works without them, so a slow or failed fetch changes nothing.
+        scope.launch {
+            val inbox = try { api.inbox() } catch (e: CancellationException) { throw e } catch (e: Exception) { return@launch }
+            recentRivals = (inbox.results.map { it.friend } + inbox.incoming.map { it.from })
+                .filter { it.address.isNotEmpty() && it.address != address }
+                .distinctBy { it.address }.take(4).map { Friend(it.address, it.displayName) }
+        }
     }
     fun closeInvite() { if (!busy) { inviting = null; inviteError = null; invited = null } }
     /** Sends the game to a friend by .skr name ([name]) or by wallet ([toAddress]). Errors stay in the sheet. */
@@ -222,6 +231,23 @@ internal class GameSession(
             } catch (e: java.io.IOException) {
                 inviteError = "Couldn’t reach the game server. Try again."
             }
+        }
+    }
+    /**
+     * "Share": uploads the link preview ([card], drawn off the main thread) and hands the game's link to [share].
+     * Offline or on an older server the result is still shared, with the app's page instead of the game's.
+     */
+    fun shareMatch(match: Match, card: () -> String?, share: (String?) -> Unit) {
+        if (!match.completed) return
+        run {
+            val url = try {
+                val preview = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { card() }
+                api.share(match.id, preview).also { link ->
+                    if (match.challengeable) game = game?.takeIf { it.id == match.id }?.copy(challengeCode = link.code) ?: game
+                }.url
+            } catch (e: MarketFailure) { if (e.status == 401) throw e; null
+            } catch (e: java.io.IOException) { null }
+            share(url)
         }
     }
     /** Turns a finished free game into a challenge link and hands it to [share]. */

@@ -113,11 +113,17 @@ export const seekerIdSql = `
   UPDATE profiles SET seeker_id = (SELECT label FROM player_names n WHERE n.address = profiles.address AND n.label LIKE '%.skr');
 `;
 
+// Same steps as hosted/drizzle/0007_shares.sql: share codes for Daily Duels and Endless runs, and preview pictures.
+export const sharesSql = `
+  CREATE TABLE game_shares (code TEXT PRIMARY KEY, game_id TEXT NOT NULL UNIQUE REFERENCES games(id), address TEXT NOT NULL, created TEXT NOT NULL);
+  CREATE TABLE share_cards (game_id TEXT PRIMARY KEY REFERENCES games(id), address TEXT NOT NULL, image BLOB NOT NULL, created TEXT NOT NULL);
+`;
+
 function migrate(db) {
   const columns = () => new Set([...db.prepare('PRAGMA table_info(games)').all(), ...db.prepare('PRAGMA table_info(profiles)').all()]
     .map(column => column.name));
   const tables = () => new Set(db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map(row => row.name));
-  for (const [column, sql] of [['mode', upgradeSql], ['kind', stageTwoSql], ['challenge_invites', invitesSql], ['badges', badgesSql], ['seeker_id', seekerIdSql]]) {
+  for (const [column, sql] of [['mode', upgradeSql], ['kind', stageTwoSql], ['challenge_invites', invitesSql], ['badges', badgesSql], ['seeker_id', seekerIdSql], ['game_shares', sharesSql]]) {
     if (columns().has(column) || tables().has(column)) continue;
     db.exec('BEGIN');
     try { db.exec(sql); db.exec('COMMIT'); }
