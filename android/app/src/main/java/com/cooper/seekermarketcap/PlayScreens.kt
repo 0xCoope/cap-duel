@@ -374,7 +374,7 @@ internal fun dailyStanding(daily: DailyInfo?): String? {
         if (match.challengeable) TextAction("Share", !controller.busy) { shareResult(context, match) }
         TextAction("Review", !controller.busy) { controller.openReview(match.id) }
         TextAction("Leaderboard", !controller.busy) {
-            controller.board(when { match.daily -> Period.Day; match.endless -> Period.EndlessWeek; else -> Period.Week })
+            controller.board(when { match.daily -> Period.Day; match.endless -> Period.Endless; match.meme -> Period.Memes; else -> Period.Week })
         }
     }
 }

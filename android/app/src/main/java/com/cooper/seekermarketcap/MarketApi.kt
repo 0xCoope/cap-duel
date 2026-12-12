@@ -91,9 +91,9 @@ internal data class HistoryPage(val games: List<GameEntry>, val next: Int?)
 internal data class Rankings(val rows: List<Standing>, val own: Standing, val next: Int?, val total: Int = 0)
 internal enum class Period(val key: String, val label: String) {
     Day("day", "Today"), Week("week", "Week"), All("all", "All time"),
-    /** Endless boards rank each wallet's best run. */
-    EndlessWeek("endless-week", "Endless"), EndlessAll("endless-all", "Endless");
-    val endless get() = this == EndlessWeek || this == EndlessAll
+    /** The mode boards cover all time and rank each wallet's best: Meme only by its best game, Endless by its best run. */
+    Memes("meme-all", "Memes"), Endless("endless-all", "Endless");
+    val best get() = this == Memes || this == Endless
 }
 internal class MarketFailure(val status: Int, val code: String, val explanation: String? = null) : IOException(code)
 

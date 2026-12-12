@@ -13,6 +13,8 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -99,32 +101,22 @@ private fun podiumPlate(rank: Int?): Brush? = when (rank) {
     }
 }
 
+/** Five boards in one tray: Today, Week and All time rank points; Memes and Endless rank each wallet's best, all time. */
 @Composable private fun PeriodSwitch(controller: GameSession) {
     Row(Modifier.fillMaxWidth().selectableGroup().clip(RoundedCornerShape(14.dp)).background(Ink.matShade)
         .padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        listOf(Period.Day, Period.Week, Period.All, Period.EndlessWeek).forEach { option ->
-            val selected = controller.period == option || (option.endless && controller.period.endless)
+        Period.entries.forEach { option ->
+            val selected = controller.period == option
             Box(Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(10.dp))
                 .background(if (selected) Ink.signal else Color.Transparent)
-                .selectable(selected, enabled = !controller.busy, role = Role.Tab) { controller.board(option) },
-                contentAlignment = Alignment.Center) {
-                Text(option.label, color = if (selected) Ink.ink else Ink.onMat, style = MaterialTheme.typography.labelLarge)
+                .selectable(selected, enabled = !controller.busy, role = Role.Tab) { controller.board(option) }
+                .padding(horizontal = 2.dp), contentAlignment = Alignment.Center) {
+                // Five labels share a phone's width: a large system font shrinks a label instead of breaking it.
+                BasicText(option.label, maxLines = 1, softWrap = false,
+                    style = MaterialTheme.typography.labelLarge.copy(color = if (selected) Ink.ink else Ink.onMat),
+                    autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = MaterialTheme.typography.labelLarge.fontSize,
+                        stepSize = .5.sp))
             }
-        }
-    }
-}
-
-/** Endless: this week or all time. */
-@Composable private fun BoardFilters(controller: GameSession) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        val chip = FilterChipDefaults.filterChipColors(containerColor = Ink.matShade, labelColor = Ink.onMat,
-            selectedContainerColor = Ink.paper, selectedLabelColor = Ink.ink)
-        if (controller.period.endless) {
-            listOf(Period.EndlessWeek to "This week", Period.EndlessAll to "All time").forEach { (option, label) ->
-                FilterChip(controller.period == option, { controller.board(option) }, { Text(label) }, enabled = !controller.busy,
-                    colors = chip, modifier = Modifier.heightIn(min = 48.dp))
-            }
-            Spacer(Modifier.weight(1f))
         }
     }
 }
@@ -132,21 +124,20 @@ private fun podiumPlate(rank: Int?): Brush? = when (rank) {
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable internal fun BoardScreen(controller: GameSession, modifier: Modifier = Modifier) {
     val board = controller.standings
-    val unit = if (controller.period.endless) "BEST" else "PTS"
+    val unit = if (controller.period.best) "BEST" else "PTS"
     key(controller.period) {
         LazyColumn(modifier.fillMaxWidth(), contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 18.dp),
             state = rememberLazyListState(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item { TopBar() }
             item { Title("Leaderboard") }
             item { PeriodSwitch(controller) }
-            if (controller.period.endless) item { BoardFilters(controller) }
             item {
                 BodyText(when (controller.period) {
                     Period.Day -> "Today’s Daily Duel. Everyone plays the same five duels; resets at 00:00 UTC."
                     Period.Week -> "Points from every game since Monday 00:00 UTC. Endless runs rank on their own board."
                     Period.All -> "Points from every completed game."
-                    Period.EndlessWeek -> "Best Endless run since Monday 00:00 UTC: right answers in a row before the first miss."
-                    Period.EndlessAll -> "Best Endless run ever: right answers in a row before the first miss."
+                    Period.Memes -> "Best Meme only game ever: five duels between meme tokens."
+                    Period.Endless -> "Best Endless run ever: right answers in a row before the first miss."
                 })
             }
             if (board != null) {
@@ -159,7 +150,8 @@ private fun podiumPlate(rank: Int?): Brush? = when (rank) {
                 if (board.rows.isEmpty()) item {
                     PaperPanel { BodyText(when {
                         controller.period == Period.Day -> "No one has played today’s Daily Duel yet. Be first."
-                        controller.period.endless -> "No Endless runs yet. Start one from the home screen."
+                        controller.period == Period.Memes -> "No Meme only games yet. Start one from the home screen."
+                        controller.period == Period.Endless -> "No Endless runs yet. Start one from the home screen."
                         else -> "Finish a game to join the leaderboard." }, Ink.inkSoft) }
                 }
                 items(board.rows, key = { it.address }) { row ->

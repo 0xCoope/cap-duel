@@ -52,12 +52,16 @@ const rankedSql = (filter, score = 'SUM(points)') => `WITH totals AS (
   LEFT JOIN profiles p ON p.address=totals.address
 )`;
 // Endless runs rank on a board of their own (best run), so they never inflate the points boards.
+// Meme only games count on the points boards and also rank on an all-time board of their own by each wallet's
+// best game, so one strong game can reach the top. The app shows only the all-time Endless board since 0.9.2;
+// 'endless-week' stays for older apps.
 const periodFilters = {
   week: ["finished >= ? AND kind<>'endless'", weekStart],
   all: ["finished >= ? AND kind<>'endless'", () => ''],
   day: ["mode='daily' AND day=? AND finished IS NOT NULL", snapshotKey],
   'endless-week': ["finished >= ? AND kind='endless'", weekStart, 'MAX(score)'],
   'endless-all': ["finished >= ? AND kind='endless'", () => '', 'MAX(score)'],
+  'meme-all': ["finished >= ? AND kind='meme'", () => '', 'MAX(points)'],
 };
 const genesisOnlySql = ' AND address IN (SELECT address FROM profiles WHERE genesis=1)';
 // Returns the ranking CTE, its first bound value and the matching COUNT filter.

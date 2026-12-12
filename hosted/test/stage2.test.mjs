@@ -110,6 +110,26 @@ test('Endless runs past five rounds until the first miss and ranks on its own bo
   await assert.rejects(createChallenge(s.db, g.id, 'wallet-A', s.clock(), origin), e => e.code === 'not_challengeable');
 });
 
+test('Meme only ranks on its own all-time board by best game and still counts on the points boards', async t => {
+  const s = setup(t);
+  const low = await s.finish(await s.start('wallet-A', {kind:'meme'}), 'wallet-A', [true, true, false, false, false]);
+  const high = await s.finish(await s.start('wallet-A', {kind:'meme'}), 'wallet-A', [true, true, true, true, true]);
+  const other = await s.finish(await s.start('wallet-B', {kind:'meme'}), 'wallet-B', [true, true, true, false, false]);
+  const classic = await s.finish(await s.start('wallet-C'), 'wallet-C', [true, true, true, true, true]);
+  await s.start('wallet-D', {kind:'meme'});
+  assert.deepEqual([low.points, high.points, other.points, classic.points], [300, 1050, 525, 1050]);
+  const page = {offset:0, limit:25};
+  const memes = await hosted.leaderboard(s.db, 'wallet-C', 'meme-all', s.clock(), page);
+  assert.deepEqual(memes.rows.map(r => [r.address, r.points, r.games, r.rank]), [['wallet-A', 1050, 2, 1], ['wallet-B', 525, 1, 2]]);
+  assert.equal(memes.total, 2);
+  assert.equal(memes.own.rank, null);
+  assert.equal(memes.own.points, 0);
+  same(memes, local.leaderboard(s.sqlite, 'wallet-C', 'meme-all', s.clock(), page));
+  const all = await hosted.leaderboard(s.db, 'wallet-A', 'all', s.clock(), page);
+  assert.deepEqual(all.rows.map(r => [r.address, r.points]), [['wallet-A', 1350], ['wallet-C', 1050], ['wallet-B', 525]]);
+  assert.equal((await hosted.leaderboard(s.db, 'wallet-A', 'endless-all', s.clock(), page)).rows.length, 0);
+});
+
 test('challenge: a friend replays the same pairs, both see both scores, one try per friend', async t => {
   const s = setup(t);
   const mine = await s.finish(await s.start('wallet-A'), 'wallet-A', [true, true, false, true, false]);
