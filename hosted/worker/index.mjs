@@ -9,7 +9,7 @@ import {challengePage, challengeView, createChallenge, friendFor, inbox, inviteF
 import {readBody} from './request.mjs';
 import {cardImage, CARD_MAX_BYTES, sharePage, shareGame} from './shares.mjs';
 
-const release = '0.9.1';
+const release = '0.9.2';
 const HINTS_CRON = '*/15 * * * *';
 // The public origin is bound into every Sign In With Solana message, so it comes from config.
 const originOf = (env, url) => (env.PUBLIC_ORIGIN || url.origin).replace(/\/$/,'');

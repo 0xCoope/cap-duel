@@ -196,30 +196,30 @@ test('day-boundary snapshot, weekly scoring, visits without a streak, data outag
   assert.equal(reopened.profile.bestStreak,0);
 });
 
-test('from 15 Dec the points boards add only Daily Duels; earlier games stay, and the streak counts Daily Duels',async t=>{
+test('from Monday 14 Dec the points boards add only Daily Duels; earlier games stay, and the streak counts Daily Duels',async t=>{
   const s=await setup(t);
   const a=await s.auth(), b=await s.auth();
   const play=async(token,score,mode)=>s.next(await s.complete(token,score,mode),token); // through to the result
-  s.at('2026-12-14T10:00:00.000Z'); // Monday, before the switch: every five-round game counts
+  s.at('2026-12-13T10:00:00.000Z'); // Sunday, before the switch: every five-round game counts
   await play(a.token,5);
   await play(b.token,1,'daily');
-  s.at('2026-12-15T10:00:00.000Z');
+  s.at('2026-12-14T10:00:00.000Z'); // Monday: a new week, and the switch
   await play(a.token,5);           // free game after the switch: practice, not on the points boards
   await play(b.token,2,'daily');
-  s.at('2026-12-16T10:00:00.000Z');
+  s.at('2026-12-15T10:00:00.000Z');
   await play(b.token,3,'daily');
   const board=async period=>Object.fromEntries((await s.request('/leaderboard?period='+period,a.token)).rows.map(r=>[r.address,[r.points,r.correct,r.games]]));
-  for (const period of ['week','all']) {
-    const rows=await board(period);
-    assert.equal(rows[a.address][2],1,period);   // only the game from 14 Dec
-    assert.equal(rows[b.address][2],3,period);   // all three Daily Duels
-    assert.equal(rows[b.address][1],6,period);
-  }
+  const all=await board('all');
+  assert.equal(all[a.address][2],1);   // only the game from 13 Dec
+  assert.deepEqual(all[b.address].slice(1),[6,3]); // all three Daily Duels
+  const week=await board('week');      // 14-20 Dec: Daily Duels only
+  assert.equal(week[a.address],undefined);
+  assert.deepEqual(week[b.address].slice(1),[5,2]);
   const pb=await s.request('/profiles/'+b.address,a.token);
   assert.equal(pb.currentStreak,3);
   assert.equal(pb.bestStreak,3);
   assert.equal((await s.request('/profiles/'+a.address,b.token)).currentStreak,0);
-  s.at('2026-12-18T10:00:00.000Z');       // a missed day ends the streak; the best stays
+  s.at('2026-12-17T10:00:00.000Z');       // a missed day ends the streak; the best stays
   const later=await s.request('/profiles/'+b.address,a.token);
   assert.deepEqual([later.currentStreak,later.bestStreak],[0,3]);
 });

@@ -55,10 +55,11 @@ const rankedSql = (filter, score = 'SUM(points)') => `WITH totals AS (
 // Meme only games rank on an all-time board of their own by each wallet's best game, so one strong
 // game can reach the top; until DAILY_BOARDS_FROM they also counted on the points boards. The app shows only the all-time Endless board since 0.9.2;
 // 'endless-week' stays for older apps.
-// From this UTC day the Week and All time boards count only Daily Duels: everyone plays the same
+// From this UTC day (a Monday, so the week of the 0.9.2 release is Daily-only from its start) the
+// Week and All time boards count only Daily Duels: everyone plays the same
 // five pairs once a day, so the boards reward coming back and playing well rather than volume.
 // Points from every game finished before it stay on the boards, so no one already ranked drops.
-export const DAILY_BOARDS_FROM = '2026-12-15';
+export const DAILY_BOARDS_FROM = '2026-12-14';
 const pointsGames = `kind<>'endless' AND (mode='daily' OR finished < '${DAILY_BOARDS_FROM}')`;
 const periodFilters = {
   week: ["finished >= ? AND " + pointsGames, weekStart],
