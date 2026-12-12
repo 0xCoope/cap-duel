@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { openDB } from '../database.mjs';
-import { BANDS, KNOWN_RANK, KNOWN_ROUNDS, chainLists, excludedCategories, hintsFrom, makePairs, marketData, seededRandom, snapshotKey, tagLists, withHints } from '../markets.mjs';
+import { BANDS, KNOWN_RANK, bandFor, nextPair, KNOWN_ROUNDS, chainLists, excludedCategories, hintsFrom, makePairs, marketData, seededRandom, snapshotKey, tagLists, withHints } from '../markets.mjs';
 import { answerGame, getGame, nextQuestion, review, startGame } from '../game.mjs';
 
 const ratio = (caps, [a, b]) => Math.max(caps.get(a), caps.get(b)) / Math.min(caps.get(a), caps.get(b));
@@ -22,6 +22,24 @@ test('five disjoint matchups that get closer every round, reproducible for the D
   }
   assert.deepEqual(makePairs(pool, seededRandom('2026-12-10/pool-v2')), makePairs(pool, seededRandom('2026-12-10/pool-v2')));
   assert.notDeepEqual(makePairs(pool, seededRandom('2026-12-10/pool-v2')), makePairs(pool, seededRandom('2026-12-11/pool-v2')));
+});
+
+test('rounds open far apart and tighten; Endless stays at 5-15% to round nine, then 2-8%', () => {
+  assert.deepEqual(BANDS[0], [3, 10]);
+  assert.deepEqual(BANDS[4], [1.05, 1.15]);
+  for (let round = 1; round < BANDS.length; round++) assert.ok(BANDS[round][1] <= BANDS[round - 1][0] + 1e-9);
+  assert.deepEqual([5, 8].map(bandFor), [[1.05, 1.15], [1.05, 1.15]]);
+  assert.deepEqual([9, 40].map(bandFor), [[1.02, 1.08], [1.02, 1.08]]);
+  const caps = new Map(pool.map(c => [c.id, c.cap]));
+  for (let i = 0; i < 50; i++) {
+    let pairs = makePairs(pool);
+    while (pairs.length < 12) pairs = [...pairs, nextPair(pool, pairs)];
+    assert.equal(new Set(pairs.flat()).size, 24);
+    pairs.forEach((pair, round) => {
+      const [lo, hi] = bandFor(round), r = ratio(caps, pair);
+      assert.ok(r > lo && r <= hi, `endless round ${round + 1} ratio ${r}`);
+    });
+  }
 });
 
 test('sparse pools fall back to the closest free neighbours; tiny or tied pools are rejected', () => {

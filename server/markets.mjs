@@ -31,9 +31,14 @@ function displayCap(value) {
   return value.toFixed(2);
 }
 
-// Round n may use ratios inside BANDS[n-1] (bigger cap / smaller cap): the
-// opening question is roughly 25-50% apart, the last one 2-8%.
-export const BANDS = [[1.25,1.5],[1.15,1.35],[1.1,1.25],[1.05,1.15],[1.02,1.08]];
+// Round n may use ratios inside BANDS[n-1] (bigger cap / smaller cap). The game
+// teaches before it tests: the opening question is 3-10 times apart, the final duel 5-15%.
+// Until 0.9.2 the opening was only 25-50% apart and players scored barely above a coin flip.
+export const BANDS = [[3,10],[2,3],[1.4,2],[1.15,1.4],[1.05,1.15]];
+// Endless keeps going past round five: 5-15% apart up to round nine, then 2-8%.
+export const ENDLESS_BANDS = [[1.05,1.15],[1.05,1.15],[1.05,1.15],[1.05,1.15],[1.02,1.08]];
+export const bandFor = round => round < BANDS.length ? BANDS[round]
+  : ENDLESS_BANDS[Math.min(round - BANDS.length, ENDLESS_BANDS.length - 1)];
 
 // Deterministic generator so every player gets the same Daily Duel.
 export function seededRandom(seed) {
@@ -56,7 +61,7 @@ export const KNOWN_RANK = 100, KNOWN_ROUNDS = 2;
 const known = c => Number.isInteger(c.rank) && c.rank <= KNOWN_RANK;
 
 // Deals matchups from one pool, never the same token twice. Round r (0-based) uses
-// BANDS[r]; when a band has no free pair the closest remaining neighbours are used instead.
+// bandFor(r); when a band has no free pair the closest remaining neighbours are used instead.
 function dealer(coins, random) {
   const sorted = coins.filter(c => Number.isFinite(c.cap) && c.cap > 0)
     .sort((a,b) => b.cap - a.cap || (a.id < b.id ? -1 : 1));
@@ -79,7 +84,7 @@ function dealer(coins, random) {
   };
   const famous = sorted.filter(known);
   function deal(round) {
-    const [lo,hi] = BANDS[Math.min(round, BANDS.length - 1)];
+    const [lo,hi] = bandFor(round);
     let options = round < KNOWN_ROUNDS ? bandOptions(famous, lo, hi) : [];
     if (!options.length) options = bandOptions(sorted, lo, hi);
     let chosen;
@@ -116,8 +121,8 @@ export function makePairs(coins, random = Math.random) {
   return pairs;
 }
 
-// Endless mode: one more matchup from tokens not dealt yet, as close as the
-// last Classic round once past round five. Null when the pool runs out.
+// Endless mode: one more matchup from tokens not dealt yet, in the band bandFor gives
+// its round. Null when the pool runs out.
 export function nextPair(coins, pairs, random = Math.random) {
   const d = dealer(coins, random);
   pairs.flat().forEach(id => d.used.add(id));
