@@ -10,7 +10,7 @@ Production runs at https://cap-duel.cap-duel-hosted.workers.dev on the Cloudflar
 - `APK_URL`: where `/cap-duel.apk` redirects.
 - `DB`: the D1 binding. Migrations are in `drizzle/`.
 - Cron Trigger `5 0 * * *`: takes the UTC day's CoinGecko snapshot.
-- Cron Trigger `*/15 * * * *`: adds the card hints (home chain and category) to that snapshot if it has none yet. It reads one row and stops once the hints are there, so a failed attempt is retried within 15 minutes. A failure here never blocks games; cards just show no hints.
+- Cron Trigger `*/15 * * * *`: market upkeep. It takes the day's snapshot if the midnight run failed, and adds the card hints (home chain and category) while the snapshot has none; a later attempt adds to what loaded before. A failure here never blocks games; cards just show fewer hints. In the hour after 01:00 UTC the same trigger closes the Daily Duels left unfinished at the deadline.
 
 Secrets are set with `wrangler secret put` and never committed:
 
@@ -29,6 +29,16 @@ curl https://cap-duel.cap-duel-hosted.workers.dev/health
 
 `/health` reports the release and the snapshot in use. Run `node --test server/test/*.test.mjs hosted/test/*.test.mjs` from the repository root before deploying.
 
-## Optional market feed and maintenance routes
+Before a migration, export the database: `npx wrangler d1 export cap-duel --remote --output <file>.sql`.
 
-The Worker can also accept a daily snapshot pushed to `POST /feeds/coingecko` by an external collector instead of fetching it itself. Setting the secret `CAP_DUEL_FEED_TOKEN` switches to that mode. The `_ops` routes for importing an existing SQLite database exist only in a build made with `node hosted/build.mjs --enable-cutover` and require `CAP_DUEL_DEPLOY_TOKEN`. The normal deploy above leaves both off.
+## The site
+
+The landing page, privacy policy and terms are built in `worker/site.mjs`; `node hosted/scripts/site-preview.mjs` serves them on http://localhost:8778 without a database. The version on the download button and in `/health` is the `release` constant in `worker/index.mjs`: change it when a release is published. The landing page's three game captures come from `python tools/make_site_shots.py <question.png> <reveal.png> <result.png>`.
+
+## Free plan budget
+
+D1's free plan allows 5 million rows read a day for the whole account; past that every request fails until 00:00 UTC. `npx wrangler d1 insights cap-duel --timePeriod 1h --sort-type sum --sort-by reads --json` shows which statements read the most. The week's points and the day's player counts are kept as totals (`week_points`, `daily_counts`, maintained by triggers on `games`), and badge rarity is counted once an hour into one row (`badge_rarity`).
+
+## Maintenance routes
+
+The `_ops` routes for importing an existing SQLite database exist only in a build made with `node hosted/build.mjs --enable-cutover` and require `CAP_DUEL_DEPLOY_TOKEN`. The normal deploy above leaves them off.

@@ -17,10 +17,10 @@ Sign-in is a wallet signature (Sign In With Solana via Seeker Connect / Mobile W
 
 ## Operating Context
 - One-handed phone use, short sessions, frequent interruptions; the game must resume exactly where it stopped.
-- Daily rhythm: Daily Duel (one attempt, same pairs for everyone, own daily board) plus unlimited Free Play that counts toward weekly and all-time boards.
+- Daily rhythm: Daily Duel (one attempt, same pairs for everyone, closed at 01:00 UTC the next day). Since 14 Dec 2026 the daily, weekly and all-time boards count Daily Duel points only; points earned before that stay. Free play, Meme only and Endless are unlimited: Memes and Endless have best-game boards, Free play keeps a personal best.
 - Scoring: 100 points per correct answer plus up to 50 for speed; a late answer scores nothing; the server keeps time.
 - After each answer: both market caps, the difference, price, 24h change and CoinGecko rank.
-- Phone features: streak reminder notification, share-a-result image, home-screen widget, haptics and sound.
+- Phone features: streak reminder and challenge alert notifications (made on the phone, no push), share-a-result image, home-screen widget, haptics and sound.
 
 ## Capabilities and Constraints
 - Kotlin + Jetpack Compose, minSdk 26, targetSdk 37, package `com.cooper.seekermarketcap`; backend Cloudflare Worker + D1.
