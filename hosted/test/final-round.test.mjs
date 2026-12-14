@@ -57,6 +57,36 @@ const rejects = (promise, code, message) => assert.rejects(async () => promise()
 });
 
 for (const [name, api] of [['hosted', hosted], ['local', local]]) {
+  // 0.9.6: the app sends a pick again when the network drops, and sends it instead of a timeout when the fuse
+  // burns out. Whatever arrives after the first accepted answer of a round changes nothing.
+  test(`${name}: an answer sent again leaves the first one standing`, async t => {
+    const s = setup(t, api, ['A']);
+    const game = await s.start('A', {mode:'free'});
+    const good = cap.get(game.question.left.id) > cap.get(game.question.right.id) ? game.question.left.id : game.question.right.id;
+    const bad = good === game.question.left.id ? game.question.right.id : game.question.left.id;
+    s.state.now = '2026-12-16T10:00:03.000Z';
+    const first = await api.answerGame(s.db, game.id, 'A', {index:1, tokenId:good}, s.clock());
+    assert.equal(first.phase, 'reveal');
+    assert.deepEqual([first.score, first.answers[0].selectedId, first.answers[0].correct], [1, good, true]);
+    // The same pick again, the other card, and the fuse's timeout: each gets the round as it stands.
+    for (const [tokenId, at] of [[good, '2026-12-16T10:00:04.000Z'], [bad, '2026-12-16T10:00:05.000Z'], [null, '2026-12-16T10:00:20.000Z']]) {
+      s.state.now = at;
+      same(await api.answerGame(s.db, game.id, 'A', {index:1, tokenId}, s.clock()), first);
+    }
+    const row = s.sqlite.prepare('SELECT phase,position,score,points,answers,timings FROM games WHERE id=?').get(game.id);
+    same({...row, answers:JSON.parse(row.answers), timings:JSON.parse(row.timings)},
+      {phase:'reveal', position:1, score:1, points:first.points, answers:[good], timings:[3000]});
+    // A copy that arrives after the next card is dealt does not touch that card either.
+    const second = await api.nextQuestion(s.db, game.id, 'A', 1, s.clock());
+    assert.deepEqual([second.phase, second.index], ['question', 2]);
+    const late = await api.answerGame(s.db, game.id, 'A', {index:1, tokenId:bad}, s.clock());
+    assert.deepEqual([late.phase, late.index, late.score, late.answers.length], ['question', 2, 1, 1]);
+    // A pick that reaches the server after the two seconds of grace is a timeout, whatever the app sent.
+    s.state.now = new Date(Date.parse(s.clock()) + 12_001).toISOString();
+    const slow = await api.answerGame(s.db, game.id, 'A', {index:2, tokenId:second.question.left.id}, s.clock());
+    assert.deepEqual([slow.answers[1].selectedId, slow.answers[1].correct, slow.answers[1].timedOut, slow.score], [null, false, true, 1]);
+  });
+
   test(`${name}: another player's Daily Duel answers open only to those who finished that day's duel`, async t => {
     const s = setup(t, api, ['A','B','C','D']);
     const all = [true, true, true, true, true];
