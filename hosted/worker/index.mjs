@@ -5,7 +5,7 @@ import {authenticate, session, newChallenge, visit, logout, updateName, refreshN
 import {home, getGame, startGame, nextQuestion, answerGame, review, profile, ownProfile, leaderboard, history} from './game.mjs';
 import {enrichSnapshot, marketSource} from './markets.mjs';
 import {cutover} from './cutover.mjs';
-import {challengePage, challengeView, createChallenge, friendFor, inbox, inviteFriend, myChallenges} from './challenges.mjs';
+import {challengePage, challengeView, createChallenge, declineChallenge, friendFor, inbox, inviteFriend, myChallenges} from './challenges.mjs';
 import {readBody} from './request.mjs';
 import {cardImage, CARD_MAX_BYTES, sharePage, shareGame} from './shares.mjs';
 
@@ -69,6 +69,9 @@ async function api(request, env, ctx, url, db) {
   if (parts[1] === 'challenges' && method === 'GET') {
     if (parts.length === 2) return myChallenges(db,address,now,originOf(env,url));
     if (parts.length === 3) return challengeView(db,parts[2],address,now,originOf(env,url));
+  }
+  if (parts[1] === 'challenges' && method === 'POST' && parts.length === 4 && parts[3] === 'decline') {
+    return declineChallenge(db,parts[2],address,clock());
   }
   if (parts[1] === 'profiles' && method === 'GET') {
     if (parts.length === 3) return profile(db,parts[2],now);

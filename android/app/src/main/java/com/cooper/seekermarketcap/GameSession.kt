@@ -10,7 +10,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.util.UUID
 
-internal enum class View { Home, Play, Board, Profile, Review, Settings, Challenge }
+internal enum class View { Home, Play, Board, Profile, Review, Settings, Challenge, Challenges }
 
 internal class GameSession(
     private val api: MarketApi, val address: String, private val scope: CoroutineScope,
@@ -30,9 +30,12 @@ internal class GameSession(
     var history by mutableStateOf<HistoryPage?>(null); private set
     var review by mutableStateOf<Review?>(null); private set
     var genesisOnly by mutableStateOf(false); private set
-    /** The challenge opened from a link, and the ones you sent (own profile only). */
+    /** The challenge opened from a link or a list, and the Challenges tab (0.9.4): every open one sent to you, and the ones you sent. */
     var challenge by mutableStateOf<Challenge?>(null); private set
+    var challengeInbox by mutableStateOf<List<IncomingChallenge>?>(null); private set
     var sentChallenges by mutableStateOf<List<Challenge>?>(null); private set
+    /** Where a challenge was opened from: the Challenges tab takes you back there, anything else Home. */
+    var challengeFrom by mutableStateOf(View.Home); private set
     /** Badges first earned in the game that just ended, shown once on its result. */
     var freshBadges by mutableStateOf<List<String>>(emptyList()); private set
     /** A note under the "Use my Seeker ID name" button: why the wallet's name couldn't be used. */
@@ -54,6 +57,8 @@ internal class GameSession(
     val navigationRoot: View
         get() = when (if (view == View.Review) reviewFrom else view) {
             View.Board -> View.Board
+            View.Challenges -> View.Challenges
+            View.Challenge -> if (challengeFrom == View.Challenges) View.Challenges else View.Home
             View.Settings -> View.Profile
             View.Profile -> if (profileFrom == View.Board && player?.address != address) View.Board else View.Profile
             else -> View.Home
@@ -142,6 +147,7 @@ internal class GameSession(
     /** Opens a challenge link: the sender, the score to beat and, once played, everyone's results. */
     fun openChallenge(code: String) {
         if (busy) return
+        challengeFrom = if (view == View.Challenges) View.Challenges else View.Home
         view = View.Challenge
         challenge = null
         run { challenge = api.challenge(code) }
@@ -166,6 +172,7 @@ internal class GameSession(
     fun playIncoming(item: IncomingChallenge) {
         if (busy) return
         if (item.gameId != null || home?.active != null) { play(); return }
+        challengeFrom = if (view == View.Challenges) View.Challenges else View.Home
         view = View.Challenge
         challenge = null
         run {
@@ -286,10 +293,33 @@ internal class GameSession(
             showGame(next)
             // The daily result shows today's rank among all players, so fetch it fresh.
             // An Endless result shows the best run, which lives on the profile.
-            if (next.phase == "result" && (next.daily || next.endless)) try { recordVisit() } catch (e: java.io.IOException) { }
+            // A finished challenge leaves the Challenges count on the tab (0.9.4).
+            if (next.phase == "result" && (next.daily || next.endless || next.rival != null)) try { recordVisit() } catch (e: java.io.IOException) { }
         }
     }
     fun goHome() { if (!busy) { view = View.Home; rivalTarget = null; run { recordVisit() } } }
+    /** The Challenges tab: what was loaded stays on screen while the fresh lists come in. */
+    fun challenges() {
+        if (busy) return
+        view = View.Challenges
+        run {
+            val incoming = api.inbox().incoming
+            challengeInbox = incoming
+            home = home?.copy(incoming = incoming)
+            sentChallenges = api.sentChallenges()
+        }
+    }
+    /** "Decline": the challenge leaves your lists; the sender sees "Declined". One already started or gone just refreshes the list. */
+    fun decline(item: IncomingChallenge) {
+        if (busy || item.gameId != null) return
+        run {
+            try { api.decline(item.code) }
+            catch (e: MarketFailure) { if (e.status !in setOf(404, 409)) throw e }
+            val left = { list: List<IncomingChallenge> -> list.filter { it.code != item.code } }
+            challengeInbox = challengeInbox?.let(left)
+            home = home?.let { it.copy(incoming = left(it.incoming)) }
+        }
+    }
     /** The countdown reached 00:00 UTC: a new Daily Duel is waiting. */
     fun dayTurned() { if (view == View.Home) run { recordVisit() } }
     /** Sound, vibration, reminder and sign out, opened from your own profile. */
@@ -312,11 +342,10 @@ internal class GameSession(
         if (busy) return
         profileFrom = if (from == View.Board) View.Board else View.Home
         view = View.Profile
-        player = null; history = null; sentChallenges = null
+        player = null; history = null
         run {
             player = api.profile(id)
             history = api.history(id, 0)
-            if (id == address) sentChallenges = api.sentChallenges()
         }
     }
     /** Makes the .skr the wallet shared at sign-in the player's name, quietly; a failure leaves the name as it was. */
@@ -390,7 +419,7 @@ internal class GameSession(
         when(view) {
             View.Review -> { issue = null; view = reviewFrom }
             View.Settings -> view = View.Profile
-            View.Challenge -> { issue = null; goHome() }
+            View.Challenge -> { issue = null; if (challengeFrom == View.Challenges) challenges() else goHome() }
             View.Profile -> if (profileFrom == View.Board) board() else goHome()
             else -> goHome()
         }

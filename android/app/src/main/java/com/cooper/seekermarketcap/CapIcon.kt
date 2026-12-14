@@ -28,6 +28,8 @@ internal enum class CapGlyph(val drawable: Int) {
     Layers(R.drawable.glyph_layers),
     Settings(R.drawable.glyph_settings),
     Help(R.drawable.glyph_help),
+    Users(R.drawable.glyph_users),
+    Bell(R.drawable.glyph_bell),
     Share(R.drawable.glyph_share)
 }
 

@@ -206,32 +206,8 @@ internal fun who(name: String?, address: String) = name?.let(::nameLabel) ?: sho
             }
         }
     }
-    SecondaryAction("Home", !controller.busy, onClick = controller::goHome)
-}
-
-/** Your sent challenges on your own profile, each with how your friends did. */
-@Composable internal fun SentChallengeLine(challenge: Challenge, enabled: Boolean, open: () -> Unit) {
-    val beaten = challenge.plays.count { it.points > challenge.creator.points }
-    val summary = when {
-        challenge.plays.isEmpty() -> if (challenge.expired) "Expired · no one played" else "Waiting for friends"
-        else -> "${challenge.plays.size} played · $beaten beat you" + if (challenge.expired) " · expired" else ""
-    }
-    Row(Modifier.fillMaxWidth().paper(RoundedCornerShape(14.dp), 4.dp).clickable(enabled = enabled, role = Role.Button, onClick = open)
-        .heightIn(min = 60.dp).padding(horizontal = 13.dp, vertical = 9.dp), horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Tag(if (challenge.kind == "meme") "Meme only" else "Challenge")
-                Text(challenge.code, style = MaterialTheme.typography.titleSmall, color = Ink.ink)
-            }
-            Text(summary, style = MaterialTheme.typography.bodySmall, color = Ink.inkSoft, maxLines = 1)
-        }
-        Column(horizontalAlignment = Alignment.End) {
-            Text("${challenge.creator.score}/5", style = cardStyle.copy(fontSize = 22.sp, lineHeight = 24.sp), color = Ink.ink)
-            Text("${challenge.creator.points} PTS", style = tagStyle, color = Ink.inkSoft)
-        }
-        CapIcon(CapGlyph.Chevron, Modifier.size(15.dp), Ink.inkSoft)
-    }
+    SecondaryAction(if (controller.challengeFrom == View.Challenges) "All challenges" else "Home", !controller.busy,
+        onClick = controller::back)
 }
 
 /** A challenge a friend sent you by name, on the home screen: who, the score to beat, and Play. */
@@ -263,9 +239,7 @@ internal fun who(name: String?, address: String) = name?.let(::nameLabel) ?: sho
         allowed = granted
         if (granted) ChallengeAlerts.set(context.applicationContext, true)
     }
-    TextButton({ ask.launch(android.Manifest.permission.POST_NOTIFICATIONS) }, modifier = Modifier.heightIn(min = 48.dp)) {
-        Text("Notify me when they play", color = Ink.mat, style = MaterialTheme.typography.labelLarge)
-    }
+    CenteredChip("Notify me when they play", CapGlyph.Bell, onPaper = true) { ask.launch(android.Manifest.permission.POST_NOTIFICATIONS) }
 }
 
 /** "Challenge a friend" before a game: their .skr first, then five duels whose score they get to beat. */
@@ -326,7 +300,7 @@ internal fun who(name: String?, address: String) = name?.let(::nameLabel) ?: sho
             Column(verticalArrangement = Arrangement.spacedBy(11.dp)) {
                 if (sent != null) {
                     Text("${who(sent.displayName, sent.address)} will find it on their Cap Duel home screen: your ${match.score}/5 " +
-                        "(${match.points} pts) to beat. Their score shows up on your profile.",
+                        "(${match.points} pts) to beat. Their score shows up in Challenges.",
                         style = MaterialTheme.typography.bodyMedium, color = Ink.inkSoft,
                         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                     NotifyMeAction()

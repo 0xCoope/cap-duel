@@ -5,7 +5,7 @@ import { openDB } from '../../server/database.mjs';
 import { visit } from '../../server/auth.mjs';
 import * as local from '../../server/game.mjs';
 import * as hosted from '../worker/game.mjs';
-import { challengePage, challengeView, createChallenge, friendFor, inbox, inviteFriend, myChallenges, INVITES_PER_DAY } from '../worker/challenges.mjs';
+import { challengePage, challengeView, createChallenge, declineChallenge, friendFor, inbox, inviteFriend, myChallenges, INVITES_PER_DAY } from '../worker/challenges.mjs';
 import { updateName } from '../worker/identity.mjs';
 import { d1 } from './d1-fixture.mjs';
 
@@ -323,6 +323,51 @@ test('challenge by .skr: the friend sees it on home and in the inbox, plays it, 
   // Now the next game can go to the same friend.
   const again = await invite(second.id, 'wallet-A', {to:'gabanna.skr'});
   assert.notEqual(again.code, sent.code);
+});
+
+test('0.9.4: sent challenges list who each went to and where it stands; Decline', async t => {
+  const s = setup(t);
+  const invite = (gameId, body, address = 'wallet-A') => inviteFriend(s.db, gameId, address, body, s.clock(), origin, null, resolver());
+  const status = async code => (await myChallenges(s.db, 'wallet-A', s.clock(), origin)).challenges.find(c => c.code === code).invites
+    .map(i => [i.address, i.status, i.points]);
+  const mine = await s.finish(await s.start('wallet-A'), 'wallet-A', [true, true, false, true, false]);
+  const sent = await invite(mine.id, {toAddress:'wallet-B'});
+  await invite(mine.id, {toAddress:'wallet-C'});
+  await invite(mine.id, {toAddress:'wallet-D'});
+  assert.deepEqual(await status(sent.code), [['wallet-D','waiting',null], ['wallet-C','waiting',null], ['wallet-B','waiting',null]]);
+  // A link-only challenge has nobody to list.
+  const linkOnly = await s.finish(await s.start('wallet-A'), 'wallet-A', [true, true, true, true, true]);
+  const link = await createChallenge(s.db, linkOnly.id, 'wallet-A', s.clock(), origin);
+  assert.deepEqual((await myChallenges(s.db, 'wallet-A', s.clock(), origin)).challenges.find(c => c.code === link.code).invites, []);
+
+  // B plays it, C starts it, D declines it.
+  const b = await s.finish(await s.start('wallet-B', {challenge:sent.code}), 'wallet-B', [true, true, true, true, true]);
+  const c = await s.start('wallet-C', {challenge:sent.code});
+  assert.equal((await inbox(s.db, 'wallet-D', s.clock())).incoming.length, 1);
+  same(await declineChallenge(s.db, sent.code.toLowerCase(), 'wallet-D', s.clock()), {code:sent.code, declined:true});
+  // Twice is fine; the declined challenge leaves home and the inbox.
+  await declineChallenge(s.db, sent.code, 'wallet-D', s.clock());
+  assert.deepEqual((await hosted.home(s.db, 'wallet-D', s.clock())).incoming, []);
+  assert.deepEqual((await inbox(s.db, 'wallet-D', s.clock())).incoming, []);
+  assert.deepEqual(await status(sent.code), [['wallet-D','declined',null], ['wallet-C','playing',null], ['wallet-B','played',b.points]]);
+  // Only your own open challenge can be declined.
+  await assert.rejects(declineChallenge(s.db, sent.code, 'wallet-B', s.clock()), e => e.status === 409 && e.code === 'challenge_played');
+  await assert.rejects(declineChallenge(s.db, sent.code, 'wallet-C', s.clock()), e => e.status === 409 && e.code === 'challenge_started');
+  await assert.rejects(declineChallenge(s.db, link.code, 'wallet-B', s.clock()), e => e.status === 404);
+  await assert.rejects(declineChallenge(s.db, 'nope', 'wallet-D', s.clock()), e => e.status === 400);
+  // The same game can't be pushed on D again, but a new one can go out right away.
+  await assert.rejects(invite(mine.id, {toAddress:'wallet-D'}), e => e.status === 409 && e.code === 'friend_declined');
+  assert.equal((await friendFor(s.db, 'wallet-A', {toAddress:'wallet-D'}, s.clock(), null, resolver())).friend.address, 'wallet-D');
+  const next = await invite(linkOnly.id, {toAddress:'wallet-D'});
+  assert.equal((await inbox(s.db, 'wallet-D', s.clock())).incoming[0].code, next.code);
+  // After seven days whoever never played shows as expired; a played one keeps its score.
+  await s.finish(c, 'wallet-C', [false, false, false, false, false]);
+  s.state.now = '2026-12-19T11:00:00.000Z';
+  const expired = await status(sent.code);
+  assert.deepEqual(expired.map(r => r.slice(0, 2)), [['wallet-D','declined'], ['wallet-C','played'], ['wallet-B','played']]);
+  const old = (await myChallenges(s.db, 'wallet-A', s.clock(), origin)).challenges.find(ch => ch.code === link.code);
+  assert.equal(old.expired, true);
+  assert.deepEqual(old.invites.map(i => [i.address, i.status]), [['wallet-D','expired']]);
 });
 
 test('challenge by .skr before playing: the friend is checked first, then the game is sent to them', async t => {

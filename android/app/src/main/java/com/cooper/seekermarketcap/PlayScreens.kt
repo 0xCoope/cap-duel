@@ -45,7 +45,7 @@ import androidx.compose.animation.core.LinearEasing
     if (!state.error.isNullOrBlank()) {
         PaperPanel(edge = Ink.red) { BodyText(state.error.orEmpty(), Ink.redInk) }
     }
-    TextAction("How to play", onClick = howTo)
+    CenteredChip("How to play", CapGlyph.Help, onClick = howTo)
 }
 
 /** "10h 15m" to the next Daily Duel, ticking each minute; [onNewDay] fires once the UTC day turns. */
@@ -94,8 +94,11 @@ internal fun dailyStanding(daily: DailyInfo?): String? {
     }
     val active = home.active
     val daily = home.daily
-    // Challenges friends sent by name come first: they expire in a week.
-    home.incoming.take(3).forEach { item -> IncomingLine(item, !controller.busy) { controller.playIncoming(item) } }
+    // Challenges friends sent by name come first: they expire in a week. Two here, the rest on the Challenges tab (0.9.4).
+    home.incoming.take(2).forEach { item -> IncomingLine(item, !controller.busy) { controller.playIncoming(item) } }
+    if (home.incoming.size > 2) CenteredChip("All ${home.incoming.size} challenges", CapGlyph.Users, !controller.busy) {
+        controller.challenges()
+    }
     if (active != null) {
         PaperPanel {
             Tag(active.label())
@@ -207,7 +210,7 @@ internal fun yesterdayLine(y: Yesterday?): String? {
         PrimaryAction("Share today’s result", !controller.busy) {
             controller.shareToday({ match -> previewCardBase64(context, match, sharer) }) { match, url -> shareResult(context, match, url, sharer) }
         }
-        TextAction("Today’s board", !controller.busy) { controller.board(Period.Day) }
+        CenteredChip("Today’s board", CapGlyph.Trophy, !controller.busy) { controller.board(Period.Day) }
     } else {
         PrimaryAction(if (daily.status == "active") "Resume Daily Duel" else "Play Daily Duel", !controller.busy) { controller.play("daily") }
     }
@@ -471,11 +474,13 @@ private const val LOW_SCORE = 2
             SecondaryAction(playLabel, !controller.busy, onClick = playAgain)
         }
     }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-        if (!shareShown) TextAction("Share", !controller.busy, onClick = share)
-        else if (!playShown) TextAction(playLabel, !controller.busy, onClick = playAgain)
-        TextAction("Review", !controller.busy) { controller.openReview(match.id) }
-        TextAction("Leaderboard", !controller.busy) {
+    ChipRow {
+        // Three to a line on a 400dp phone: compact, so "Play again" keeps its last letters.
+        val chip = Modifier.weight(1f)
+        if (!shareShown) ChipAction("Share", CapGlyph.Share, !controller.busy, modifier = chip, compact = true, onClick = share)
+        else if (!playShown) ChipAction(playLabel, CapGlyph.Arena, !controller.busy, modifier = chip, compact = true, onClick = playAgain)
+        ChipAction("Review", CapGlyph.History, !controller.busy, modifier = chip, compact = true) { controller.openReview(match.id) }
+        ChipAction("Board", CapGlyph.Trophy, !controller.busy, modifier = chip, compact = true) {
             controller.board(when { match.daily -> Period.Day; match.endless -> Period.Endless; match.meme -> Period.Memes; else -> Period.Week })
         }
     }
@@ -483,8 +488,10 @@ private const val LOW_SCORE = 2
         val ask = remember(match.id) { RatePrompt.due(context) }
         if (ask) {
             LaunchedEffect(match.id) { RatePrompt.shown(context) }
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                TextAction("Enjoying Cap Duel? Rate it on the dApp Store", !controller.busy, Ink.onMatSoft) { RatePrompt.open(context) }
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Enjoying Cap Duel?", style = MaterialTheme.typography.bodySmall, color = Ink.onMatSoft)
+                ChipAction("Rate it on the dApp Store", CapGlyph.Medal, !controller.busy) { RatePrompt.open(context) }
             }
         }
     }

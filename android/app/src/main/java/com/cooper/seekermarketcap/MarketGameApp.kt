@@ -3,6 +3,7 @@ package com.cooper.seekermarketcap
 import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -19,6 +20,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -113,6 +115,7 @@ private fun Modifier.mat() = drawBehind {
                     View.Play -> key(c.game?.id, c.game?.index) { PlayScreen(c) }
                     View.Review -> ScrollPage { ReviewScreen(c) }
                     View.Challenge -> ScrollPage { ChallengeScreen(c) }
+                    View.Challenges -> ScrollPage { ChallengesScreen(c) }
                 }
             }
         }
@@ -125,12 +128,14 @@ private fun Modifier.mat() = drawBehind {
 }
 
 private enum class Destination(val label: String, val glyph: CapGlyph) {
-    Play("Play", CapGlyph.Arena), Leaderboard("Leaderboard", CapGlyph.Trophy), Profile("Profile", CapGlyph.User)
+    Play("Play", CapGlyph.Arena), Challenges("Challenges", CapGlyph.Users), Leaderboard("Leaderboard", CapGlyph.Trophy),
+    Profile("Profile", CapGlyph.User)
 }
 
 @Composable private fun GameNavigation(c: GameSession) {
     val selected = when (c.navigationRoot) {
         View.Board -> Destination.Leaderboard
+        View.Challenges -> Destination.Challenges
         View.Profile -> Destination.Profile
         else -> Destination.Play
     }
@@ -144,6 +149,7 @@ private enum class Destination(val label: String, val glyph: CapGlyph) {
                 .selectable(selected = active, role = Role.Tab, enabled = !c.busy) {
                     when (tab) {
                         Destination.Play -> c.goHome()
+                        Destination.Challenges -> c.challenges()
                         Destination.Leaderboard -> c.board()
                         Destination.Profile -> c.profile(c.address, View.Home)
                     }
@@ -151,9 +157,20 @@ private enum class Destination(val label: String, val glyph: CapGlyph) {
                 .heightIn(min = 58.dp).padding(vertical = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
                 horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(Modifier.clip(RoundedCornerShape(50)).background(if (active) Ink.signal else Color.Transparent)
-                    .padding(horizontal = 18.dp, vertical = 4.dp)) {
-                    CapIcon(tab.glyph, Modifier.size(22.dp), if (active) Ink.ink else Ink.onMatSoft)
+                // Challenges waiting for you, counted on the tab (0.9.4); TalkBack reads the count with the label.
+                val waiting = if (tab == Destination.Challenges) c.home?.incoming?.size ?: 0 else 0
+                Box {
+                    Box(Modifier.clip(RoundedCornerShape(50)).background(if (active) Ink.signal else Color.Transparent)
+                        .padding(horizontal = 18.dp, vertical = 4.dp)) {
+                        CapIcon(tab.glyph, Modifier.size(22.dp), if (active) Ink.ink else Ink.onMatSoft)
+                    }
+                    if (waiting > 0) Text(if (waiting > 9) "9+" else "$waiting", color = Ink.onMat, style = tagStyle,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        modifier = Modifier.align(Alignment.TopEnd).offset(x = (-6).dp, y = (-3).dp)
+                            .defaultMinSize(minWidth = 18.dp).clip(RoundedCornerShape(50)).background(Ink.redInk)
+                            .border(1.5.dp, Ink.matShade, RoundedCornerShape(50))
+                            .padding(horizontal = 5.dp, vertical = 1.dp)
+                            .semantics { contentDescription = "$waiting waiting" })
                 }
                 Text(tab.label, color = if (active) Ink.onMat else Ink.onMatSoft, style = MaterialTheme.typography.labelMedium)
             }

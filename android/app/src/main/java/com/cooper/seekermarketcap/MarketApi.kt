@@ -38,7 +38,13 @@ internal data class ChallengeLink(val code: String, val url: String)
 /** A player to send a challenge to by name: picked on the leaderboard or typed as name.skr. */
 internal data class Friend(val address: String, val displayName: String?)
 /** A challenge a friend sent to you by name, still open: the score to beat and your game if you started it. */
-internal data class IncomingChallenge(val code: String, val kind: String, val from: ChallengePlay, val gameId: String?, val sentAt: String)
+internal data class IncomingChallenge(val code: String, val kind: String, val from: ChallengePlay, val gameId: String?, val sentAt: String,
+    val expiresAt: String? = null)
+/**
+ * One friend a challenge went to by name (0.9.4) and where it stands: "waiting", "playing", "played"
+ * (with their score), "declined" or "expired".
+ */
+internal data class SentInvite(val address: String, val displayName: String?, val status: String, val score: Int?, val points: Int?)
 /** A friend's finished try of one of your challenges. */
 internal data class ChallengeResult(val code: String, val friend: ChallengePlay, val finishedAt: String, val ownPoints: Int, val beat: Boolean)
 internal data class Inbox(val incoming: List<IncomingChallenge>, val results: List<ChallengeResult>)
@@ -47,6 +53,8 @@ internal data class ChallengePlay(val address: String, val displayName: String?,
 internal data class Challenge(
     val code: String, val url: String, val kind: String, val expired: Boolean, val own: Boolean,
     val creator: ChallengePlay, val playedGameId: String?, val playedDone: Boolean, val plays: List<ChallengePlay>,
+    /** Sent challenges only: who it went to by name (empty for a link), and when it runs out. */
+    val invites: List<SentInvite> = emptyList(), val expiresAt: String? = null,
 )
 internal data class Match(
     val id: String, val phase: String, val index: Int, val score: Int, val snapshot: String,
@@ -145,7 +153,7 @@ private fun JSONObject.match(): Match {
         rival(), optionalString("challengeCode"), strings("badges"))
 }
 private fun JSONObject.incoming() = IncomingChallenge(getString("code"), optString("kind", "classic"),
-    getJSONObject("from").play(), optionalString("gameId"), optString("sentAt"))
+    getJSONObject("from").play(), optionalString("gameId"), optString("sentAt"), optionalString("expiresAt"))
 private fun JSONObject.inbox() = Inbox(optJSONArray("incoming")?.objects()?.map { it.incoming() } ?: emptyList(),
     optJSONArray("results")?.objects()?.map {
         ChallengeResult(it.getString("code"), it.play(), it.getString("finishedAt"), it.optInt("ownPoints"), it.optBoolean("beat", false))
@@ -226,8 +234,13 @@ internal class MarketApi(private val session: String) {
     suspend fun sentChallenges(): List<Challenge> = request("/challenges").getJSONArray("challenges").objects().map {
         Challenge(it.getString("code"), it.getString("url"), it.optString("kind", "classic"), it.optBoolean("expired", false), true,
             ChallengePlay("", null, it.getInt("score"), it.getInt("points")), null, false,
-            it.optJSONArray("plays")?.objects()?.map { p -> p.play() } ?: emptyList())
+            it.optJSONArray("plays")?.objects()?.map { p -> p.play() } ?: emptyList(),
+            it.optJSONArray("invites")?.objects()?.map { i ->
+                SentInvite(i.getString("address"), i.displayName(), i.optString("status", "waiting"), i.optionalInt("score"), i.optionalInt("points"))
+            } ?: emptyList(), it.optionalString("expiresAt"))
     }
+    /** "Decline" on a challenge a friend sent you by name (0.9.4). */
+    suspend fun decline(code: String) { request("/challenges/" + code + "/decline", JSONObject()) }
     suspend fun getGame(id: String) = request("/games/" + id).match()
     /** A null coin reports that the question's time ran out. */
     suspend fun answer(id: String, index: Int, coin: String?) =

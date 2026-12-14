@@ -75,13 +75,36 @@ export async function challengeView(db, rawCode, viewer, now, origin) {
     plays:plays.get(code)};
 }
 
-/** The challenges the caller has sent, newest first, with every friend's result. */
+/**
+ * Everyone a challenge went to by name (0.9.4), newest first, and where each one stands:
+ * played (with the score), declined, expired, playing (a game started) or waiting.
+ */
+async function invitesOf(db, rows, now) {
+  const invites = new Map(rows.map(r => [r.code, []]));
+  if (!rows.length) return invites;
+  const expires = new Map(rows.map(r => [r.code, r.expires]));
+  const found = (await db.prepare(`SELECT i.code,i.to_address,i.created,i.declined,n.label,m.finished,m.score,m.points,
+      (m.id IS NOT NULL) AS started
+    FROM challenge_invites i ${nameFor('i.to_address')}
+    LEFT JOIN games m ON m.challenge=i.code AND m.address=i.to_address
+    WHERE i.code IN (${rows.map(() => '?').join(',')}) ORDER BY i.created DESC, i.rowid DESC`)
+    .bind(Date.parse(now), ...rows.map(r => r.code)).all()).results;
+  for (const r of found) {
+    const status = r.finished ? 'played' : r.declined ? 'declined' : expires.get(r.code) <= now ? 'expired'
+      : r.started ? 'playing' : 'waiting';
+    invites.get(r.code).push({address:r.to_address, displayName:r.label ?? null, sentAt:r.created, status,
+      score:r.finished ? r.score : null, points:r.finished ? r.points : null, finishedAt:r.finished ?? null, declinedAt:r.declined ?? null});
+  }
+  return invites;
+}
+
+/** The challenges the caller has sent, newest first, with every friend's result and who each one went to. */
 export async function myChallenges(db, address, now, origin) {
   const rows = (await db.prepare(`SELECT c.code,c.created,c.expires,g.score,g.points,g.kind FROM duel_challenges c
     JOIN games g ON g.id=c.game_id WHERE c.address=? ORDER BY c.created DESC LIMIT 20`).bind(address).all()).results;
-  const plays = await playsOf(db, rows.map(r => r.code), now);
+  const [plays, invites] = await Promise.all([playsOf(db, rows.map(r => r.code), now), invitesOf(db, rows, now)]);
   return {challenges:rows.map(r => ({code:r.code, url:linkOf(origin, r.code), kind:r.kind, createdAt:r.created, expiresAt:r.expires,
-    expired:r.expires <= now, score:r.score, points:r.points, plays:plays.get(r.code)}))};
+    expired:r.expires <= now, score:r.score, points:r.points, plays:plays.get(r.code), invites:invites.get(r.code)}))};
 }
 
 // Challenge by name: the sender types a friend's .skr (or a nickname from the board, or taps a
@@ -122,7 +145,7 @@ async function findFriend(db, {to, toAddress} = {}, now, rpcUrl, resolve) {
 /** One open challenge per friend and INVITES_PER_DAY a day. */
 async function checkInvite(db, address, to, who, now) {
   const open = await db.prepare(`SELECT 1 AS x FROM challenge_invites i JOIN duel_challenges c ON c.code=i.code
-    WHERE i.from_address=? AND i.to_address=? AND c.expires>?
+    WHERE i.from_address=? AND i.to_address=? AND c.expires>? AND i.declined IS NULL
       AND NOT EXISTS(SELECT 1 FROM games g WHERE g.challenge=i.code AND g.address=i.to_address AND g.finished IS NOT NULL)`)
     .bind(address, to, now).first();
   if (open) throw new ApiError(409, 'invite_open', `${who} hasn’t played your last challenge yet. Wait for their score.`);
@@ -153,7 +176,8 @@ export async function inviteFriend(db, gameId, address, body, now, origin, rpcUr
   const label = friend.label ?? null;
   const who = label ?? 'Your friend';
   const reply = {...link, friend:{address:friend.address, displayName:label}};
-  const same = await db.prepare('SELECT 1 AS x FROM challenge_invites WHERE code=? AND to_address=?').bind(link.code, friend.address).first();
+  const same = await db.prepare('SELECT declined FROM challenge_invites WHERE code=? AND to_address=?').bind(link.code, friend.address).first();
+  if (same?.declined) throw new ApiError(409, 'friend_declined', `${who} passed on this challenge. Play a new game to challenge them again.`);
   if (same) return reply;
   const played = await db.prepare('SELECT 1 AS x FROM games WHERE challenge=? AND address=?').bind(link.code, friend.address).first();
   if (played) throw new ApiError(409, 'friend_played', `${who} already took this challenge.`);
@@ -163,17 +187,35 @@ export async function inviteFriend(db, gameId, address, body, now, origin, rpcUr
   return reply;
 }
 
-/** Challenges sent to the caller by name that are still open (not expired, not finished), newest first. */
-export async function incomingChallenges(db, address, now, limit = 5) {
+/** Challenges sent to the caller by name that are still open (not expired, finished or declined), newest first. */
+export async function incomingChallenges(db, address, now, limit = 10) {
   const rows = (await db.prepare(`SELECT i.code,i.from_address,i.created,c.expires,g.score,g.points,g.kind,n.label,
       (SELECT m.id FROM games m WHERE m.challenge=i.code AND m.address=i.to_address) AS game_id
     FROM challenge_invites i JOIN duel_challenges c ON c.code=i.code JOIN games g ON g.id=c.game_id
     ${nameFor('i.from_address')}
-    WHERE i.to_address=? AND c.expires>?
+    WHERE i.to_address=? AND c.expires>? AND i.declined IS NULL
       AND NOT EXISTS(SELECT 1 FROM games m WHERE m.challenge=i.code AND m.address=i.to_address AND m.finished IS NOT NULL)
     ORDER BY i.created DESC LIMIT ?`).bind(Date.parse(now), address, now, limit).all()).results;
   return rows.map(r => ({code:r.code, kind:r.kind, sentAt:r.created, expiresAt:r.expires, gameId:r.game_id ?? null,
     from:{address:r.from_address, displayName:r.label ?? null, score:r.score, points:r.points}}));
+}
+
+/**
+ * "Decline" on a challenge a friend sent you by name (0.9.4): it leaves your list and the
+ * notifications, the sender sees "Declined" and may send you a new one. A started or
+ * finished game can't be declined. The link itself keeps working, as links always do.
+ */
+export async function declineChallenge(db, rawCode, address, now) {
+  const code = challengeCode(rawCode);
+  const invite = await db.prepare('SELECT declined FROM challenge_invites WHERE code=? AND to_address=?').bind(code, address).first();
+  if (!invite) throw notFound();
+  if (!invite.declined) {
+    const game = await db.prepare('SELECT finished FROM games WHERE challenge=? AND address=?').bind(code, address).first();
+    if (game) throw new ApiError(409, game.finished ? 'challenge_played' : 'challenge_started',
+      game.finished ? 'You already took this challenge.' : 'You started this challenge. Finish your game instead.');
+    await db.prepare('UPDATE challenge_invites SET declined=? WHERE code=? AND to_address=? AND declined IS NULL').bind(now, code, address).run();
+  }
+  return {code, declined:true};
 }
 
 /** Friends' finished plays of the caller's challenges in the last week, newest first: "X beat your score". */

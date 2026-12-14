@@ -13,6 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
@@ -22,6 +23,7 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.LinkAnnotation
@@ -29,6 +31,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -119,10 +122,36 @@ private const val COINGECKO_URL = "https://www.coingecko.com/?utm_source=cap-due
     }
 }
 
-@Composable internal fun TextAction(label: String, enabled: Boolean = true, color: Color = Ink.onMat, onClick: () -> Unit) {
-    TextButton(onClick, enabled = enabled, modifier = Modifier.heightIn(min = 48.dp)) {
-        Text(label, color = color, style = MaterialTheme.typography.labelLarge, textDecoration = TextDecoration.Underline)
+/**
+ * The third button (0.9.4), for the small side roads: "Today's board", "Review", "Send app link".
+ * A soft filled chip with a glyph, no border, 48dp tall: quieter than the outlined button, but
+ * plainly a button, where the underlined text links it replaced read as fine print.
+ * Paper grey with ink on a card ([onPaper]), a lifted graphite on the mat.
+ */
+@Composable internal fun ChipAction(label: String, glyph: CapGlyph? = null, enabled: Boolean = true, onPaper: Boolean = false,
+    modifier: Modifier = Modifier, clickLabel: String? = null, compact: Boolean = false, onClick: () -> Unit) {
+    val ink = if (onPaper) Ink.ink else Ink.onMat
+    val shape = RoundedCornerShape(12.dp)
+    Row(modifier.heightIn(min = 48.dp).alpha(if (enabled) 1f else .6f).clip(shape)
+        .background(if (onPaper) Ink.paperShade else Ink.matLine)
+        .clickable(enabled = enabled, role = Role.Button, onClickLabel = clickLabel, onClick = onClick)
+        .padding(horizontal = if (compact) 8.dp else 12.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 7.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically) {
+        if (glyph != null) CapIcon(glyph, Modifier.size(if (compact) 16.dp else 18.dp), ink)
+        Text(label, color = ink, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
+}
+
+/** One chip on its own line, centred. */
+@Composable internal fun CenteredChip(label: String, glyph: CapGlyph? = null, enabled: Boolean = true, onPaper: Boolean = false,
+    onClick: () -> Unit) {
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { ChipAction(label, glyph, enabled, onPaper, onClick = onClick) }
+}
+
+/** Two or three chips sharing one line in equal widths. */
+@Composable internal fun ChipRow(content: @Composable RowScope.() -> Unit) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), content = content)
 }
 
 @Composable internal fun PaperPanel(modifier: Modifier = Modifier, edge: Color = Ink.foil, content: @Composable ColumnScope.() -> Unit) {

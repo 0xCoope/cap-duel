@@ -73,7 +73,7 @@ private val pages = listOf(
         val last = page == pages.lastIndex
         PrimaryAction(if (last) "Let’s play" else "Next") { if (last) done() else page++ }
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-            if (!last) TextAction("Skip", onClick = done) else Spacer(Modifier.height(48.dp))
+            if (!last) ChipAction("Skip", onClick = done) else Spacer(Modifier.height(48.dp))
         }
     }
 }

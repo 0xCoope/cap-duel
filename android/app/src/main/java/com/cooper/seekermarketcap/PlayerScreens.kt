@@ -229,8 +229,15 @@ private fun standingStat(row: Standing, period: Period): String? = when {
         // Not yellow: the screen's one yellow action is the Daily Duel (or the leaderboard's tab).
         SecondaryAction("Challenge a friend", !controller.busy, onPaper = true, onClick = controller::openFriendFinder)
         // On Home only: on the leaderboard the rivals are already on screen.
-        if (players == null) TextAction("Pick a rival from the board", !controller.busy, Ink.mat) { controller.board(Period.All) }
-        TextAction("Send the app link instead", !controller.busy, Ink.mat) { shareInvite(context) }
+        // Chips, not underlined text (0.9.4): Dima asked for the small actions to look like buttons.
+        if (players == null) ChipRow {
+            ChipAction("From the board", CapGlyph.Trophy, !controller.busy, onPaper = true, modifier = Modifier.weight(1f)) {
+                controller.board(Period.All)
+            }
+            ChipAction("Send app link", CapGlyph.Share, !controller.busy, onPaper = true, modifier = Modifier.weight(1f)) {
+                shareInvite(context)
+            }
+        } else CenteredChip("Send the app link", CapGlyph.Share, !controller.busy, onPaper = true) { shareInvite(context) }
     }
 }
 
@@ -402,7 +409,7 @@ private fun standingStat(row: Standing, period: Period): String? = when {
                     }
                     // Privacy (0.9.1): a Seeker can show a nickname instead of their .skr, and switch back.
                     if (own && player.displayName?.endsWith(".skr") == true) {
-                        TextAction("Use a nickname instead", !controller.busy, Ink.mat) { controller.editName(true) }
+                        CenteredChip("Use a nickname instead", CapGlyph.Edit, !controller.busy, onPaper = true) { controller.editName(true) }
                     }
                     if (own && player.displayName?.endsWith(".skr") != true) {
                         if (player.skrHidden) Text("Your .skr is hidden from other players.", color = Ink.inkSoft,
@@ -416,7 +423,9 @@ private fun standingStat(row: Standing, period: Period): String? = when {
                             Text(it, style = MaterialTheme.typography.bodySmall, color = Ink.redInk,
                                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                         }
-                        if (player.displayName == null) TextAction("Type a name instead", !controller.busy, Ink.mat) { controller.editName(true) }
+                        if (player.displayName == null) CenteredChip("Type a name instead", CapGlyph.Edit, !controller.busy, onPaper = true) {
+                            controller.editName(true)
+                        }
                     }
                     if (!own) PrimaryAction("Challenge ${who(player.displayName, player.address)}", !controller.busy) {
                         controller.challengePlayer(Friend(player.address, player.displayName))
@@ -444,13 +453,6 @@ private fun standingStat(row: Standing, period: Period): String? = when {
                 }
             }
             item { BadgesPanel(player.badges) }
-            val sent = controller.sentChallenges
-            if (own && !sent.isNullOrEmpty()) {
-                item { Text("Challenges you sent", style = MaterialTheme.typography.headlineSmall, color = Ink.onMat) }
-                items(sent.take(5), key = { "c-" + it.code }) { challenge ->
-                    SentChallengeLine(challenge, !controller.busy) { controller.openChallenge(challenge.code) }
-                }
-            }
             if (own && controller.home?.active != null) item { PrimaryAction("Resume game", !controller.busy, onClick = { controller.play() }) }
             item { Text("Games", style = MaterialTheme.typography.headlineSmall, color = Ink.onMat) }
             if (history != null && history.games.isEmpty()) item {

@@ -119,11 +119,14 @@ export const sharesSql = `
   CREATE TABLE share_cards (game_id TEXT PRIMARY KEY REFERENCES games(id), address TEXT NOT NULL, image BLOB NOT NULL, created TEXT NOT NULL);
 `;
 
+// Same step as hosted/drizzle/0008_invite_declined.sql: "Decline" on a challenge sent by name (0.9.4).
+export const declinedSql = 'ALTER TABLE challenge_invites ADD COLUMN declined TEXT;';
+
 function migrate(db) {
-  const columns = () => new Set([...db.prepare('PRAGMA table_info(games)').all(), ...db.prepare('PRAGMA table_info(profiles)').all()]
-    .map(column => column.name));
+  const columns = () => new Set([...db.prepare('PRAGMA table_info(games)').all(), ...db.prepare('PRAGMA table_info(profiles)').all(),
+    ...db.prepare('PRAGMA table_info(challenge_invites)').all()].map(column => column.name));
   const tables = () => new Set(db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map(row => row.name));
-  for (const [column, sql] of [['mode', upgradeSql], ['kind', stageTwoSql], ['challenge_invites', invitesSql], ['badges', badgesSql], ['seeker_id', seekerIdSql], ['game_shares', sharesSql]]) {
+  for (const [column, sql] of [['mode', upgradeSql], ['kind', stageTwoSql], ['challenge_invites', invitesSql], ['badges', badgesSql], ['seeker_id', seekerIdSql], ['game_shares', sharesSql], ['declined', declinedSql]]) {
     if (columns().has(column) || tables().has(column)) continue;
     db.exec('BEGIN');
     try { db.exec(sql); db.exec('COMMIT'); }
