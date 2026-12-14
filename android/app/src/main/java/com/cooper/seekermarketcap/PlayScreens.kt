@@ -77,9 +77,15 @@ internal fun dailyStanding(daily: DailyInfo?): String? {
     }
 }
 
-@Composable internal fun HomeScreen(controller: GameSession) {
+@Composable internal fun HomeScreen(controller: GameSession, howTo: () -> Unit) {
     val home = controller.home
-    TopBar()
+    // The rules one tap from Home (0.9.3): a store review said they were hard to find. Same 48dp glyph button as Profile's gear.
+    TopBar {
+        IconButton(howTo, enabled = !controller.busy, modifier = Modifier.size(48.dp)
+            .semantics { contentDescription = "How to play" }) {
+            CapIcon(CapGlyph.Help, Modifier.size(24.dp), Ink.onMat)
+        }
+    }
     if (home == null) {
         // Until home lands, the fanned hand holds the screen; once it does, today's duel takes the top.
         FannedHand(starterHand)

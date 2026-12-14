@@ -158,6 +158,8 @@ private fun standingStat(row: Standing, period: Period): String? = when {
                     Period.Endless -> "Best Endless run ever: right answers in a row before the first miss."
                 })
             }
+            // How to challenge from here (0.9.3): the swords button on each row was never explained.
+            if (board != null && board.rows.any { it.address != controller.address }) item { DuelHint() }
             if (board != null) {
                 // Pin your own line only while it is not already in the loaded rows.
                 // Not on this board yet: say how to get on it instead of pinning "unranked, 0".
@@ -194,6 +196,18 @@ private fun standingStat(row: Standing, period: Period): String? = when {
     }
 }
 
+/** The swords from a row, drawn small beside one line saying what they do. Decorative: the text carries the meaning. */
+@Composable private fun DuelHint() {
+    Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Box(Modifier.size(30.dp).clip(RoundedCornerShape(8.dp)).border(1.5.dp, Ink.onMatSoft, RoundedCornerShape(8.dp)),
+            contentAlignment = Alignment.Center) {
+            CapIcon(CapGlyph.Arena, Modifier.size(16.dp), Ink.onMat)
+        }
+        Text("Tap the swords next to a player to challenge them.", style = MaterialTheme.typography.bodySmall, color = Ink.onMat)
+    }
+}
+
 /** Challenge a friend by .skr, or send them the app. [players] is the board's size; null on Home, where it is not known. */
 @Composable internal fun InvitePanel(players: Int?, controller: GameSession) {
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -203,7 +217,8 @@ private fun standingStat(row: Standing, period: Period): String? = when {
             FriendsArt()
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text("Bring a rival", style = MaterialTheme.typography.headlineSmall, color = Ink.ink)
-                val pitch = "Challenge a friend by their .skr name and see who reads the market better."
+                // Not only friends (0.9.3): a review asked to play "other Seekers", so name the board as the place to find one.
+                val pitch = "Challenge any Seeker by their .skr name, or pick a rival from the leaderboard."
                 Text(when {
                     players == null -> pitch
                     players <= 1 -> "The board is wide open. $pitch"
@@ -213,6 +228,8 @@ private fun standingStat(row: Standing, period: Period): String? = when {
         }
         // Not yellow: the screen's one yellow action is the Daily Duel (or the leaderboard's tab).
         SecondaryAction("Challenge a friend", !controller.busy, onPaper = true, onClick = controller::openFriendFinder)
+        // On Home only: on the leaderboard the rivals are already on screen.
+        if (players == null) TextAction("Pick a rival from the board", !controller.busy, Ink.mat) { controller.board(Period.All) }
         TextAction("Send the app link instead", !controller.busy, Ink.mat) { shareInvite(context) }
     }
 }

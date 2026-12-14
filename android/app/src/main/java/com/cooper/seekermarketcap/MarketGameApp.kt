@@ -109,7 +109,7 @@ private fun Modifier.mat() = drawBehind {
                     View.Board -> BoardScreen(c, Modifier.fillMaxSize())
                     View.Profile -> ProfileScreen(c, Modifier.fillMaxSize())
                     View.Settings -> ScrollPage { SettingsScreen(c, logout, howTo) }
-                    View.Home -> ScrollPage { HomeScreen(c) }
+                    View.Home -> ScrollPage { HomeScreen(c, howTo) }
                     View.Play -> key(c.game?.id, c.game?.index) { PlayScreen(c) }
                     View.Review -> ScrollPage { ReviewScreen(c) }
                     View.Challenge -> ScrollPage { ChallengeScreen(c) }

@@ -34,9 +34,11 @@ private val pages = listOf(
         "A right pick scores 100, plus up to 50 for speed. When the fuse runs out, the round scores zero."),
     IntroPage("A new Daily Duel\nevery day.",
         "The same five duels for every player, once a day. Keep your streak going and climb today’s board."),
+    IntroPage("Play any\nSeeker.",
+        "Challenge anyone by their .skr name, or tap the swords next to a player on the leaderboard. You both play the same five duels and see who read the market better."),
 )
 
-/** First-run walkthrough. Skippable, and reachable later from Profile. */
+/** First-run walkthrough. Skippable, and reachable later from the ? on Home and from Settings. */
 @Composable internal fun Onboarding(done: () -> Unit) {
     var page by rememberSaveable { mutableIntStateOf(0) }
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 20.dp, vertical = 8.dp)) {
@@ -52,7 +54,8 @@ private val pages = listOf(
                     when (index) {
                         0 -> DuelPicture()
                         1 -> FusePicture()
-                        else -> DailyPicture()
+                        2 -> DailyPicture()
+                        else -> FriendsArt(Modifier.size(206.dp, 180.dp))
                     }
                 }
                 Title(pages[index].title)
