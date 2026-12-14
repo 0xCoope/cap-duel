@@ -33,7 +33,7 @@ def frame(capture, title, subtitle, bg):
     d.text((W / 2, 150), title, font=font(78), fill=(242, 242, 240), anchor='ms')
     d.text((W / 2, 222), subtitle, font=font(38, 600, False), fill=(255, 212, 0), anchor='ms')
     sc = Image.open(capture).convert('RGB')
-    sc = sc.crop((0, 80, 1080, sc.size[1] - 40))
+    sc = sc.crop((0, 100, 1080, sc.size[1] - 40))  # 100, not 80: the status bar's glyphs reach below 80px
     h = H - 300 - 40
     w = round(sc.size[0] * h / sc.size[1])
     sc = sc.resize((w, h), Image.LANCZOS).convert('RGBA')
