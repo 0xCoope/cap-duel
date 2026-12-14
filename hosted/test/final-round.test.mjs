@@ -87,6 +87,36 @@ for (const [name, api] of [['hosted', hosted], ['local', local]]) {
     assert.deepEqual([slow.answers[1].selectedId, slow.answers[1].correct, slow.answers[1].timedOut, slow.score], [null, false, true, 1]);
   });
 
+  // 0.9.6: the result card of a mode that does not count for the week prints the best game in that mode and the
+  // accuracy, in place of a week's rank and points that such a game never moves.
+  test(`${name}: a finished Free play or Meme only game brings the best in its mode and the accuracy`, async t => {
+    const {db, clock, start, finish} = setup(t, api, ['wA']);
+    const first = await finish(await start('wA', {mode:'free'}), 'wA', [true,true,false,false,false]);
+    assert.equal(first.phase, 'result');
+    assert.deepEqual(json(first.record), {best:first.points, accuracy:40});
+    const second = await finish(await start('wA', {mode:'free'}), 'wA', [true,true,true,true,true]);
+    assert.ok(second.points > first.points);
+    assert.deepEqual(json(second.record), {best:second.points, accuracy:70});
+    // a weaker game after it keeps the best
+    const third = await finish(await start('wA', {mode:'free'}), 'wA', [false,false,false,false,true]);
+    assert.deepEqual(json(third.record), {best:second.points, accuracy:(2 + 5 + 1) * 20 / 3});
+    // Meme only keeps its own best; the accuracy is over every five-round game
+    const meme = await finish(await start('wA', {mode:'free', kind:'meme'}), 'wA', [true,false,false,false,false]);
+    assert.deepEqual(json(meme.record), {best:meme.points, accuracy:(2 + 5 + 1 + 1) * 20 / 4});
+    // the Daily Duel and Endless keep their own cards: the week's standing, the best run
+    const daily = await finish(await start('wA', {mode:'daily'}), 'wA', [true,true,true,true,true]);
+    assert.equal(daily.record, null);
+    assert.ok(daily.weekly);
+    let endless = await start('wA', {mode:'free', kind:'endless'});
+    endless = await finish(endless, 'wA', [false]);
+    assert.equal(endless.phase, 'result');
+    assert.equal(endless.record, null);
+    // a game still being played says nothing yet, and the profile carries both bests
+    const open = await start('wA', {mode:'free'});
+    assert.equal(open.record, undefined);
+    assert.deepEqual(json((await api.profile(db, 'wA', clock())).bestPoints), {classic:second.points, meme:meme.points});
+  });
+
   test(`${name}: another player's Daily Duel answers open only to those who finished that day's duel`, async t => {
     const s = setup(t, api, ['A','B','C','D']);
     const all = [true, true, true, true, true];

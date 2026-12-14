@@ -181,7 +181,8 @@ export const statsSql = `SELECT COUNT(*) FILTER(WHERE kind<>'endless') AS games,
   coalesce(SUM(meme_hits),0) AS memeHits, coalesce(SUM(quick),0) AS quick,
   coalesce(MAX(best_run),0) AS bestRun, COUNT(*) FILTER(WHERE kind='meme') AS memeGames,
   coalesce(MAX(score) FILTER(WHERE kind<>'endless'),0) AS bestScore,
-  COUNT(*) FILTER(WHERE kind<>'endless' AND run>0) AS photoFinishes, coalesce(SUM(tail_hits),0) AS tailHits
+  COUNT(*) FILTER(WHERE kind<>'endless' AND run>0) AS photoFinishes, coalesce(SUM(tail_hits),0) AS tailHits,
+  MAX(points) FILTER(WHERE mode='free' AND kind='classic') AS bestClassic, MAX(points) FILTER(WHERE mode='free' AND kind='meme') AS bestMeme
   FROM games WHERE address=? AND finished IS NOT NULL`;
 
 // Badges are worked out from the games each time, so there is nothing to keep in sync.
@@ -311,8 +312,15 @@ export function profileResponse(address, displayName, user, stats, now, extra = 
   return {address, displayName, currentStreak,
     bestStreak:Math.max(user.best_streak ?? 0, longestDailyRun(days, voids)), genesis:user.genesis===1, games:stats.games, points:stats.points,
     accuracy:stats.games ? stats.correct * 20 / stats.games : null, perfectGames:stats.perfectGames,
-    bestEndless:stats.bestEndless ?? null, badges, progress:badgeProgress(badges, stats, currentStreak), week};
+    bestEndless:stats.bestEndless ?? null, badges, progress:badgeProgress(badges, stats, currentStreak), week,
+    // 0.9.6: the most points in one Free play and one Meme only game, for the result card of those modes.
+    bestPoints:{classic:stats.bestClassic ?? null, meme:stats.bestMeme ?? null}};
 }
+
+// A finished Free play or Meme only game prints the player's best in that mode and their accuracy: neither counts
+// for the week, so the week's rank and points said nothing there (and read "0" right after a good game).
+export const recordFor = (game, player) => game.mode==='free' && game.kind!=='endless'
+  ? {best:player.bestPoints[game.kind ?? 'classic'] ?? null, accuracy:player.accuracy} : null;
 
 export function profile(db, address, now) {
   const user = db.prepare('SELECT * FROM profiles WHERE address=?').get(address);
@@ -431,7 +439,9 @@ function extrasFor(db,game,now) {
   }
   if (game.phase==='result') {
     extra.challengeCode = db.prepare('SELECT code FROM duel_challenges WHERE game_id=?').get(game.id)?.code ?? null;
-    extra.badges = profile(db,game.address,now).badges;
+    const player = profile(db,game.address,now);
+    extra.badges = player.badges;
+    extra.record = recordFor(game,player);
   }
   return extra;
 }

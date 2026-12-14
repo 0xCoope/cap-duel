@@ -1,7 +1,7 @@
 import { dayOf, nextOffset, ApiError } from '../../server/util.mjs';
 import { makePairs, seededRandom, snapshotKey, unavailable } from '../../server/markets.mjs';
 import { advance, answerMarks, dailyDaysSql, dailyDaysFrom, dailyGameSql, dailyPlayersSql, dailyLeaderSql, dailySummary, yesterdayKey, yesterdaySummary, dealFor, detailedAnswers, emptyStanding,
-  finishesGame, gameResponse, gameRules, judge, period, podiumSql, profileResponse, rivalSql, badgeChecks, badgeFactsFor, showcaseFrom, showcaseSql, statsSql,
+  finishesGame, gameResponse, gameRules, judge, period, podiumSql, profileResponse, recordFor, rivalSql, badgeChecks, badgeFactsFor, showcaseFrom, showcaseSql, statsSql,
   standingDue, boardSql, validChoice, validIndex, validKind, validMode,
   canReview, closeDailySql, closedDaily, dailyLocked, dailyOpen, finishedDailySql, freeLocked, openDaysFrom, staleDaily } from '../../server/game.mjs';
 import { challengeCode, incomingChallenges, rivalOf } from './challenges.mjs';
@@ -95,7 +95,7 @@ async function extrasFor(db, game, now) {
     game.challenge ? rivalOf(db,game.challenge,now).then(r => { extra.challenge = r; }) : null,
     game.phase==='result' ? db.prepare('SELECT code FROM duel_challenges WHERE game_id=?').bind(game.id).first()
       .then(r => { extra.challengeCode = r?.code ?? null; }) : null,
-    game.phase==='result' ? profile(db,game.address,now).then(p => { extra.badges = p.badges; }) : null,
+    game.phase==='result' ? profile(db,game.address,now).then(p => { extra.badges = p.badges; extra.record = recordFor(game,p); }) : null,
   ]);
   return extra;
 }
