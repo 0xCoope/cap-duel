@@ -114,10 +114,8 @@ const pointsGames = `kind<>'endless' AND (mode='daily' OR finished < '${DAILY_BO
 // One finished Daily Duel a wallet on the day's board; written the same everywhere so the index daily_rank applies.
 const dailyOf = "mode='daily' AND day=? AND finished IS NOT NULL";
 const periodFilters = {
-  // A week that starts on or after DAILY_BOARDS_FROM holds only Daily Duels (always classic games), so its
-  // filter names them outright and the small index daily_points answers it without reading every game.
-  // The "+" keeps the grouping from choosing an index sorted by wallet over the one that holds only this week.
-  week: [now => weekStart(now) >= DAILY_BOARDS_FROM ? "finished >= ? AND mode='daily'" : "finished >= ? AND " + pointsGames, weekStart, undefined, '+address'],
+  // Only for a week before DAILY_BOARDS_FROM: from then on the Week board is read from week_points (weekTotals).
+  week: ["finished >= ? AND " + pointsGames, weekStart],
   all: ["finished >= ? AND " + pointsGames, () => ''],
   day: [dailyOf, snapshotKey, undefined, undefined, true],
   yesterday: [dailyOf, now => yesterdayKey(now), undefined, undefined, true],
@@ -126,14 +124,33 @@ const periodFilters = {
   'meme-all': ["finished >= ? AND kind='meme'", () => '', 'MAX(points)'],
 };
 const genesisOnlySql = ' AND address IN (SELECT address FROM profiles WHERE genesis=1)';
-// Returns the ranking CTE, its first bound value and the matching COUNT filter.
-// genesisOnly keeps the Seeker Genesis Token holders and ranks them among themselves.
+// The Week board from DAILY_BOARDS_FROM on: each wallet's Daily Duel points of the week are kept in week_points
+// (see 0012_week_totals.sql), so a wallet's rank reads the rows ahead of it and a page reads the week's wallets,
+// not every Daily Duel of the week. Same columns and binds as the boards worked out from the games.
+function weekTotals(now, genesisOnly) {
+  const only = genesisOnly ? genesisOnlySql : '';
+  return {start:weekStart(now).slice(0,10),
+    sql:`WITH ranks AS (
+  SELECT address, points, correct, games, RANK() OVER(ORDER BY points DESC) AS rank FROM week_points WHERE week=?${only}
+)`,
+    standing:`SELECT r.address, r.points, r.correct, r.games,
+  1 + (SELECT COUNT(*) FROM week_points WHERE week=? AND points > r.points${only}) AS rank,
+  n.label AS displayName, coalesce(p.genesis,0) AS genesis
+  FROM (SELECT address, points, correct, games FROM week_points WHERE week=?${only} AND address=?) r
+  ${nameJoinSql} LEFT JOIN profiles p ON p.address=r.address`,
+    count:`SELECT COUNT(*) AS n FROM week_points WHERE week=?${only}`};
+}
+// Returns the ranking CTE (sql), one wallet's row on the board (standing), the number of wallets on it (count)
+// and the value they start from. genesisOnly keeps the Seeker Genesis Token holders and ranks them among themselves.
+// Binds: sql and count take start; standing takes start twice, the address, then the time in ms.
 export function period(name, now, genesisOnly = false) {
   const entry = periodFilters[name];
   if (!entry) throw new ApiError(400,'invalid_period','Unknown leaderboard period.');
-  const filter = (typeof entry[0] === 'function' ? entry[0](now) : entry[0]) + (genesisOnly ? genesisOnlySql : '');
-  // standing: one wallet's row on the board. Binds: the period's start twice, the address, then the time in ms.
-  return {sql:rankedSql(filter, entry[2], entry[3]), standing:standingOf(filter, entry[2], entry[3], entry[4]), filter, start:entry[1](now)};
+  if (name === 'week' && weekStart(now) >= DAILY_BOARDS_FROM) return weekTotals(now, genesisOnly);
+  const filter = entry[0] + (genesisOnly ? genesisOnlySql : '');
+  // A day's board without the Genesis filter has its player count kept in daily_counts.
+  const count = entry[4] && !genesisOnly ? dailyPlayersSql : 'SELECT COUNT(DISTINCT address) AS n FROM games WHERE ' + filter;
+  return {sql:rankedSql(filter, entry[2], entry[3]), standing:standingOf(filter, entry[2], entry[3], entry[4]), count, start:entry[1](now)};
 }
 export const emptyStanding = (address, displayName) => ({address,displayName,genesis:0,rank:null,points:0,correct:0,games:0});
 
@@ -144,10 +161,10 @@ export function weekly(db, address, now, name='week', genesisOnly=false) {
 }
 
 export function leaderboard(db, address, name, now, {offset,limit}, genesisOnly=false) {
-  const {sql,filter,start} = period(name,now,genesisOnly);
+  const {sql,count,start} = period(name,now,genesisOnly);
   const rows = db.prepare(boardSql(sql)).all(start,limit,offset,Date.parse(now))
     .map(row => ({...row, badges:profile(db,row.address,now).badges}));
-  const total = db.prepare('SELECT COUNT(DISTINCT address) AS n FROM games WHERE ' + filter).get(start).n;
+  const total = db.prepare(count).get(start).n;
   return {rows, own:weekly(db,address,now,name,genesisOnly), total, nextOffset:nextOffset(offset,limit,total)};
 }
 
@@ -181,14 +198,28 @@ const placedSql = size => `SELECT 1 FROM games g WHERE g.address=?1 AND g.mode='
     AND (SELECT COUNT(*) FROM (SELECT 1 FROM games o WHERE o.mode='daily' AND o.day=g.day AND o.finished IS NOT NULL AND o.points>g.points LIMIT ${size})) < ${size}`;
 // A Daily Duel podium: three or more players that day.
 export const podiumSql = placedSql(3) + ' LIMIT 1';
-// The 0.9.5 badges that need other tables, in one query: a Daily Duel top ten (ten or more players),
-// anything shared, a challenge sent by name, and a challenge from someone else played.
-export const badgeFactsSql = `SELECT
-  EXISTS(${placedSql(10)}) AS topTen,
-  (EXISTS(SELECT 1 FROM game_shares WHERE address=?1) OR EXISTS(SELECT 1 FROM duel_challenges WHERE address=?1)) AS shared,
-  EXISTS(SELECT 1 FROM challenge_invites WHERE from_address=?1) AS challenged,
-  EXISTS(SELECT 1 FROM games g JOIN duel_challenges c ON c.code=g.challenge
-    WHERE g.address=?1 AND g.finished IS NOT NULL AND c.address<>?1) AS tookChallenge`;
+// The 0.9.5 badges that need other tables: a Daily Duel top ten (ten or more players), anything shared,
+// a challenge sent by name, and a challenge from someone else played.
+const factParts = {
+  topTen:`EXISTS(${placedSql(10)})`,
+  shared:'(EXISTS(SELECT 1 FROM game_shares WHERE address=?1) OR EXISTS(SELECT 1 FROM duel_challenges WHERE address=?1))',
+  challenged:'EXISTS(SELECT 1 FROM challenge_invites WHERE from_address=?1)',
+  tookChallenge:`EXISTS(SELECT 1 FROM games g JOIN duel_challenges c ON c.code=g.challenge
+    WHERE g.address=?1 AND g.finished IS NOT NULL AND c.address<>?1)`};
+// A badge once held is kept whatever happens later (see badgesFrom), so nothing is looked up for it again:
+// the home screen works the profile out on every open, and these look-ups were a good part of what it read.
+/** The badge look-ups a profile still needs. */
+export function badgeChecks(user) {
+  const held = savedBadges(user);
+  return {podium:!held.has('podium'), rival:!held.has('rival'), topTen:!held.has('top_ten'), shared:!held.has('show_off'),
+    challenged:!held.has('challenger'), tookChallenge:!held.has('game_on')};
+}
+/** One query for the facts still needed, as [sql, ...values to bind]; null when a player holds all four badges. */
+export function badgeFactsFor(checks, address, now) {
+  const need = Object.keys(factParts).filter(key => checks[key]);
+  if (!need.length) return null;
+  return ['SELECT ' + need.map(key => `${factParts[key]} AS ${key}`).join(', '), address, ...(checks.topTen ? [openDaysFrom(now)] : [])];
+}
 // Won a challenge: beat the friend who sent it, or a friend who took yours.
 // Each half starts from the player's own rows (the challenges they played, the challenges they made:
 // a challenge is always made from its owner's game), so it never walks the whole games table.
@@ -196,6 +227,12 @@ export const rivalSql = `SELECT 1 WHERE EXISTS(SELECT 1 FROM games f JOIN duel_c
     WHERE f.address=?1 AND f.challenge IS NOT NULL AND f.finished IS NOT NULL AND f.points>o.points)
   OR EXISTS(SELECT 1 FROM duel_challenges c JOIN games o ON o.id=c.game_id JOIN games f ON f.challenge=c.code
     WHERE c.address=?2 AND o.address=?2 AND f.challenge IS NOT NULL AND f.finished IS NOT NULL AND o.points>f.points)`;
+
+// Once earned, a badge stays (0.9.5): a Daily Duel podium or top ten can be overtaken later that day, and
+// nobody loses what the app already showed them. Seeker Genesis alone follows the wallet's current token.
+function savedBadges(user) {
+  try { return new Set(JSON.parse(user.badges ?? '[]')); } catch { return new Set(); }
+}
 
 export function longestDailyRun(days) {
   let best = 0, run = 0, last = null;
@@ -221,10 +258,6 @@ function earnedBadges(user, stats, {dailyDays = [], podium = false, rival = fals
 
 // Once earned, a badge stays (0.9.5): a Daily Duel podium or top ten can be overtaken later that day, and
 // nobody loses what the app already showed them. Seeker Genesis alone follows the wallet's current token.
-function savedBadges(user) {
-  try { return new Set(JSON.parse(user.badges ?? '[]')); } catch { return new Set(); }
-}
-
 export function badgesFrom(user, stats, extra = {}) {
   const earned = earnedBadges(user, stats, extra);
   const kept = savedBadges(user);
@@ -270,9 +303,11 @@ export function profileResponse(address, displayName, user, stats, now, extra = 
 export function profile(db, address, now) {
   const user = db.prepare('SELECT * FROM profiles WHERE address=?').get(address);
   if (!user) throw notFound();
+  const checks = badgeChecks(user), facts = badgeFactsFor(checks,address,now);
   const extra = {dailyDays:db.prepare(dailyDaysSql).all(address).map(r => r.day),
-    podium:!!db.prepare(podiumSql).get(address,openDaysFrom(now)), rival:!!db.prepare(rivalSql).get(address,address),
-    facts:db.prepare(badgeFactsSql).get(address,openDaysFrom(now))};
+    podium:checks.podium && !!db.prepare(podiumSql).get(address,openDaysFrom(now)),
+    rival:checks.rival && !!db.prepare(rivalSql).get(address,address),
+    facts:facts ? db.prepare(facts[0]).get(...facts.slice(1)) : {}};
   return profileResponse(address,publicName(db,address,now),user,db.prepare(statsSql).get(address),now,extra);
 }
 
@@ -331,7 +366,7 @@ export const yesterdayKey = now => snapshotKey(new Date(Date.parse(now) - 86_400
 // A wallet plays a day's Daily Duel once, so the board needs no totals: the index daily_rank is already in
 // board order, and the winner is its first row.
 export const dailyLeaderSql = (key, now) => [`SELECT g.address, n.label AS displayName, g.score AS correct,
-    (SELECT COUNT(*) FROM games WHERE mode='daily' AND day=?1 AND finished IS NOT NULL) AS players
+    (SELECT players FROM daily_counts WHERE day=?1) AS players
   FROM (SELECT address, score FROM games WHERE mode='daily' AND day=?1 AND finished IS NOT NULL ORDER BY points DESC, address LIMIT 1) g
   LEFT JOIN player_names n ON n.address=g.address AND (n.valid_until IS NULL OR n.valid_until>?2)`, key, Date.parse(now)];
 /** Null when nobody finished yesterday's duel; rank and score are null when this player skipped it. */
@@ -341,7 +376,8 @@ export function yesterdaySummary(key, standing, leader) {
   return {day:key, players:leader.players, best:leader.correct, bestName:leader.displayName ?? null, bestAddress:leader.address,
     rank:played ? standing.rank : null, score:played ? standing.correct : null};
 }
-export const dailyPlayersSql = "SELECT COUNT(DISTINCT address) AS n FROM games WHERE mode='daily' AND day=? AND finished IS NOT NULL";
+// How many players have finished a day's Daily Duel: kept in daily_counts, one row a day.
+export const dailyPlayersSql = "SELECT coalesce((SELECT players FROM daily_counts WHERE day=?),0) AS n";
 
 /** Right (true) or wrong (false) for each answered round, judged on the game's own snapshot. */
 export function answerMarks(game, coins) {

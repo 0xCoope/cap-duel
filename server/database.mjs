@@ -134,11 +134,63 @@ export const readBudgetSql = "CREATE INDEX daily_points ON games(finished, addre
 // Same step as hosted/drizzle/0011_daily_rank.sql: a day's Daily Duel board in board order, for ranks and the day's winner.
 export const dailyRankSql = "CREATE INDEX daily_rank ON games(day, points DESC, address, score) WHERE mode='daily' AND finished IS NOT NULL;";
 
+// Same steps as hosted/drizzle/0012_week_totals.sql: the week's points per wallet and the day's player count, kept by triggers.
+export const weekTotalsSql = `
+CREATE TABLE week_points (week TEXT NOT NULL, address TEXT NOT NULL, points INTEGER NOT NULL, correct INTEGER NOT NULL,
+  games INTEGER NOT NULL, PRIMARY KEY (week, address)) WITHOUT ROWID;
+CREATE INDEX week_board ON week_points(week, points DESC, address, correct, games);
+CREATE TABLE daily_counts (day TEXT PRIMARY KEY, players INTEGER NOT NULL) WITHOUT ROWID;
+INSERT INTO week_points(week,address,points,correct,games)
+  SELECT date(substr(CASE WHEN finished < '2026-12-15' THEN finished ELSE day END, 1, 10), 'weekday 0', '-6 days') AS week, address, SUM(points), SUM(score), COUNT(*) FROM games
+  WHERE mode='daily' AND finished IS NOT NULL GROUP BY week, address;
+INSERT INTO daily_counts(day,players) SELECT day, COUNT(*) FROM games WHERE mode='daily' AND finished IS NOT NULL GROUP BY day;
+CREATE INDEX open_games ON games(address, started) WHERE phase<>'result';
+CREATE TRIGGER daily_finished AFTER UPDATE OF finished, mode ON games
+WHEN NOT (OLD.mode='daily' AND OLD.finished IS NOT NULL) AND NEW.mode='daily' AND NEW.finished IS NOT NULL
+BEGIN
+  INSERT INTO week_points(week,address,points,correct,games) VALUES(date(substr(CASE WHEN NEW.finished < '2026-12-15' THEN NEW.finished ELSE NEW.day END, 1, 10), 'weekday 0', '-6 days'), NEW.address, NEW.points, NEW.score, 1)
+    ON CONFLICT(week,address) DO UPDATE SET points=points+excluded.points, correct=correct+excluded.correct, games=games+1;
+  INSERT INTO daily_counts(day,players) VALUES(NEW.day,1)
+    ON CONFLICT(day) DO UPDATE SET players=players+1;
+END;
+CREATE TRIGGER daily_inserted AFTER INSERT ON games
+WHEN NEW.mode='daily' AND NEW.finished IS NOT NULL
+BEGIN
+  INSERT INTO week_points(week,address,points,correct,games) VALUES(date(substr(CASE WHEN NEW.finished < '2026-12-15' THEN NEW.finished ELSE NEW.day END, 1, 10), 'weekday 0', '-6 days'), NEW.address, NEW.points, NEW.score, 1)
+    ON CONFLICT(week,address) DO UPDATE SET points=points+excluded.points, correct=correct+excluded.correct, games=games+1;
+  INSERT INTO daily_counts(day,players) VALUES(NEW.day,1)
+    ON CONFLICT(day) DO UPDATE SET players=players+1;
+END;
+CREATE TRIGGER daily_deleted AFTER DELETE ON games
+WHEN OLD.mode='daily' AND OLD.finished IS NOT NULL
+BEGIN
+  UPDATE week_points SET points=points-OLD.points, correct=correct-OLD.score, games=games-1
+    WHERE week=date(substr(CASE WHEN OLD.finished < '2026-12-15' THEN OLD.finished ELSE OLD.day END, 1, 10), 'weekday 0', '-6 days') AND address=OLD.address;
+  DELETE FROM week_points WHERE week=date(substr(CASE WHEN OLD.finished < '2026-12-15' THEN OLD.finished ELSE OLD.day END, 1, 10), 'weekday 0', '-6 days') AND address=OLD.address AND games<=0;
+  UPDATE daily_counts SET players=players-1 WHERE day=OLD.day;
+  DELETE FROM daily_counts WHERE day=OLD.day AND players<=0;
+END;
+CREATE TRIGGER daily_changed AFTER UPDATE OF points, score, address, day, finished, mode ON games
+WHEN OLD.mode='daily' AND OLD.finished IS NOT NULL AND (NEW.points<>OLD.points OR NEW.score<>OLD.score OR NEW.address<>OLD.address
+  OR NEW.day<>OLD.day OR NEW.finished IS NOT OLD.finished OR NEW.mode<>OLD.mode)
+BEGIN
+  UPDATE week_points SET points=points-OLD.points, correct=correct-OLD.score, games=games-1
+    WHERE week=date(substr(CASE WHEN OLD.finished < '2026-12-15' THEN OLD.finished ELSE OLD.day END, 1, 10), 'weekday 0', '-6 days') AND address=OLD.address;
+  DELETE FROM week_points WHERE week=date(substr(CASE WHEN OLD.finished < '2026-12-15' THEN OLD.finished ELSE OLD.day END, 1, 10), 'weekday 0', '-6 days') AND address=OLD.address AND games<=0;
+  UPDATE daily_counts SET players=players-1 WHERE day=OLD.day;
+  DELETE FROM daily_counts WHERE day=OLD.day AND players<=0;
+  INSERT INTO week_points(week,address,points,correct,games) SELECT date(substr(CASE WHEN NEW.finished < '2026-12-15' THEN NEW.finished ELSE NEW.day END, 1, 10), 'weekday 0', '-6 days'), NEW.address, NEW.points, NEW.score, 1 WHERE NEW.mode='daily' AND NEW.finished IS NOT NULL
+    ON CONFLICT(week,address) DO UPDATE SET points=points+excluded.points, correct=correct+excluded.correct, games=games+1;
+  INSERT INTO daily_counts(day,players) SELECT NEW.day,1 WHERE NEW.mode='daily' AND NEW.finished IS NOT NULL
+    ON CONFLICT(day) DO UPDATE SET players=players+1;
+END;
+`;
+
 function migrate(db) {
   const columns = () => new Set([...db.prepare('PRAGMA table_info(games)').all(), ...db.prepare('PRAGMA table_info(profiles)').all(),
     ...db.prepare('PRAGMA table_info(challenge_invites)').all()].map(column => column.name));
   const tables = () => new Set(db.prepare("SELECT name FROM sqlite_master WHERE type IN ('table','index')").all().map(row => row.name));
-  for (const [column, sql] of [['mode', upgradeSql], ['kind', stageTwoSql], ['challenge_invites', invitesSql], ['badges', badgesSql], ['seeker_id', seekerIdSql], ['game_shares', sharesSql], ['declined', declinedSql], ['avatar', avatarSql], ['daily_points', readBudgetSql], ['daily_rank', dailyRankSql]]) {
+  for (const [column, sql] of [['mode', upgradeSql], ['kind', stageTwoSql], ['challenge_invites', invitesSql], ['badges', badgesSql], ['seeker_id', seekerIdSql], ['game_shares', sharesSql], ['declined', declinedSql], ['avatar', avatarSql], ['daily_points', readBudgetSql], ['daily_rank', dailyRankSql], ['week_points', weekTotalsSql]]) {
     if (columns().has(column) || tables().has(column)) continue;
     db.exec('BEGIN');
     try { db.exec(sql); db.exec('COMMIT'); }

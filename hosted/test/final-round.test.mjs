@@ -2,7 +2,8 @@
 // unfinished is closed an hour after its day, and a podium is judged once the day is closed.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { openDB } from '../../server/database.mjs';
+import { readFileSync } from 'node:fs';
+import { openDB, weekTotalsSql } from '../../server/database.mjs';
 import { visit } from '../../server/auth.mjs';
 import { bandFor, normalizeSnapshotCoins, snapshotKey, ENDLESS_KNOWN_ROUNDS, KNOWN_VOLUME } from '../../server/markets.mjs';
 import * as local from '../../server/game.mjs';
@@ -195,6 +196,128 @@ for (const [name, api] of [['hosted', hosted], ['local', local]]) {
     // A badge someone already holds is never taken back, whatever the rule says now.
     s.sqlite.prepare('UPDATE profiles SET badges=? WHERE address=?').run('["first","podium"]', 'P02');
     assert.deepEqual(await badges('P02'), ['first', 'podium']);
+  });
+}
+
+test('the migration that goes to D1 is the one these tests run', () => {
+  const sql = text => text.split('\n').filter(line => !line.startsWith('--')).join('\n').trim();
+  assert.equal(sql(readFileSync(new URL('../drizzle/0012_week_totals.sql', import.meta.url), 'utf8')), sql(weekTotalsSql));
+});
+
+// What week_points and daily_counts must hold, worked out from the games themselves.
+const mondayOf = day => { const d = new Date(day.slice(0,10) + 'T00:00:00.000Z'); d.setUTCDate(d.getUTCDate() - (d.getUTCDay() + 6) % 7); return d.toISOString().slice(0,10); };
+function totalsFromGames(sqlite) {
+  const weeks = new Map(), days = new Map();
+  for (const g of sqlite.prepare("SELECT * FROM games WHERE mode='daily' AND finished IS NOT NULL").all()) {
+    const key = mondayOf(g.finished < '2026-12-15' ? g.finished : g.day) + ' ' + g.address;
+    const row = weeks.get(key) ?? {points:0, correct:0, games:0};
+    weeks.set(key, {points:row.points + g.points, correct:row.correct + g.score, games:row.games + 1});
+    days.set(g.day, (days.get(g.day) ?? 0) + 1);
+  }
+  return {weeks:[...weeks].sort().map(([key, row]) => [key, row.points, row.correct, row.games]), days:[...days].sort()};
+}
+const totalsKept = sqlite => ({
+  weeks:sqlite.prepare('SELECT week, address, points, correct, games FROM week_points ORDER BY week, address').all().map(r => [r.week + ' ' + r.address, r.points, r.correct, r.games]),
+  days:sqlite.prepare('SELECT day, players FROM daily_counts ORDER BY day').all().map(r => [r.day, r.players])});
+const totalsMatch = sqlite => assert.deepEqual(totalsKept(sqlite), totalsFromGames(sqlite));
+
+for (const [name, api] of [['hosted', hosted], ['local', local]]) {
+  test(`${name}: the week's points and the day's player count follow every change to a Daily Duel`, async t => {
+    const s = setup(t, api, ['A','B','C','D'], '2026-12-19T10:00:00.000Z');
+    const week = async (viewer, now = s.clock()) => {
+      const b = await api.leaderboard(s.db, viewer, 'week', now, page);
+      return {rows:b.rows.map(r => [r.address, r.rank, r.points, r.correct, r.games]), own:[b.own.rank, b.own.points], total:b.total};
+    };
+    const empty = {rows:[], own:[null, 0], total:0};
+    assert.deepEqual(await week('A'), empty);
+    // Saturday 19 Dec: A and B finish, C stops half way. Only finished duels count; free games never do.
+    const a1 = await s.finish(await s.start('A', {mode:'daily'}), 'A', [true, true, true, false, false]);
+    const b1 = await s.finish(await s.start('B', {mode:'daily'}), 'B', [true, false, false, false, false]);
+    let c1 = await s.play(await s.start('C', {mode:'daily'}), 'C');
+    await s.finish(await s.start('D'), 'D', [true, true, true, true, true]);
+    totalsMatch(s.sqlite);
+    assert.deepEqual(await week('C'), {rows:[['A', 1, a1.points, 3, 1], ['B', 2, b1.points, 1, 1]], own:[null, 0], total:2});
+    assert.equal((await api.home(s.db, 'A', s.clock())).daily.players, 2);
+    assert.deepEqual((await api.home(s.db, 'B', s.clock())).weekly.rank, 2);
+    // Among Seeker Genesis holders only B is on the board: first of one, and A has no place there.
+    s.sqlite.prepare("UPDATE profiles SET genesis=1 WHERE address IN ('B','D')").run();
+    const holders = await api.leaderboard(s.db, 'A', 'week', s.clock(), page, true);
+    assert.deepEqual([holders.rows.map(r => [r.address, r.rank]), holders.total, holders.own.rank], [[['B', 1]], 1, null]);
+    assert.equal((await api.leaderboard(s.db, 'B', 'week', s.clock(), page, true)).own.rank, 1);
+
+    // Sunday 20 Dec: A plays again; B starts late and finishes after midnight, inside the extra hour (the question
+    // left open has timed out by then). That duel belongs to Sunday's week, not to the week that has just begun,
+    // and it takes B past A.
+    s.state.now = '2026-12-20T23:50:00.000Z';
+    const a2 = await s.finish(await s.start('A', {mode:'daily'}), 'A', [true, false, false, false, false]);
+    let b2 = await s.play(await s.start('B', {mode:'daily'}), 'B');
+    s.state.now = '2026-12-21T00:20:00.000Z';
+    b2 = await s.finish(b2, 'B', [true, true, true, true]);
+    assert.equal(b2.status, 'completed');
+    assert.deepEqual(b2.answers.map(x => x.timedOut), [false, true, false, false, false]);
+    assert.ok(b1.points + b2.points > a1.points + a2.points);
+    totalsMatch(s.sqlite);
+    assert.deepEqual(await week('A'), empty);                                  // Monday's board starts empty
+    assert.equal(b2.weekly.rank, null);                                        // and B's late Sunday duel is not on it
+    const sunday = await week('A', '2026-12-20T23:59:00.000Z');
+    assert.deepEqual(sunday.rows.map(r => [r[0], r[1], r[4]]), [['B', 1, 2], ['A', 2, 2]]);
+    assert.equal(sunday.rows[0][2], b1.points + b2.points);
+    assert.equal(sunday.rows[1][2], a1.points + a2.points);
+    assert.equal((await api.home(s.db, 'A', s.clock())).yesterday.players, 2);
+
+    // C's Saturday duel is closed on first touch (here on Monday) and still lands in its own day and week.
+    assert.equal((await api.getGame(s.db, c1.id, 'C', s.clock())).status, 'completed');
+    totalsMatch(s.sqlite);
+    assert.deepEqual((await week('C', '2026-12-20T23:59:00.000Z')).own, [3, c1.points]);
+    assert.equal(s.sqlite.prepare("SELECT players FROM daily_counts WHERE day='2026-12-19/pool-v2'").get().players, 3);
+
+    // Whatever else touches a finished duel keeps the totals true: a correction by hand, a wallet removed
+    // (how test wallets leave the database), a duel reopened, a finished duel inserted, another game mode.
+    const sql = text => { s.sqlite.prepare(text).run(); totalsMatch(s.sqlite); };
+    sql(`UPDATE games SET points=points+7, score=score+1 WHERE id='${a1.id}'`);
+    sql(`UPDATE games SET position=5 WHERE id='${a2.id}'`);
+    sql(`UPDATE games SET finished=NULL, phase='reveal' WHERE id='${b1.id}'`);
+    sql(`UPDATE games SET finished='2026-12-19T12:00:00.000Z', phase='result' WHERE id='${b1.id}'`);
+    sql(`UPDATE games SET mode='free' WHERE id='${b2.id}'`);
+    sql(`UPDATE games SET mode='daily' WHERE id='${b2.id}'`);
+    s.sqlite.prepare('DELETE FROM game_requests WHERE address=?').run('C');
+    sql(`DELETE FROM games WHERE address='C'`);
+    assert.equal(s.sqlite.prepare("SELECT COUNT(*) AS n FROM week_points WHERE address='C'").get().n, 0);
+    s.sqlite.prepare('INSERT INTO snapshots VALUES(?,?,?)').run('2026-12-13/pool-v2', '2026-12-13T00:05:00.000Z', '[]');
+    sql(`INSERT INTO games (id,address,day,started,finished,position,phase,pairs,answers,score,mode,points,kind)
+      VALUES('late','D','2026-12-13/pool-v2','2026-12-13T23:47:00.000Z','2026-12-14T00:06:00.000Z',5,'result','[]','[]',5,'daily',906,'classic')`);
+    // That last one is the duel the board already counts in the week of 14 Dec, where it was finished: it stays there.
+    assert.deepEqual(s.sqlite.prepare("SELECT week, points FROM week_points WHERE address='D'").all().map(r => [r.week, r.points]), [['2026-12-14', 906]]);
+    assert.deepEqual((await week('D', '2026-12-20T12:00:00.000Z')).own, [1, 906]);
+  });
+}
+
+for (const [name, api] of [['hosted', hosted], ['local', local]]) {
+  test(`${name}: a badge a player already holds is not looked up again`, async t => {
+    const s = setup(t, api, ['A','B']);
+    const asked = [];
+    const spy = {...s.db, prepare:(sql, ...rest) => { asked.push(sql); return s.db.prepare(sql, ...rest); }};
+    const lookups = async () => {
+      asked.length = 0;
+      const badges = (await api.profile(spy, 'A', s.clock())).badges.map(b => b.id ?? b);
+      const facts = asked.find(sql => / AS (topTen|shared|challenged|tookChallenge)\b/.test(sql)) ?? '';
+      return {badges, podium:asked.includes(local.podiumSql), rival:asked.includes(local.rivalSql),
+        facts:['topTen','shared','challenged','tookChallenge'].filter(key => facts.includes(` AS ${key}`))};
+    };
+    const hold = badges => s.sqlite.prepare('UPDATE profiles SET badges=? WHERE address=?').run(JSON.stringify(badges), 'A');
+
+    const fresh = await lookups();
+    assert.deepEqual([fresh.podium, fresh.rival, fresh.facts], [true, true, ['topTen','shared','challenged','tookChallenge']]);
+    // Half of them held: only the other half is asked for, and the held ones are still on the profile.
+    hold(['rival', 'top_ten', 'challenger']);
+    const half = await lookups();
+    assert.deepEqual([half.podium, half.rival, half.facts], [true, false, ['shared','tookChallenge']]);
+    for (const id of ['rival', 'top_ten', 'challenger']) assert.ok(half.badges.includes(id), id);
+    // All six held: none of the three look-ups runs.
+    hold(['podium', 'rival', 'top_ten', 'show_off', 'challenger', 'game_on']);
+    const all = await lookups();
+    assert.deepEqual([all.podium, all.rival, all.facts], [false, false, []]);
+    for (const id of ['podium', 'rival', 'top_ten', 'show_off', 'challenger', 'game_on']) assert.ok(all.badges.includes(id), id);
   });
 }
 

@@ -1,7 +1,7 @@
 import { dayOf, nextOffset, ApiError } from '../../server/util.mjs';
 import { makePairs, seededRandom, snapshotKey, unavailable } from '../../server/markets.mjs';
 import { advance, answerMarks, dailyDaysSql, dailyGameSql, dailyPlayersSql, dailyLeaderSql, dailySummary, yesterdayKey, yesterdaySummary, dealFor, detailedAnswers, emptyStanding,
-  finishesGame, gameResponse, gameRules, judge, period, podiumSql, profileResponse, rivalSql, badgeFactsSql, showcaseFrom, showcaseSql, statsSql,
+  finishesGame, gameResponse, gameRules, judge, period, podiumSql, profileResponse, rivalSql, badgeChecks, badgeFactsFor, showcaseFrom, showcaseSql, statsSql,
   standingDue, boardSql, validChoice, validIndex, validKind, validMode,
   canReview, closeDailySql, closedDaily, dailyLocked, dailyOpen, finishedDailySql, freeLocked, openDaysFrom, staleDaily } from '../../server/game.mjs';
 import { challengeCode, incomingChallenges, rivalOf } from './challenges.mjs';
@@ -19,10 +19,10 @@ export async function weekly(db, address, now, name='week', genesisOnly=false) {
 }
 
 export async function leaderboard(db, address, name, now, {offset,limit}, genesisOnly=false) {
-  const {sql,filter,start} = period(name,now,genesisOnly);
+  const {sql,count:countSql,start} = period(name,now,genesisOnly);
   const [page, count, own] = await Promise.all([
     db.prepare(boardSql(sql)).bind(start,limit,offset,Date.parse(now)).all(),
-    db.prepare('SELECT COUNT(DISTINCT address) AS n FROM games WHERE ' + filter).bind(start).first(),
+    db.prepare(countSql).bind(start).first(),
     weekly(db,address,now,name,genesisOnly)
   ]);
   return {rows:await withBadges(db,page.results,now),own,total:count.n,nextOffset:nextOffset(offset,limit,count.n)};
@@ -41,16 +41,20 @@ async function withBadges(db, rows, now) {
 }
 
 export async function profile(db, address, now) {
-  const [user, named, stats, days, podium, rival, facts] = await Promise.all([
+  const [user, named, stats, days] = await Promise.all([
     db.prepare('SELECT * FROM profiles WHERE address=?').bind(address).first(),
     db.prepare('SELECT label FROM player_names WHERE address=? AND (valid_until IS NULL OR valid_until>?)').bind(address,Date.parse(now)).first(),
     db.prepare(statsSql).bind(address).first(),
     db.prepare(dailyDaysSql).bind(address).all(),
-    db.prepare(podiumSql).bind(address,openDaysFrom(now)).first(),
-    db.prepare(rivalSql).bind(address,address).first(),
-    db.prepare(badgeFactsSql).bind(address,openDaysFrom(now)).first(),
   ]);
   if (!user) throw notFound();
+  // Only the badges the player does not hold yet are looked up (see badgeChecks).
+  const checks = badgeChecks(user), factsSql = badgeFactsFor(checks,address,now);
+  const [podium, rival, facts] = await Promise.all([
+    checks.podium ? db.prepare(podiumSql).bind(address,openDaysFrom(now)).first() : null,
+    checks.rival ? db.prepare(rivalSql).bind(address,address).first() : null,
+    factsSql ? db.prepare(factsSql[0]).bind(...factsSql.slice(1)).first() : null,
+  ]);
   const response = profileResponse(address,named?.label ?? null,user,stats,now,
     {dailyDays:days.results.map(r=>r.day), podium:!!podium, rival:!!rival, facts:facts ?? {}});
   const badges = JSON.stringify(response.badges);

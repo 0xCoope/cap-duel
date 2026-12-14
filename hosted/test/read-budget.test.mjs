@@ -54,8 +54,8 @@ function setup(t) {
     const bigger = cap.get(left.id) > cap.get(other.id) ? left.id : other.id;
     return right ? bigger : (bigger === left.id ? other.id : left.id);
   };
-  // The standing query is the only one that counts the wallets ahead with HAVING.
-  const standings = () => prepared.filter(sql => sql.includes('HAVING')).length;
+  // The week's standing is the only query that counts the wallets ahead in week_points.
+  const standings = () => prepared.filter(sql => sql.includes('FROM week_points WHERE week=? AND points > r.points')).length;
   return {sqlite, db:base, call, pick, standings, prepared};
 }
 
