@@ -4,7 +4,7 @@ import { advance, answerMarks, dailyDaysSql, dailyDaysFrom, dailyGameSql, dailyP
   finishesGame, gameResponse, gameRules, judge, period, podiumSql, profileResponse, recordFor, rivalSql, badgeChecks, badgeFactsFor, showcaseFrom, showcaseSql, statsSql,
   standingDue, boardSql, validChoice, validIndex, validKind, validMode,
   canReview, closeDailySql, closedDaily, dailyLocked, dailyOpen, finishedDailySql, freeLocked, openDaysFrom, staleDaily,
-  dailyPairsSql, demoDuel, latestSnapshotSql } from '../../server/game.mjs';
+  dailyPairsSql, demoDuel, latestSnapshotSql, staleDailiesArgs, staleDailiesSql } from '../../server/game.mjs';
 import { challengeCode, incomingChallenges, rivalOf } from './challenges.mjs';
 
 const notFound = () => new ApiError(404, 'not_found', 'Not found.');
@@ -76,11 +76,23 @@ async function ownGame(db,id,address) {
   return row;
 }
 
-// A Daily Duel left unfinished past its deadline (see dailyDeadline) is closed the first time it is touched.
+// A Daily Duel left unfinished past its deadline (see dailyDeadline) is closed by the cron within minutes of
+// it (closeStaleDailies), or before that the first time it is touched. The close takes the game as it was
+// read (closeDailySql): when an answer landed in between it changes nothing and is tried again on the new row.
 async function settled(db, game, now) {
-  if (!game || !staleDaily(game, now)) return game;
-  await db.prepare(closeDailySql).bind(...closedDaily(game)).run();
-  return db.prepare('SELECT * FROM games WHERE id=?').bind(game.id).first();
+  for (let tries = 0; game && staleDaily(game, now) && tries < 6; tries++) {
+    await db.prepare(closeDailySql).bind(...closedDaily(game)).run();
+    game = await db.prepare('SELECT * FROM games WHERE id=?').bind(game.id).first();
+  }
+  return game;
+}
+// The cron, in the hour after the deadline: every Daily Duel left unfinished is closed, so the day's board and
+// the week's totals are final by 01:15 UTC. Left to the first touch, a duel abandoned on Sunday changed last
+// week's board whenever its player next opened the app. Reads the unfinished games only (index open_games).
+export async function closeStaleDailies(db, now) {
+  const {results} = await db.prepare(staleDailiesSql).bind(...staleDailiesArgs(now)).all();
+  for (const game of results) await settled(db, game, now);
+  return results.length;
 }
 
 async function snapshot(db, game) {

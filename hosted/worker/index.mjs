@@ -2,7 +2,7 @@ import {landingPage,privacyPage,termsPage,iconResponse} from './site.mjs';
 import {OG_JPG} from './og.mjs';
 import {ApiError, pagination} from '../../server/util.mjs';
 import {authenticate, session, newChallenge, visit, logout, updateName, refreshNames, refreshGenesis} from './identity.mjs';
-import {demo, home, getGame, startGame, nextQuestion, answerGame, review, profile, ownProfile, leaderboard, history} from './game.mjs';
+import {closeStaleDailies, demo, home, getGame, startGame, nextQuestion, answerGame, review, profile, ownProfile, leaderboard, history} from './game.mjs';
 import {keepMarket, marketSource} from './markets.mjs';
 import {cutover} from './cutover.mjs';
 import {challengePage, challengeView, createChallenge, declineChallenge, friendFor, inbox, inviteFriend, myChallenges} from './challenges.mjs';
@@ -176,6 +176,12 @@ export default {
   // The second cron (every 15 minutes) takes it if it is still missing and finishes its card hints (keepMarket).
   async scheduled(event,env,ctx) {
     if (event.cron === HINTS_CRON) {
+      // The hour after the Daily Duel's deadline (01:00 UTC): close the duels left unfinished.
+      if (new Date(clock()).getUTCHours() === 1) {
+        ctx.waitUntil(closeStaleDailies(primary(env.DB),clock())
+          .then(closed => { if (closed) console.log('Daily Duels closed at the deadline:',closed); })
+          .catch(error => console.warn('Closing Daily Duels failed:',error.code ?? error.message)));
+      }
       ctx.waitUntil(keepMarket(primary(env.DB),env,clock)
         .then(({day, added, taken}) => { if (added || taken) console.log(taken ? 'CoinGecko snapshot taken for' : 'Card hints added for',day); })
         .catch(error => console.warn('Market upkeep failed:',error.code ?? error.message)));

@@ -30,15 +30,27 @@ export const DAILY_GRACE_MS = 3_600_000;
 export const dailyDeadline = day => new Date(Date.parse(day.slice(0,10) + 'T00:00:00.000Z') + 86_400_000 + DAILY_GRACE_MS).toISOString();
 /** A Daily Duel whose day can still be finished by someone. */
 export const dailyOpen = (game, now) => game.mode === 'daily' && now < dailyDeadline(game.day);
-export const staleDaily = (game, now) => game.mode === 'daily' && !game.finished && now >= dailyDeadline(game.day);
+// The deadline came with the server of 14 Dec 2026 and holds for the Daily Duels dealt from the next UTC day
+// on. A duel begun before that can be finished whenever, as it could on the day it was started.
+export const DAILY_DEADLINE_FROM = '2026-12-15';
+export const staleDaily = (game, now) => game.mode === 'daily' && !game.finished && game.day >= DAILY_DEADLINE_FROM &&
+  now >= dailyDeadline(game.day);
 /** The first UTC day whose Daily Duel is still open; every day before it is closed. Compares with games.day. */
 export const openDaysFrom = now => dayOf(new Date(Date.parse(now) - DAILY_GRACE_MS).toISOString());
 // Closes a stale Daily Duel: nulls for the rounds left, no run to carry, finished at its deadline.
-export const closeDailySql = "UPDATE games SET phase='result', position=5, answers=?, timings=?, finished=?, run=0 WHERE id=? AND finished IS NULL";
+// It closes the game as it was read: when an answer was written in between (one sent at 00:59:59.9 against a
+// close at 01:00:00.0) the statement changes nothing and the close is worked out again from the new row.
+// Without that guard the score counted an answer the closed game no longer listed.
+export const closeDailySql = `UPDATE games SET phase='result', position=5, answers=?, timings=?, finished=?, run=0
+  WHERE id=? AND finished IS NULL AND json_array_length(answers)=?`;
 export function closedDaily(game) {
   const pad = list => [...list, null, null, null, null, null].slice(0, 5);
-  return [JSON.stringify(pad(JSON.parse(game.answers))), JSON.stringify(pad(JSON.parse(game.timings ?? '[]'))), dailyDeadline(game.day), game.id];
+  const answers = JSON.parse(game.answers);
+  return [JSON.stringify(pad(answers)), JSON.stringify(pad(JSON.parse(game.timings ?? '[]'))), dailyDeadline(game.day), game.id, answers.length];
 }
+/** The unfinished Daily Duels past their deadline at `now`: what the cron closes (hosted closeStaleDailies). */
+export const staleDailiesSql = "SELECT * FROM games WHERE phase<>'result' AND mode='daily' AND day>=? AND day<?";
+export const staleDailiesArgs = now => [DAILY_DEADLINE_FROM, openDaysFrom(now)];
 export const finishedDailySql = "SELECT 1 FROM games WHERE address=? AND mode='daily' AND day=? AND finished IS NOT NULL";
 export const dailyLocked = (game, now) => new ApiError(403, 'review_locked', game.day === snapshotKey(now)
   ? 'Play today’s Daily Duel to unlock this review.' : 'This review opens at 01:00 UTC.');
@@ -441,11 +453,20 @@ function ownGame(db,id,address) {
   return game;
 }
 
-// A Daily Duel left unfinished past its deadline is closed the first time it is touched.
+// A Daily Duel left unfinished past its deadline is closed the first time it is touched (on the hosted server
+// the cron closes it within minutes of the deadline). Tried again while an answer keeps landing in between.
 function settled(db,game,now) {
-  if (!game || !staleDaily(game,now)) return game;
-  db.prepare(closeDailySql).run(...closedDaily(game));
-  return db.prepare('SELECT * FROM games WHERE id=?').get(game.id);
+  for (let tries=0; game && staleDaily(game,now) && tries<6; tries++) {
+    db.prepare(closeDailySql).run(...closedDaily(game));
+    game=db.prepare('SELECT * FROM games WHERE id=?').get(game.id);
+  }
+  return game;
+}
+/** Closes every Daily Duel past its deadline; returns how many there were. */
+export function closeStaleDailies(db,now) {
+  const stale=db.prepare(staleDailiesSql).all(...staleDailiesArgs(now));
+  for (const game of stale) settled(db,game,now);
+  return stale.length;
 }
 
 function active(db,address,now) {
@@ -538,7 +559,13 @@ export async function startGame(db,markets,address,requestId,clock,requestedMode
   // A request replays its game; an unfinished game resumes; today's Daily Duel is played once.
   function existing() {
     const earlier=priorRequest();
-    if (earlier) return settled(db,ownGame(db,earlier.game_id,address),clock());
+    if (earlier) {
+      const game=ownGame(db,earlier.game_id,address);
+      if (!staleDaily(game,clock())) return game;
+      // The request's game is a Daily Duel past its deadline: close it, free this request and go on to a new game.
+      settled(db,game,clock());
+      db.prepare('DELETE FROM game_requests WHERE address=? AND request_key=?').run(address,requestId);
+    }
     const open=active(db,address,clock()) ?? (mode==='daily' ? db.prepare(dailyGameSql).get(address,snapshotKey(clock())) : null);
     if (open) {
       db.prepare('INSERT INTO game_requests VALUES(?,?,?)').run(address,requestId,open.id);
@@ -587,8 +614,10 @@ export function validChoice(tokenId) {
 export function answerGame(db,id,address,{index,tokenId},now) {
   validIndex(index);
   validChoice(tokenId);
+  // Closing a Daily Duel past its deadline is kept even when the request itself is refused below.
+  transaction(db,()=>settled(db,ownGame(db,id,address),now));
   return transaction(db,()=>{
-    const game=settled(db,ownGame(db,id,address),now);
+    const game=ownGame(db,id,address);
     const answers=JSON.parse(game.answers);
     if (index<=answers.length) return viewGame(db,game,now);
     if (game.phase!=='question' || game.position!==index) throw new ApiError(409,'unexpected_question','Refresh the current question.');
@@ -617,8 +646,9 @@ export function advance(game, coins, now) {
 
 export function nextQuestion(db,id,address,index,now) {
   validIndex(index);
+  transaction(db,()=>settled(db,ownGame(db,id,address),now));
   return transaction(db,()=>{
-    const game=settled(db,ownGame(db,id,address),now);
+    const game=ownGame(db,id,address);
     if (index<game.position || game.phase==='result') return viewGame(db,game,now);
     if (game.position!==index || game.phase!=='reveal') throw new ApiError(409,'unexpected_question','Answer the current question first.');
     const {pairs,finished}=advance(game,()=>[...snapshotCoins(db,game).coins.values()],now);

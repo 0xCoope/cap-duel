@@ -10,6 +10,9 @@ import * as local from '../../server/game.mjs';
 import * as hosted from '../worker/game.mjs';
 import { d1 } from './d1-fixture.mjs';
 
+globalThis.__CAP_DUEL_MAINTENANCE__ = false;   // wrangler's "define" in production
+const worker = (await import('../worker/index.mjs')).default;
+
 const json = value => JSON.parse(JSON.stringify(value));
 const same = (a,b) => assert.deepEqual(json(a),json(b));
 const page = {offset:0, limit:25};
@@ -261,6 +264,82 @@ for (const [name, api] of [['hosted', hosted], ['local', local]]) {
     assert.equal((await api.getGame(s2.db, freeGame.id, 'F', s2.clock())).status, 'active');
   });
 
+  test(`${name}: the deadline holds for the duels dealt from 15 Dec 2026; one begun before it can be finished whenever`, async t => {
+    const s = setup(t, api, ['A','B'], '2026-12-14T20:00:00.000Z');
+    // A starts the duel of 14 Dec, under that day's rules, and stops after two rounds.
+    let a = await s.play(await s.play(await s.start('A', {mode:'daily'}), 'A'), 'A');
+    // Days later it is still A's game: nothing closes it, the home screen offers it, and it is played to the end.
+    s.state.now = '2026-12-18T09:00:00.000Z';
+    assert.equal(await api.closeStaleDailies(s.db, s.clock()), 0);
+    assert.equal((await api.home(s.db, 'A', s.clock())).activeGame.id, a.id);
+    a = await api.getGame(s.db, a.id, 'A', s.clock());
+    assert.deepEqual([a.status, a.index, a.score], ['active', 3, 2]);
+    a = await s.finish(a, 'A', [true, true, true]);                       // the question left open has timed out; the last two count
+    assert.deepEqual([a.status, a.score, a.finishedAt], ['completed', 4, '2026-12-18T09:00:00.000Z']);
+    assert.deepEqual(a.answers.map(x => [x.correct, x.timedOut]), [[true,false], [true,false], [false,true], [true,false], [true,false]]);
+    totalsMatch(s.sqlite);
+    // B starts the duel of 15 Dec, the first under the deadline, and stops: it is closed an hour after its day.
+    s.state.now = '2026-12-15T20:00:00.000Z';
+    const b = await s.play(await s.start('B', {mode:'daily'}), 'B');
+    s.state.now = '2026-12-16T00:59:59.999Z';
+    assert.equal((await api.getGame(s.db, b.id, 'B', s.clock())).status, 'active');
+    s.state.now = '2026-12-16T01:00:00.000Z';
+    const closed = await api.getGame(s.db, b.id, 'B', s.clock());
+    assert.deepEqual([closed.status, closed.score, closed.finishedAt], ['completed', 1, '2026-12-16T01:00:00.000Z']);
+  });
+
+  test(`${name}: the cron closes the Daily Duels left unfinished, so a closed week no longer changes when their players come back`, async t => {
+    const s = setup(t, api, ['A','B','C','D'], '2026-12-20T10:00:00.000Z');   // a Sunday
+    const a = await s.finish(await s.start('A', {mode:'daily'}), 'A', [true, true, true, true]);
+    assert.equal(a.index, 5);                                                   // A stops on the last question
+    const b = await s.finish(await s.start('B', {mode:'daily'}), 'B', [true, false, false, false, false]);
+    await s.play(await s.start('C'), 'C');                                      // a free game left open never expires
+    s.state.now = '2026-12-21T00:30:00.000Z';
+    await s.play(await s.start('D', {mode:'daily'}), 'D');                      // Monday's duel, still open all day
+    const open = () => s.sqlite.prepare('SELECT COUNT(*) AS n FROM games WHERE finished IS NULL').get().n;
+    const sunday = () => s.sqlite.prepare("SELECT address, points, correct FROM week_points WHERE week='2026-12-14' ORDER BY address").all().map(r => [r.address, r.points, r.correct]);
+    // A second before the deadline nothing is closed.
+    s.state.now = '2026-12-21T00:59:59.999Z';
+    assert.equal(await api.closeStaleDailies(s.db, s.clock()), 0);
+    assert.deepEqual([open(), sunday()], [3, [['B', b.points, 1]]]);
+    // At 01:00 the cron closes A's duel: it is on Sunday's board and in last week's totals without A opening the app.
+    s.state.now = '2026-12-21T01:00:00.000Z';
+    assert.equal(await api.closeStaleDailies(s.db, s.clock()), 1);
+    assert.deepEqual({...s.sqlite.prepare('SELECT finished, phase, score, points FROM games WHERE id=?').get(a.id)},
+      {finished:'2026-12-21T01:00:00.000Z', phase:'result', score:4, points:a.points});
+    assert.deepEqual([open(), sunday()], [2, [['A', a.points, 4], ['B', b.points, 1]]]);
+    assert.equal(s.sqlite.prepare("SELECT players FROM daily_counts WHERE day='2026-12-20/pool-v2'").get().players, 2);
+    totalsMatch(s.sqlite);
+    assert.equal(await api.closeStaleDailies(s.db, s.clock()), 0);
+    // When A comes back on Wednesday nothing about last week moves.
+    s.state.now = '2026-12-23T12:00:00.000Z';
+    const before = sunday();
+    assert.equal((await api.home(s.db, 'A', s.clock())).activeGame, null);
+    assert.deepEqual(sunday(), before);
+  });
+
+  test(`${name}: an answer that is refused still closes a Daily Duel past its deadline, and a repeated start deals the new day`, async t => {
+    const s = setup(t, api, ['A','B','C']);
+    const a = await s.play(await s.start('A', {mode:'daily'}), 'A');
+    const b = await s.play(await s.start('B', {mode:'daily'}), 'B');
+    const c = await s.play(await s.start('C', {mode:'daily'}, 'same-tap'), 'C');
+    s.state.now = '2026-12-17T08:00:00.000Z';
+    const finished = id => s.sqlite.prepare('SELECT finished FROM games WHERE id=?').get(id).finished;
+    // An answer for a round the game never reached is refused; the duel is closed all the same. (The local
+    // server used to undo the close together with the refused request.)
+    await rejects(() => api.answerGame(s.db, a.id, 'A', {index:6, tokenId:null}, s.clock()), 'unexpected_question');
+    assert.equal(finished(a.id), '2026-12-17T01:00:00.000Z');
+    // A "next" for such a round gets the closed game.
+    assert.deepEqual([(await api.nextQuestion(s.db, b.id, 'B', 6, s.clock())).status, finished(b.id)], ['completed', '2026-12-17T01:00:00.000Z']);
+    // The start whose answer was lost is sent again with its request id a day later: yesterday's duel is closed
+    // and the request deals today's.
+    const fresh = await s.start('C', {mode:'daily'}, 'same-tap');
+    assert.notEqual(fresh.id, c.id);
+    assert.deepEqual([fresh.status, fresh.index, s.sqlite.prepare('SELECT day FROM games WHERE id=?').get(fresh.id).day], ['active', 1, '2026-12-17/pool-v2']);
+    assert.equal(finished(c.id), '2026-12-17T01:00:00.000Z');
+    same(await s.start('C', {mode:'daily'}, 'same-tap'), await api.getGame(s.db, fresh.id, 'C', s.clock()));
+  });
+
   test(`${name}: a podium and a top ten are judged once the day is closed, and need a right answer`, async t => {
     const wallets = Array.from({length:11}, (_, i) => 'P' + String(i).padStart(2, '0'));
     const s = setup(t, api, wallets);
@@ -308,6 +387,69 @@ test('over a hundred days no trial duel shows a token of that day\'s Daily Duel'
     const again = local.demoDuel({day, taken:day, coins:JSON.stringify(coins)}, stored);
     assert.ok(![again.left.id, again.right.id].includes(trial.left.id), day);
   }
+});
+
+test('an answer that lands while a stale Daily Duel is being closed stays in the closed game', async t => {
+  const s = setup(t, hosted, ['A']);
+  let a = await s.play(await s.start('A', {mode:'daily'}), 'A');
+  await s.answer(a, 'A');
+  s.state.now = '2026-12-17T00:59:58.000Z';
+  a = await hosted.nextQuestion(s.db, a.id, 'A', 2, s.clock());           // round three is asked two seconds before the deadline
+  assert.equal(a.index, 3);
+  // The answer leaves at 00:59:59.9. The same wallet's home request reads the game at 01:00:00.0, finds it past
+  // its deadline with two answers, and its close reaches the database after the answer was written.
+  let answering = async () => { s.state.now = '2026-12-17T00:59:59.900Z'; await s.answer(a, 'A'); };
+  const racing = new Proxy(s.db, {get(db, key) {
+    if (key !== 'prepare') return typeof db[key] === 'function' ? db[key].bind(db) : db[key];
+    return sql => {
+      const statement = db.prepare(sql);
+      if (sql !== local.closeDailySql) return statement;
+      return {bind:(...args) => ({run:async () => {
+        const first = answering; answering = null;
+        if (first) await first();
+        return statement.bind(...args).run();
+      }})};
+    };
+  }});
+  const home = await hosted.home(racing, 'A', '2026-12-17T01:00:00.000Z');
+  assert.equal(answering, null);                                          // the close was reached, and the answer got in before it
+  assert.equal(home.activeGame, null);
+  const closed = await hosted.getGame(s.db, a.id, 'A', '2026-12-17T01:00:00.000Z');
+  assert.deepEqual([closed.status, closed.score, closed.finishedAt], ['completed', 3, '2026-12-17T01:00:00.000Z']);
+  assert.deepEqual(closed.answers.map(x => [x.correct, x.timedOut]), [[true,false], [true,false], [true,false], [false,true], [false,true]]);
+  assert.equal(closed.points, closed.answers.reduce((sum, x) => sum + x.points, 0));
+  totalsMatch(s.sqlite);
+  // The statement itself: a close worked out from an older read of the game changes nothing.
+  const s2 = setup(t, local, ['B']);
+  const b = await s2.play(await s2.start('B', {mode:'daily'}), 'B');
+  const stale = s2.sqlite.prepare('SELECT * FROM games WHERE id=?').get(b.id);
+  await s2.answer(b, 'B');
+  assert.equal(s2.sqlite.prepare(local.closeDailySql).run(...local.closedDaily(stale)).changes, 0);
+  assert.equal(s2.sqlite.prepare(local.closeDailySql).run(...local.closedDaily(s2.sqlite.prepare('SELECT * FROM games WHERE id=?').get(b.id))).changes, 1);
+});
+
+test('the worker closes the unfinished Daily Duels in the hour after the deadline, and at no other hour', async t => {
+  const s = setup(t, hosted, ['A'], '2026-12-20T10:00:00.000Z');
+  const a = await s.play(await s.start('A', {mode:'daily'}), 'A');
+  // The day has its snapshot with whole hints, so the cron's market upkeep has nothing to fetch.
+  s.sqlite.prepare('INSERT INTO snapshots VALUES(?,?,?)').run('2026-12-21/pool-v2', '2026-12-21T00:05:00.000Z', JSON.stringify(coins));
+  t.mock.method(globalThis, 'fetch', async () => { throw new Error('the cron asked the network'); });
+  t.mock.method(console, 'log', () => {});
+  const env = {DB:s.db}, background = [], ctx = {waitUntil:work => background.push(work)};
+  const finished = () => s.sqlite.prepare('SELECT finished FROM games WHERE id=?').get(a.id).finished;
+  const cron = async time => {
+    t.mock.timers.setTime(Date.parse(time));
+    await worker.scheduled({cron:'*/15 * * * *'}, env, ctx);
+    await Promise.all(background);
+  };
+  t.mock.timers.enable({apis:['Date'], now:Date.parse('2026-12-21T00:45:02.000Z')});
+  await cron('2026-12-21T00:45:02.000Z');                                 // before the deadline
+  assert.equal(finished(), null);
+  await cron('2026-12-21T02:00:02.000Z');                                 // not the hour of the close: left to the first touch
+  assert.equal(finished(), null);
+  await cron('2026-12-21T01:00:02.000Z');
+  assert.equal(finished(), '2026-12-21T01:00:00.000Z');
+  assert.equal(s.sqlite.prepare("SELECT players FROM daily_counts WHERE day='2026-12-20/pool-v2'").get().players, 1);
 });
 
 test('the migration that goes to D1 is the one these tests run', () => {
