@@ -44,7 +44,9 @@ internal data class IncomingChallenge(val code: String, val kind: String, val fr
  * One friend a challenge went to by name (0.9.4) and where it stands: "waiting", "playing", "played"
  * (with their score), "declined" or "expired".
  */
-internal data class SentInvite(val address: String, val displayName: String?, val status: String, val score: Int?, val points: Int?)
+internal data class SentInvite(val address: String, val displayName: String?, val status: String, val score: Int?, val points: Int?,
+    /** Not sent to them by name: they opened your link and played it. */
+    val viaLink: Boolean = false)
 /** A friend's finished try of one of your challenges. */
 internal data class ChallengeResult(val code: String, val friend: ChallengePlay, val finishedAt: String, val ownPoints: Int, val beat: Boolean)
 internal data class Inbox(val incoming: List<IncomingChallenge>, val results: List<ChallengeResult>)

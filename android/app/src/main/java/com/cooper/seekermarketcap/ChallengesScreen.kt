@@ -50,14 +50,32 @@ import java.time.Instant
     }
 
     Heading("Sent", null)
+    val rows = sent?.let(::sentRows)
     when {
-        sent == null -> Unit  // the first load: the progress bar at the top says it
-        sent.isEmpty() -> BodyText("Challenges you send show up here, with who played and who won.")
-        else -> sent.forEach { challenge ->
-            val open = { controller.openChallenge(challenge.code) }
-            if (challenge.invites.isEmpty()) LinkRow(challenge, enabled, open)
-            else challenge.invites.forEach { invite -> SentRow(challenge, invite, enabled, open) }
+        rows == null -> Unit  // the first load: the progress bar at the top says it
+        rows.isEmpty() -> BodyText("Challenges you send show up here, with who played and who won.")
+        else -> rows.forEach { row ->
+            val open = { controller.openChallenge(row.challenge.code) }
+            if (row.rival != null) SentRow(row.challenge, row.rival, enabled, open) else LinkRow(row.challenge, enabled, open)
         }
+    }
+}
+
+private class SentItem(val challenge: Challenge, val rival: SentInvite?)
+
+/**
+ * One row per rival, named (0.9.4, Dima: "say who it's against"): everyone a challenge went to by
+ * name, then everyone who took it from its link. A link no one has played yet has no rival to name,
+ * so it stays one "Shared link" row while it lasts; an expired one with no players is dropped.
+ */
+private fun sentRows(sent: List<Challenge>): List<SentItem> = sent.flatMap { c ->
+    val named = c.invites.map { SentItem(c, it) }
+    val fromLink = c.plays.filter { play -> c.invites.none { it.address == play.address } }
+        .map { SentItem(c, SentInvite(it.address, it.displayName, "played", it.score, it.points, viaLink = true)) }
+    when {
+        named.isNotEmpty() || fromLink.isNotEmpty() -> named + fromLink
+        c.expired -> emptyList()
+        else -> listOf(SentItem(c, null))
     }
 }
 
@@ -118,7 +136,7 @@ private fun verdict(challenge: Challenge, invite: SentInvite): Verdict {
     val theirs = invite.points ?: 0
     return when (invite.status) {
         "played" -> {
-            val line = "${invite.score ?: 0}/5 · $theirs pts vs your $mine"
+            val line = "${invite.score ?: 0}/5 · $theirs pts vs your $mine" + if (invite.viaLink) " · via link" else ""
             when {
                 theirs > mine -> Verdict("They won", Ink.redInk, Ink.onMat, line)
                 theirs < mine -> Verdict("You won", Ink.signal, Ink.ink, line)
@@ -155,21 +173,19 @@ private fun verdict(challenge: Challenge, invite: SentInvite): Verdict {
     }
 }
 
-/** A challenge shared as a link, to no one by name: how many played it. */
+/** A challenge shared as a link that no one has played yet: no rival to name until someone does. */
 @Composable private fun LinkRow(challenge: Challenge, enabled: Boolean, open: () -> Unit) {
-    val beaten = challenge.plays.count { it.points > challenge.creator.points }
     SentLine(enabled, open) {
         Box(Modifier.size(36.dp).clip(CircleShape).background(Ink.paperShade), contentAlignment = Alignment.Center) {
             CapIcon(CapGlyph.Share, Modifier.size(18.dp), Ink.ink)
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(if (challenge.kind == "meme") "Meme only link" else "Challenge link", style = MaterialTheme.typography.titleSmall,
+            Text(if (challenge.kind == "meme") "Shared Meme only link" else "Shared link", style = MaterialTheme.typography.titleSmall,
                 color = Ink.ink, maxLines = 1)
-            Text(if (challenge.plays.isEmpty()) "Your ${challenge.creator.score}/5 · ${challenge.creator.points} pts · no one yet"
-                else "${challenge.plays.size} played · $beaten beat you", style = MaterialTheme.typography.bodySmall,
-                color = Ink.inkSoft, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(listOfNotNull("No one played it yet", timeLeft(challenge.expiresAt)).joinToString(" · "),
+                style = MaterialTheme.typography.bodySmall, color = Ink.inkSoft, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        Tag(if (challenge.expired) "Expired" else "Open", Ink.paperShade, if (challenge.expired) Ink.inkSoft else Ink.ink)
+        Tag("Open", Ink.paperShade, Ink.ink)
         CapIcon(CapGlyph.Chevron, Modifier.size(15.dp), Ink.inkSoft)
     }
 }
