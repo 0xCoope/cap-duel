@@ -87,6 +87,43 @@ for (const [name, api] of [['hosted', hosted], ['local', local]]) {
     assert.deepEqual([slow.answers[1].selectedId, slow.answers[1].correct, slow.answers[1].timedOut, slow.score], [null, false, true, 1]);
   });
 
+  // 0.9.6: the first screen of the app is one real duel, played before signing in.
+  test(`${name}: the trial duel is an easy matchup of well-known tokens, and never shows a token of the day's Daily Duel`, async t => {
+    const {sqlite, db, state, start, clock} = setup(t, api, ['wA']);
+    // no market yet: nothing to deal
+    await rejects(() => api.demo(db), 'market_updating');
+    // a pool in the database, nobody has played: the Daily Duel's tokens are worked out and left out
+    sqlite.prepare('INSERT INTO snapshots VALUES(?,?,?)').run(snapshotKey(clock()), clock(), JSON.stringify(coins));
+    const trial = json(await api.demo(db));
+    const dailyIds = new Set(local.dailyTokens(coins, snapshotKey(clock())));
+    assert.equal(dailyIds.size, 10);
+    for (const side of [trial.left, trial.right]) {
+      assert.ok(!dailyIds.has(side.id), 'a Daily Duel token is on the trial');
+      // what a card shows before it is answered, and nothing more
+      assert.deepEqual(Object.keys(side).sort(), ['chain','id','image','name','symbol','tag']);
+      const coin = coins.find(c => c.id === side.id);
+      assert.ok(coin.rank <= 100 && coin.volume >= KNOWN_VOLUME, 'a token few would recognise');
+    }
+    const [big, small] = [Math.max(trial.leftCap, trial.rightCap), Math.min(trial.leftCap, trial.rightCap)];
+    assert.ok(big / small > 3 && big / small <= 10, 'the opening band');
+    assert.equal(trial.winnerId, trial.leftCap > trial.rightCap ? trial.left.id : trial.right.id);
+    assert.equal(Math.round(trial.differencePct), Math.round((big - small) / small * 100));
+    assert.deepEqual(Object.keys(trial.leftStats).sort(), ['change24h','price','rank']);
+    assert.equal(trial.snapshotAt, clock());
+    // the same matchup all day, also after the Daily Duel has been dealt to a player
+    const daily = await start('wA', {mode:'daily'});
+    assert.equal(daily.mode, 'daily');
+    assert.deepEqual(json(await api.demo(db)), trial);
+    const dealt = JSON.parse(sqlite.prepare('SELECT pairs FROM daily_duels').get().pairs).flat();
+    assert.deepEqual(new Set(dealt), dailyIds);
+    // the next day has its own
+    state.now = '2026-12-17T09:00:00.000Z';
+    sqlite.prepare('INSERT INTO snapshots VALUES(?,?,?)').run(snapshotKey(clock()), clock(), JSON.stringify(coins));
+    const next = json(await api.demo(db));
+    assert.equal(next.snapshotAt, clock());
+    assert.notDeepEqual([next.left.id, next.right.id], [trial.left.id, trial.right.id]);
+  });
+
   // 0.9.6: the result card of a mode that does not count for the week prints the best game in that mode and the
   // accuracy, in place of a week's rank and points that such a game never moves.
   test(`${name}: a finished Free play or Meme only game brings the best in its mode and the accuracy`, async t => {
@@ -258,6 +295,20 @@ for (const [name, api] of [['hosted', hosted], ['local', local]]) {
     assert.deepEqual(await badges('P02'), ['first', 'podium']);
   });
 }
+
+test('over a hundred days no trial duel shows a token of that day\'s Daily Duel', () => {
+  // Dealt without the filter, about one day in seven would put a Daily Duel token (and its market cap) on the first screen.
+  for (let d = 0; d < 100; d++) {
+    const day = new Date(Date.UTC(2027, 0, 1 + d)).toISOString().slice(0,10) + '/pool-v2';
+    const daily = new Set(local.dailyTokens(coins, day));
+    const trial = local.demoDuel({day, taken:day.slice(0,10) + 'T00:05:00.000Z', coins:JSON.stringify(coins)}, null);
+    assert.ok(trial && !daily.has(trial.left.id) && !daily.has(trial.right.id), day);
+    // pairs stored for the day count too, should they ever differ from the ones worked out
+    const stored = {pairs:JSON.stringify([[trial.left.id, 't150']])};
+    const again = local.demoDuel({day, taken:day, coins:JSON.stringify(coins)}, stored);
+    assert.ok(![again.left.id, again.right.id].includes(trial.left.id), day);
+  }
+});
 
 test('the migration that goes to D1 is the one these tests run', () => {
   const sql = text => text.split('\n').filter(line => !line.startsWith('--')).join('\n').trim();

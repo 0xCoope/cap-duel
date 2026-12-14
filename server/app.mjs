@@ -2,7 +2,7 @@ import { createServer } from 'node:http';
 import { nameService } from './names.mjs';
 import { ApiError, pagination } from './util.mjs';
 import { newChallenge, authenticate, session, visit } from './auth.mjs';
-import { home, getGame, startGame, nextQuestion, answerGame, review, profile, leaderboard, history } from './game.mjs';
+import { demo, home, getGame, startGame, nextQuestion, answerGame, review, profile, leaderboard, history } from './game.mjs';
 
 async function jsonBody(req) {
   const chunks=[];
@@ -32,6 +32,8 @@ export function api({db,markets,origin,chain='devnet',clock=()=>new Date().toISO
       return {ok:true,time:now,snapshotDay:snapshot?.day??null,snapshotAt:snapshot?.taken??null};
     }
     if (parts[0]!=='v1') throw new ApiError(404,'not_found','Route not found.');
+    // The trial duel is played before signing in.
+    if (path==='v1/demo' && method==='GET') return demo(db);
     if (path==='v1/auth/challenge' && method==='POST') return newChallenge(db,(await jsonBody(req)).address,now,origin,chain);
     if (path==='v1/auth/verify' && method==='POST') return authenticate(db,await jsonBody(req),clock());
     const auth=session(db,req.headers.authorization,now);

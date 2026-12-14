@@ -3,7 +3,8 @@ import { makePairs, seededRandom, snapshotKey, unavailable } from '../../server/
 import { advance, answerMarks, dailyDaysSql, dailyDaysFrom, dailyGameSql, dailyPlayersSql, dailyLeaderSql, dailySummary, yesterdayKey, yesterdaySummary, dealFor, detailedAnswers, emptyStanding,
   finishesGame, gameResponse, gameRules, judge, period, podiumSql, profileResponse, recordFor, rivalSql, badgeChecks, badgeFactsFor, showcaseFrom, showcaseSql, statsSql,
   standingDue, boardSql, validChoice, validIndex, validKind, validMode,
-  canReview, closeDailySql, closedDaily, dailyLocked, dailyOpen, finishedDailySql, freeLocked, openDaysFrom, staleDaily } from '../../server/game.mjs';
+  canReview, closeDailySql, closedDaily, dailyLocked, dailyOpen, finishedDailySql, freeLocked, openDaysFrom, staleDaily,
+  dailyPairsSql, demoDuel, latestSnapshotSql } from '../../server/game.mjs';
 import { challengeCode, incomingChallenges, rivalOf } from './challenges.mjs';
 
 const notFound = () => new ApiError(404, 'not_found', 'Not found.');
@@ -106,6 +107,14 @@ export async function viewGame(db, game, now) {
   const [snap,standing,extra] = await Promise.all([snapshot(db,game),
     standingDue(game) ? weekly(db,game.address,now) : undefined, extrasFor(db,game,now)]);
   return gameResponse(game,snap.taken,snap.coins,standing,now,extra);
+}
+
+// The trial duel before sign-in (see demoDuel): two rows read, no session.
+export async function demo(db) {
+  const snapshot = await db.prepare(latestSnapshotSql).first();
+  const duel = demoDuel(snapshot, snapshot && await db.prepare(dailyPairsSql).bind(snapshot.day).first());
+  if (!duel) throw unavailable();
+  return duel;
 }
 
 export async function getGame(db,id,address,now) {

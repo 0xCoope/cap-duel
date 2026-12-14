@@ -138,6 +138,12 @@ export function makePairs(coins, random = Math.random, kind = 'classic') {
   return pairs;
 }
 
+// One easy matchup (the first round's band, well-known tokens) from a pool: the trial duel before sign-in.
+export function openingPair(coins, random = Math.random) {
+  const d = dealer(coins, random);
+  return d.size >= 2 ? d.deal(0) : null;
+}
+
 // Endless mode: one more matchup from tokens not dealt yet, in the band bandFor gives
 // its round. Null when the pool runs out.
 export function nextPair(coins, pairs, random = Math.random) {

@@ -1,5 +1,5 @@
 import { ApiError, dayOf, daysBetween, weekStart, nextOffset, transaction } from './util.mjs';
-import { makePairs, memePool, nextPair, seededRandom, snapshotKey, unavailable } from './markets.mjs';
+import { makePairs, memePool, nextPair, openingPair, seededRandom, snapshotKey, unavailable } from './markets.mjs';
 
 const notFound = () => new ApiError(404, 'not_found', 'Not found.');
 
@@ -338,6 +338,30 @@ function visibleToken(coin) {
   return publicFields;
 }
 const statsOf = coin => ({price:coin.price ?? null, change24h:coin.change24h ?? null, rank:coin.rank ?? null});
+
+// The trial duel (0.9.6): one matchup anyone can open before signing in, answered on the phone, so it comes
+// with its market caps. It is dealt from the latest pool without the tokens of that day's Daily Duel: those
+// five answers are the same for every player and must stay unseen until played. One matchup a day.
+export const latestSnapshotSql = 'SELECT * FROM snapshots ORDER BY taken DESC,day DESC LIMIT 1';
+export const dailyPairsSql = 'SELECT pairs FROM daily_duels WHERE day=?';
+export const dailyTokens = (coins, day) => (makePairs(coins,seededRandom(day)) ?? []).flat();
+export function demoDuel(snapshot, dealt) {
+  if (!snapshot) return null;
+  const coins = JSON.parse(snapshot.coins);
+  const secret = new Set([...(dealt ? JSON.parse(dealt.pairs).flat() : []), ...dailyTokens(coins,snapshot.day)]);
+  const pair = openingPair(coins.filter(c => !secret.has(c.id)), seededRandom(snapshot.day + '/trial'));
+  if (!pair) return null;
+  const [left,right] = pair.map(id => coins.find(c => c.id===id));
+  return {snapshotAt:snapshot.taken, left:visibleToken(left), right:visibleToken(right), leftCap:left.cap, rightCap:right.cap,
+    leftStats:statsOf(left), rightStats:statsOf(right), winnerId:left.cap > right.cap ? left.id : right.id,
+    differencePct:Math.abs(left.cap-right.cap)/Math.min(left.cap,right.cap)*100};
+}
+export function demo(db) {
+  const snapshot = db.prepare(latestSnapshotSql).get();
+  const duel = demoDuel(snapshot, snapshot && db.prepare(dailyPairsSql).get(snapshot.day));
+  if (!duel) throw unavailable();
+  return duel;
+}
 
 // The home screen's fanned hand: a fixed line-up first (Solana, Seeker, then the majors
 // and a meme), topped up with the largest Solana tokens if any of them is missing that day.

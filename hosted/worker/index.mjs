@@ -2,7 +2,7 @@ import {landingPage,privacyPage,termsPage,iconResponse} from './site.mjs';
 import {OG_JPG} from './og.mjs';
 import {ApiError, pagination} from '../../server/util.mjs';
 import {authenticate, session, newChallenge, visit, logout, updateName, refreshNames, refreshGenesis} from './identity.mjs';
-import {home, getGame, startGame, nextQuestion, answerGame, review, profile, ownProfile, leaderboard, history} from './game.mjs';
+import {demo, home, getGame, startGame, nextQuestion, answerGame, review, profile, ownProfile, leaderboard, history} from './game.mjs';
 import {keepMarket, marketSource} from './markets.mjs';
 import {cutover} from './cutover.mjs';
 import {challengePage, challengeView, createChallenge, declineChallenge, friendFor, inbox, inviteFriend, myChallenges} from './challenges.mjs';
@@ -41,6 +41,8 @@ async function api(request, env, ctx, url, db) {
     return {ok:true,release,time:now,snapshotDay:row?.taken.slice(0,10) ?? null,snapshotAt:row?.taken ?? null};
   }
   if (parts[0] !== 'v1') throw notFound();
+  // The trial duel is played before signing in.
+  if (path === '/v1/demo' && method === 'GET') return demo(db);
   if (path === '/v1/auth/challenge' && method === 'POST') return newChallenge(db,(await jsonBody(request)).address,now,originOf(env,url),'devnet');
   if (path === '/v1/auth/verify' && method === 'POST') return authenticate(db,await jsonBody(request),clock());
 
