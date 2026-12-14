@@ -11,12 +11,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import java.time.Duration
 import java.time.Instant
 
@@ -34,6 +37,19 @@ import java.time.Instant
     val incoming = controller.challengeInbox ?: controller.home?.incoming.orEmpty()
     val sent = controller.sentChallenges
     val enabled = !controller.busy
+    val rows = sent?.let(::sentRows)
+    val actions = @Composable {
+        ChipRow {
+            ChipAction("From the board", CapGlyph.Trophy, enabled, modifier = Modifier.weight(1f)) { controller.board(Period.All) }
+            ChipAction("Send app link", CapGlyph.Share, enabled, modifier = Modifier.weight(1f)) { shareInvite(context) }
+        }
+    }
+    if (incoming.isEmpty() && rows != null && rows.isEmpty()) {
+        NoChallenges()
+        PrimaryAction("New challenge", enabled, onClick = controller::openFriendFinder)
+        actions()
+        return
+    }
 
     Heading("For you", incoming.size)
     if (incoming.isEmpty()) BodyText("Nothing waiting for you. When someone challenges you, it lands here.")
@@ -43,13 +59,9 @@ import java.time.Instant
     // The one yellow action, unless a challenge to answer already holds the screen.
     if (incoming.isEmpty()) PrimaryAction("New challenge", enabled, onClick = controller::openFriendFinder)
     else SecondaryAction("New challenge", enabled, onClick = controller::openFriendFinder)
-    ChipRow {
-        ChipAction("From the board", CapGlyph.Trophy, enabled, modifier = Modifier.weight(1f)) { controller.board(Period.All) }
-        ChipAction("Send app link", CapGlyph.Share, enabled, modifier = Modifier.weight(1f)) { shareInvite(context) }
-    }
+    actions()
 
     Heading("Sent", null)
-    val rows = sent?.let(::sentRows)
     when {
         rows == null -> Unit  // the first load: the progress bar at the top says it
         rows.isEmpty() -> BodyText("Challenges you send show up here, with who played and who won.")
@@ -87,8 +99,25 @@ internal fun timeLeft(expiresAt: String?): String? {
     return when {
         hours < 1 -> "Ends within the hour"
         hours < 24 -> "${hours}h left"
-        else -> "${(hours + 23) / 24} days left"
+        else -> ((hours + 23) / 24).let { days -> if (days == 1L) "1 day left" else "$days days left" }
     }
+}
+
+/**
+ * Nobody has challenged you and you have sent nothing: two cards face down across the VS seal, waiting for
+ * a rival. Until 0.9.6 the empty tab was two paragraphs on a bare mat.
+ */
+@Composable private fun NoChallenges() {
+    Box(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 2.dp).clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
+        Row(horizontalArrangement = Arrangement.spacedBy(30.dp)) {
+            CardBack(Modifier.size(108.dp, 150.dp).graphicsLayer { rotationZ = -5f }, monogram = 28.sp, corner = 14.dp)
+            CardBack(Modifier.size(108.dp, 150.dp).graphicsLayer { rotationZ = 5f }, monogram = 28.sp, corner = 14.dp, frame = Ink.foil)
+        }
+        VsSeal()
+    }
+    Text("No duels with friends yet", style = MaterialTheme.typography.headlineSmall, color = Ink.onMat,
+        modifier = Modifier.semantics { heading() })
+    BodyText("Play five duels and send a friend your score to beat. A challenge sent to you lands here too.", Ink.onMat)
 }
 
 /** A challenge waiting for you: who, the score to beat, the time left, Decline and Play. */

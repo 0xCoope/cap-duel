@@ -317,6 +317,10 @@ internal fun yesterdayLine(y: Yesterday?): String? {
                     Text("To beat: ${rival.displayName?.let { if (it.endsWith(".skr")) it else "@$it" } ?: shortWallet(rival.address)} " +
                         "${rival.score}/5 · ${rival.points} pts", style = MaterialTheme.typography.labelLarge, color = Ink.onMatSoft)
                 }
+                // This game had to be finished before a challenge could be played: say what comes after it.
+                controller.queuedChallenge?.takeIf { it.afterGame == match.id }?.let { queued ->
+                    Text("Up next: ${queued.from}’s challenge", style = MaterialTheme.typography.labelLarge, color = Ink.onMatSoft)
+                }
                 if (limit != null) {
                     // After the reveal the fuse stays put, frozen at the time the card was played.
                     if (pick == null) LiveFuse(limit) { leftMs }
@@ -464,7 +468,14 @@ private const val LOW_SCORE = 2
     var shareShown = false
     var challengeShown = !match.challengeable
     var soloChip = false
+    val queued = controller.queuedChallenge?.takeIf { it.afterGame == match.id }
     when {
+        // This game stood between the player and a challenge they accepted: the challenge is the next thing to play.
+        queued != null -> {
+            PrimaryAction("Now play ${queued.from}’s challenge", !controller.busy, onClick = controller::playQueued)
+            SecondaryAction("Share result", !controller.busy, onClick = share)
+            shareShown = true
+        }
         match.challengeable && target != null -> {
             // Picked on the leaderboard: one tap sends this game to them.
             PrimaryAction("Send to ${who(target.displayName, target.address)}", !controller.busy) {

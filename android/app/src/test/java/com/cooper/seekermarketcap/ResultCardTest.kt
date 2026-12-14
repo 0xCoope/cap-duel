@@ -47,4 +47,14 @@ class ResultCardTest {
         assertEquals("999", grouped(999))
         assertEquals("12,480", grouped(12480))
     }
+
+    @Test fun aChallengeWithOneDayLeftSaysDayNotDays() {
+        val inHours = { hours: Long -> java.time.Instant.now().plusSeconds(hours * 3600 + 600).toString() }
+        assertEquals("1 day left", timeLeft(inHours(24)))
+        assertEquals("2 days left", timeLeft(inHours(30)))
+        assertEquals("7 days left", timeLeft(inHours(160)))
+        assertEquals("5h left", timeLeft(inHours(5)))
+        assertEquals("Ends within the hour", timeLeft(inHours(0)))
+        assertEquals(null, timeLeft(null))
+    }
 }

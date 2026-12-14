@@ -17,6 +17,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -369,7 +371,18 @@ internal fun who(name: String?, address: String) = name?.let(::nameLabel) ?: sho
     val context = LocalContext.current
     TopBar()
     Title("Challenge")
-    val challenge = controller.challenge ?: return
+    val challenge = controller.challenge
+    if (challenge == null) {
+        // Loading: the bar at the top says it. A link that leads nowhere, or a request that failed, gets the way back.
+        if (controller.challengeMissing) {
+            PaperPanel {
+                Text("This link doesn’t open a challenge", style = MaterialTheme.typography.headlineSmall, color = Ink.ink)
+                BodyText("It may be mistyped, or the game behind it is gone. Ask your friend to send the challenge again.", Ink.inkSoft)
+            }
+            PrimaryAction("Back to Play", !controller.busy, onClick = controller::goHome)
+        } else if (!controller.busy) SecondaryAction("Back to Play", onClick = controller::goHome)
+        return
+    }
     val creator = who(challenge.creator.displayName, challenge.creator.address)
     PaperPanel(edge = Ink.signal) {
         Tag(if (challenge.kind == "meme") "Meme only" else "Classic")
@@ -385,6 +398,11 @@ internal fun who(name: String?, address: String) = name?.let(::nameLabel) ?: sho
         challenge.playedDone -> BodyText("You already took this challenge. Your result is below.", Ink.onMat)
         challenge.playedGameId != null -> PrimaryAction("Resume the challenge", !controller.busy) { controller.play() }
         challenge.expired -> PaperPanel(edge = Ink.red) { BodyText("This challenge has expired. Ask for a new link.", Ink.redInk) }
+        // A game of your own is unfinished: it comes first, and its result brings you back to this challenge.
+        controller.home?.active != null -> {
+            BodyText("You have a game in progress. Finish it first: $creator’s challenge will be waiting on its result.", Ink.onMat)
+            PrimaryAction("Finish my game first", !controller.busy, onClick = controller::finishFirst)
+        }
         else -> PrimaryAction("Accept challenge", !controller.busy, onClick = controller::acceptChallenge)
     }
     if (challenge.plays.isNotEmpty()) {
@@ -434,48 +452,63 @@ internal fun who(name: String?, address: String) = name?.let(::nameLabel) ?: sho
     CenteredChip("Notify me when they play", CapGlyph.Bell, onPaper = true) { ask.launch(android.Manifest.permission.POST_NOTIFICATIONS) }
 }
 
+/**
+ * The two challenge windows are a sheet of the game's paper with the game's own buttons. Until 0.9.6 they
+ * were stock Material dialogs: rounded grey buttons and a text "Cancel" next to a game of printed ones.
+ */
+@Composable private fun PaperDialog(title: String, dismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    androidx.compose.ui.window.Dialog(onDismissRequest = dismiss) {
+        Column(Modifier.fillMaxWidth().paper(RoundedCornerShape(18.dp), 16.dp)
+            .verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(title, style = MaterialTheme.typography.headlineMedium, color = Ink.ink, modifier = Modifier.semantics { heading() })
+            content()
+        }
+    }
+}
+
+/** A friend's .skr name or nickname, typed on paper. */
+@Composable private fun FriendField(value: String, change: (String) -> Unit, enabled: Boolean, error: Boolean,
+    action: androidx.compose.ui.text.input.ImeAction, go: () -> Unit) {
+    OutlinedTextField(
+        value = value, onValueChange = change, singleLine = true, modifier = Modifier.fillMaxWidth(),
+        // The server finds a player by .skr name or by nickname; "name" alone sent people looking for a .skr.
+        enabled = enabled, label = { Text("Friend’s .skr or nickname") }, shape = RoundedCornerShape(12.dp),
+        placeholder = { Text("name.skr") }, isError = error,
+        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+            keyboardType = androidx.compose.ui.text.input.KeyboardType.Uri, imeAction = action),
+        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onGo = { go() }, onSend = { go() }),
+        colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Ink.mat, focusedLabelColor = Ink.mat, unfocusedBorderColor = Ink.inkSoft,
+            unfocusedLabelColor = Ink.inkSoft, unfocusedPlaceholderColor = Ink.inkSoft, focusedPlaceholderColor = Ink.inkSoft,
+            cursorColor = Ink.mat, focusedTextColor = Ink.ink, unfocusedTextColor = Ink.ink,
+            errorBorderColor = Ink.redInk, errorLabelColor = Ink.redInk, errorCursorColor = Ink.redInk, errorTextColor = Ink.ink),
+    )
+}
+
+/** The line under the field: what happens next, or what went wrong. */
+@Composable private fun FieldNote(error: String?, help: String) {
+    Text(error ?: help, color = if (error == null) Ink.inkSoft else Ink.redInk, style = MaterialTheme.typography.bodySmall,
+        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+}
+
+// A notification reaches only a friend who allowed them: the promise says so.
+private const val FRIEND_SEES = "They’ll see it on their home screen, and get a notification if they allow them."
+
 /** "Challenge a friend" before a game: their .skr first, then five duels whose score they get to beat. */
 @Composable internal fun FriendFinderDialog(controller: GameSession) {
     if (!controller.findingFriend) return
     val context = LocalContext.current
     var draft by rememberSaveable { mutableStateOf("") }
     val find = { controller.findFriend(draft) }
-    AlertDialog(
-        onDismissRequest = controller::closeFriendFinder, containerColor = Ink.paper,
-        title = { Text("Challenge a friend", style = MaterialTheme.typography.headlineMedium, color = Ink.ink) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(11.dp)) {
-                OutlinedTextField(
-                    value = draft, onValueChange = { draft = it }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-                    enabled = !controller.busy, label = { Text("Friend’s .skr name") }, shape = RoundedCornerShape(12.dp),
-                    placeholder = { Text("name.skr") }, isError = controller.findError != null,
-                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
-                        keyboardType = androidx.compose.ui.text.input.KeyboardType.Uri,
-                        imeAction = androidx.compose.ui.text.input.ImeAction.Go),
-                    keyboardActions = androidx.compose.foundation.text.KeyboardActions(onGo = { find() }),
-                    colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Ink.mat, focusedLabelColor = Ink.mat,
-                        cursorColor = Ink.mat, focusedTextColor = Ink.ink, unfocusedTextColor = Ink.ink),
-                )
-                Text(controller.findError ?: "Play five duels, then send them your score to beat. " +
-                    "They’ll see it on their Cap Duel home screen and get a notification.",
-                    color = if (controller.findError == null) Ink.inkSoft else Ink.redInk, style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-            }
-        },
-        confirmButton = {
-            Button(onClick = find, enabled = !controller.busy,
-                colors = ButtonDefaults.buttonColors(containerColor = Ink.signal, contentColor = Ink.ink,
-                    disabledContainerColor = Ink.paperShade, disabledContentColor = Ink.inkSoft)) {
-                Text(if (controller.busy) "Checking…" else "Play", style = MaterialTheme.typography.labelLarge)
-            }
-        },
-        dismissButton = {
-            // A friend without Cap Duel gets the app first.
-            if (controller.friendMissing) TextButton({ controller.closeFriendFinder(); shareInvite(context) }, enabled = !controller.busy) {
-                Text("Send the app", color = Ink.ink)
-            } else TextButton(controller::closeFriendFinder, enabled = !controller.busy) { Text("Cancel", color = Ink.ink) }
-        }
-    )
+    PaperDialog("Challenge a friend", controller::closeFriendFinder) {
+        FriendField(draft, { draft = it }, !controller.busy, controller.findError != null, androidx.compose.ui.text.input.ImeAction.Go, find)
+        FieldNote(controller.findError, "Play five duels, then send them your score to beat. $FRIEND_SEES")
+        PrimaryAction(if (controller.busy) "Checking…" else "Play", !controller.busy, onClick = find)
+        // The error points at a link ("…or send a link instead"): here it is. A friend without Cap Duel gets the app first.
+        if (controller.findError != null) CenteredChip(if (controller.friendMissing) "Send them the app" else "Send app link", CapGlyph.Share,
+            !controller.busy, onPaper = true) { controller.closeFriendFinder(); shareInvite(context) }
+        SecondaryAction("Cancel", !controller.busy, onPaper = true, onClick = controller::closeFriendFinder)
+    }
 }
 
 /** "Challenge a friend": type their .skr and send, or share a link with anyone. Errors and the sent state stay here. */
@@ -485,64 +518,40 @@ internal fun who(name: String?, address: String) = name?.let(::nameLabel) ?: sho
     val sent = controller.invited
     var draft by rememberSaveable(match.id) { mutableStateOf("") }
     val send = { controller.sendInvite(match, draft) }
-    AlertDialog(
-        onDismissRequest = controller::closeInvite, containerColor = Ink.paper,
-        title = { Text(if (sent != null) "Challenge sent" else "Challenge a friend", style = MaterialTheme.typography.headlineMedium, color = Ink.ink) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(11.dp)) {
-                if (sent != null) {
-                    Text("${who(sent.displayName, sent.address)} will find it on their Cap Duel home screen: your ${match.score}/5 " +
-                        "(${match.points} pts) to beat. Their score shows up in Challenges.",
-                        style = MaterialTheme.typography.bodyMedium, color = Ink.inkSoft,
-                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-                    NotifyMeAction()
-                } else {
-                    // Players you already duel with: one tap sends this game to them.
-                    val rivals = controller.recentRivals
-                    if (rivals.isNotEmpty()) {
-                        Text("RECENT RIVALS", style = tagStyle, color = Ink.inkSoft)
-                        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            rivals.forEach { rival ->
-                                val name = who(rival.displayName, rival.address)
-                                Text(name, style = MaterialTheme.typography.labelLarge, color = Ink.ink, maxLines = 1,
-                                    modifier = Modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(10.dp))
-                                        .border(1.5.dp, Ink.ink, RoundedCornerShape(10.dp))
-                                        .clickable(enabled = !controller.busy, role = androidx.compose.ui.semantics.Role.Button,
-                                            onClickLabel = "Send to $name") { controller.sendInvite(match, toAddress = rival.address) }
-                                        .wrapContentHeight().padding(horizontal = 12.dp, vertical = 10.dp))
-                            }
-                        }
-                    }
-                    OutlinedTextField(
-                        value = draft, onValueChange = { draft = it }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-                        enabled = !controller.busy, label = { Text("Friend’s .skr name") }, shape = RoundedCornerShape(12.dp),
-                        placeholder = { Text("name.skr") }, isError = controller.inviteError != null,
-                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
-                            keyboardType = androidx.compose.ui.text.input.KeyboardType.Uri,
-                            imeAction = androidx.compose.ui.text.input.ImeAction.Send),
-                        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSend = { send() }),
-                        colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Ink.mat, focusedLabelColor = Ink.mat,
-                            cursorColor = Ink.mat, focusedTextColor = Ink.ink, unfocusedTextColor = Ink.ink),
-                    )
-                    Text(controller.inviteError ?: "The same five duels, ten seconds each. They’ll see it in Cap Duel and get a notification.",
-                        color = if (controller.inviteError == null) Ink.inkSoft else Ink.redInk, style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+    PaperDialog(if (sent != null) "Challenge sent" else "Challenge a friend", controller::closeInvite) {
+        if (sent != null) {
+            Text("${who(sent.displayName, sent.address)} will find it on their Cap Duel home screen: your ${match.score}/5 " +
+                "(${match.points} pts) to beat. Their score shows up in Challenges.",
+                style = MaterialTheme.typography.bodyMedium, color = Ink.inkSoft,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+            NotifyMeAction()
+            PrimaryAction("Done", !controller.busy, onClick = controller::closeInvite)
+            return@PaperDialog
+        }
+        // Players you already duel with: one tap sends this game to them.
+        val rivals = controller.recentRivals
+        if (rivals.isNotEmpty()) {
+            Text("RECENT RIVALS", style = tagStyle, color = Ink.inkSoft)
+            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                rivals.forEach { rival ->
+                    val name = who(rival.displayName, rival.address)
+                    Text(name, style = MaterialTheme.typography.labelLarge, color = Ink.ink, maxLines = 1,
+                        modifier = Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(10.dp))
+                            .border(1.5.dp, Ink.ink, RoundedCornerShape(10.dp))
+                            .clickable(enabled = !controller.busy, role = androidx.compose.ui.semantics.Role.Button,
+                                onClickLabel = "Send to $name") { controller.sendInvite(match, toAddress = rival.address) }
+                            .wrapContentHeight().padding(horizontal = 12.dp, vertical = 10.dp))
                 }
             }
-        },
-        confirmButton = {
-            Button(onClick = { if (sent != null) controller.closeInvite() else send() }, enabled = !controller.busy,
-                colors = ButtonDefaults.buttonColors(containerColor = Ink.signal, contentColor = Ink.ink,
-                    disabledContainerColor = Ink.paperShade, disabledContentColor = Ink.inkSoft)) {
-                Text(when { sent != null -> "Done"; controller.busy -> "Sending…"; else -> "Send" }, style = MaterialTheme.typography.labelLarge)
-            }
-        },
-        dismissButton = {
-            if (sent == null) TextButton({
-                controller.closeInvite()
-                controller.challengeFriend(match) { link -> shareChallenge(context, link, match.score, match.points, match.kind) }
-            }, enabled = !controller.busy) { Text("Share a link instead", color = Ink.ink) }
         }
-    )
+        FriendField(draft, { draft = it }, !controller.busy, controller.inviteError != null, androidx.compose.ui.text.input.ImeAction.Send, send)
+        FieldNote(controller.inviteError, "The same five duels, ten seconds each. $FRIEND_SEES")
+        PrimaryAction(if (controller.busy) "Sending…" else "Send", !controller.busy, onClick = send)
+        // Always in reach, also when the name was not found: anyone with the link can play.
+        SecondaryAction("Share a link instead", !controller.busy, onPaper = true) {
+            controller.closeInvite()
+            controller.challengeFriend(match) { link -> shareChallenge(context, link, match.score, match.points, match.kind) }
+        }
+    }
 }

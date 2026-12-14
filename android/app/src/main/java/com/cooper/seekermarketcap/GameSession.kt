@@ -13,6 +13,9 @@ import java.util.UUID
 
 internal enum class View { Home, Play, Board, Profile, Review, Settings, Challenge, Challenges }
 
+/** A challenge waiting behind the player's own unfinished game [afterGame]; [from] is who sent it, ready to print. */
+internal data class QueuedChallenge(val code: String, val from: String, val afterGame: String)
+
 internal class GameSession(
     private val api: MarketApi, val address: String, private val scope: CoroutineScope,
     private val onExpired: () -> Unit
@@ -40,6 +43,10 @@ internal class GameSession(
     var sentChallenges by mutableStateOf<List<Challenge>?>(null); private set
     /** Where a challenge was opened from: the Challenges tab takes you back there, anything else Home. */
     var challengeFrom by mutableStateOf(View.Home); private set
+    /** The opened link leads to no challenge (mistyped, or its game is gone): the screen says so and offers the way back. */
+    var challengeMissing by mutableStateOf(false); private set
+    /** A challenge taken while a game of your own was unfinished: it waits, and that game's result offers it again. */
+    var queuedChallenge by mutableStateOf<QueuedChallenge?>(null); private set
     /** Badges first earned in the game that just ended, shown once on its result. */
     var freshBadges by mutableStateOf<List<String>>(emptyList()); private set
     /** Badges already shown on a result this session, so Home doesn't announce them again (0.9.5). */
@@ -175,20 +182,57 @@ internal class GameSession(
     fun openChallenge(code: String) {
         if (busy) return
         challengeFrom = if (view == View.Challenges) View.Challenges else View.Home
+        enterChallenge(code, begin = false)
+    }
+    /** Shows the challenge behind [code]; [begin] goes straight into its five duels when they can still be played. */
+    private fun enterChallenge(code: String, begin: Boolean) {
         view = View.Challenge
         challenge = null
-        run { challenge = api.challenge(code) }
+        challengeMissing = false
+        run {
+            val open = try { api.challenge(code) } catch (e: MarketFailure) {
+                // A link that leads nowhere is nothing to try again: until 0.9.6 it left an empty screen and a
+                // "Try again" that asked for the same missing challenge.
+                if (e.status != 400 && e.status != 404) throw e
+                challengeMissing = true
+                return@run
+            }
+            challenge = open
+            if (begin && open.playedGameId == null && !open.expired && !open.own) beginChallenge(open)
+        }
     }
-    /** Plays the challenge's five pairs. An unfinished game of your own comes first. */
+    /** Plays the challenge's five pairs. With a game of your own unfinished the screen offers [finishFirst] instead. */
     fun acceptChallenge() {
         val open = challenge ?: return
-        if (home?.active != null) { play(); return }
+        if (home?.active != null) { finishFirst(); return }
         run { beginChallenge(open) }
+    }
+    /**
+     * Your unfinished game comes first (the server deals no new game while one is open). The challenge is kept
+     * and that game's result offers it again; until 0.9.6 "Accept challenge" opened the old game without a word
+     * and nothing led back to the challenge.
+     */
+    fun finishFirst() {
+        val open = challenge ?: return
+        val mine = home?.active ?: return
+        queuedChallenge = QueuedChallenge(open.code, who(open.creator.displayName, open.creator.address), mine.id)
+        play()
+    }
+    /** "Now play name's challenge" on the result of the game that had to be finished first. */
+    fun playQueued() {
+        val queued = queuedChallenge ?: return
+        if (busy) return
+        queuedChallenge = null
+        challengeFrom = View.Home
+        enterChallenge(queued.code, begin = true)
     }
     private suspend fun beginChallenge(open: Challenge) {
         val slot = "challenge/" + open.code
         val key = startKeys.getOrPut(slot) { UUID.randomUUID().toString() }
-        try { showGame(api.start(key, "free", open.kind, open.code)); startKeys.remove(slot) }
+        try {
+            showGame(api.start(key, "free", open.kind, open.code)); startKeys.remove(slot)
+            if (queuedChallenge?.code == open.code) queuedChallenge = null
+        }
         catch (e: MarketFailure) {
             if (e.status !in setOf(404, 409, 410)) throw e
             issue = e.explanation ?: "This challenge can’t be played."
@@ -198,15 +242,14 @@ internal class GameSession(
     /** "Play" on a challenge a friend sent by name: straight into its five duels (or back into your game). */
     fun playIncoming(item: IncomingChallenge) {
         if (busy) return
-        if (item.gameId != null || home?.active != null) { play(); return }
-        challengeFrom = if (view == View.Challenges) View.Challenges else View.Home
-        view = View.Challenge
-        challenge = null
-        run {
-            val open = api.challenge(item.code)
-            challenge = open
-            if (open.playedGameId == null && !open.expired && !open.own) beginChallenge(open)
+        if (item.gameId != null) { play(); return }
+        home?.active?.let { mine ->
+            // A game of your own is unfinished: it is played first, with a line on it saying whose challenge is next.
+            queuedChallenge = QueuedChallenge(item.code, who(item.from.displayName, item.from.address), mine.id)
+            play(); return
         }
+        challengeFrom = if (view == View.Challenges) View.Challenges else View.Home
+        enterChallenge(item.code, begin = true)
     }
     /** "Challenge" on another player's profile: play a Classic game, then send it to them. */
     fun challengePlayer(friend: Friend) {
@@ -219,7 +262,7 @@ internal class GameSession(
     fun closeFriendFinder() { if (!busy) { findingFriend = false; findError = null; friendMissing = false } }
     fun findFriend(name: String) {
         if (busy) return
-        if (name.isBlank()) { findError = "Enter your friend’s .skr name."; return }
+        if (name.isBlank()) { findError = "Enter your friend’s .skr or nickname."; return }
         findError = null; friendMissing = false
         run {
             val friend = try { api.findFriend(name.trim()) }
@@ -250,7 +293,7 @@ internal class GameSession(
     /** Sends the game to a friend by .skr name ([name]) or by wallet ([toAddress]). Errors stay in the sheet. */
     fun sendInvite(match: Match, name: String? = null, toAddress: String? = null) {
         if (busy || !match.challengeable) return
-        if (toAddress == null && name.isNullOrBlank()) { inviting = match; inviteError = "Enter your friend’s .skr name."; return }
+        if (toAddress == null && name.isNullOrBlank()) { inviting = match; inviteError = "Enter your friend’s .skr or nickname."; return }
         inviting = match; inviteError = null; invited = null
         run {
             try {
@@ -393,6 +436,7 @@ internal class GameSession(
             try { api.decline(item.code) }
             catch (e: MarketFailure) { if (e.status !in setOf(404, 409)) throw e }
             val left = { list: List<IncomingChallenge> -> list.filter { it.code != item.code } }
+            if (queuedChallenge?.code == item.code) queuedChallenge = null
             challengeInbox = challengeInbox?.let(left)
             home = home?.let { it.copy(incoming = left(it.incoming)) }
         }
