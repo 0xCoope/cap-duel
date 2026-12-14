@@ -165,14 +165,17 @@ test('read budget: a wallet\'s standing equals its row on every board, ties incl
   const now = '2026-12-16T12:00:00.000Z', day = snapshotKey(now);   // a Wednesday in a Daily-only week
   sqlite.prepare('INSERT INTO snapshots VALUES(?,?,?)').run(day, now, '[]');
   sqlite.prepare('INSERT INTO snapshots VALUES(?,?,?)').run(snapshotKey('2026-12-15T12:00:00.000Z'), '2026-12-15T12:00:00.000Z', '[]');
-  const wallets = ['w1','w2','w3','w4','w5','w6'];
+  const wallets = ['w1','w2','w3','w4','w5','w6','w7','w8'];
   wallets.forEach(w => visit(sqlite, w, now));
   sqlite.prepare('UPDATE profiles SET genesis=1 WHERE address IN (?,?,?)').run('w1','w3','w5');
+  // Names: w2's has no end date, w1's is still valid, w3's ran out a second ago and must not be shown.
   sqlite.prepare('INSERT INTO player_names VALUES(?,?,NULL,NULL)').run('w2','two.skr');
+  sqlite.prepare('INSERT INTO player_names VALUES(?,?,?,NULL)').run('w1','one.skr',Date.parse(now) + 86_400_000);
+  sqlite.prepare('INSERT INTO player_names VALUES(?,?,?,NULL)').run('w3','three.skr',Date.parse(now) - 1000);
   let n = 0;
-  const add = (address, mode, kind, points, score, finished, gameDay = day) => sqlite.prepare(`INSERT INTO games
-    (id,address,day,started,finished,position,phase,pairs,answers,score,mode,points,asked,timings,kind,rules)
-    VALUES(?,?,?,?,?,5,'result','[]','[]',?,?,?,NULL,'[]',?,2)`).run('g' + (++n), address, gameDay, finished ?? now, finished, score, mode, points, kind);
+  const add = (address, mode, kind, points, score, finished, gameDay = day, challenge = null) => { const id = 'g' + (++n); sqlite.prepare(`INSERT INTO games
+    (id,address,day,started,finished,position,phase,pairs,answers,score,mode,points,asked,timings,kind,rules,challenge)
+    VALUES(?,?,?,?,?,5,?,'[]','[]',?,?,?,NULL,'[]',?,2,?)`).run(id, address, gameDay, finished ?? now, finished, finished ? 'result' : 'question', score, mode, points, kind, challenge); return id; };
   // Today's Daily Duel: w1 and w2 tie on points, w6 has not finished.
   add('w1','daily','classic',700,5,'2026-12-16T10:00:00.000Z'); add('w2','daily','classic',700,4,'2026-12-16T10:05:00.000Z');
   add('w3','daily','classic',300,2,'2026-12-16T10:10:00.000Z'); add('w4','daily','classic',0,0,'2026-12-16T10:20:00.000Z');
@@ -182,12 +185,12 @@ test('read budget: a wallet\'s standing equals its row on every board, ties incl
   add('w3','daily','classic',900,5,'2026-12-15T09:00:00.000Z',yesterday); add('w5','daily','classic',700,4,'2026-12-15T09:30:00.000Z',yesterday);
   add('w2','daily','classic',50,1,'2026-12-15T09:40:00.000Z',yesterday);
   // Free games this week count on no points board; Endless and Meme only have boards of their own.
-  add('w4','free','classic',5000,5,'2026-12-16T11:00:00.000Z'); add('w1','free','meme',800,5,'2026-12-16T11:10:00.000Z');
+  const big = add('w4','free','classic',5000,5,'2026-12-16T11:00:00.000Z'), meme = add('w1','free','meme',800,5,'2026-12-16T11:10:00.000Z');
   add('w2','free','meme',800,5,'2026-12-16T11:15:00.000Z'); add('w5','free','endless',0,12,'2026-12-16T11:20:00.000Z');
   add('w1','free','endless',0,12,'2026-12-16T11:25:00.000Z'); add('w3','free','endless',0,3,'2026-12-16T11:30:00.000Z');
   // Before the boards went Daily-only: a free game that still counts on All time.
   sqlite.prepare('INSERT INTO snapshots VALUES(?,?,?)').run('2026-12-10/pool-v2', '2026-12-10T12:00:00.000Z', '[]');
-  add('w6','free','classic',1200,5,'2026-12-10T12:30:00.000Z','2026-12-10/pool-v2');
+  const early = add('w6','free','classic',1200,5,'2026-12-10T12:30:00.000Z','2026-12-10/pool-v2');
 
   const page = {offset:0, limit:25};
   for (const period of ['week','all','day','yesterday','endless-week','endless-all','meme-all']) for (const genesis of [false, true]) {
@@ -221,6 +224,34 @@ test('read budget: a wallet\'s standing equals its row on every board, ties incl
   // Yesterday's winner for the home screen: first by points, then by address, with the field size.
   const [sql, ...args] = local.dailyLeaderSql(yesterday, now);
   assert.deepEqual({...sqlite.prepare(sql).get(...args)}, {address:'w3', displayName:null, correct:5, players:3});
-  // Won a challenge: nobody here has played one.
-  assert.equal(sqlite.prepare(local.rivalSql).get('w1','w1'), undefined);
+  assert.deepEqual({...await db.prepare(sql).bind(...args).first()}, {address:'w3', displayName:null, correct:5, players:3});
+  // Today's: w1 and w2 tie on points, the lower address is first; the unfinished w6 is not a player; a valid name shows.
+  const [todaySql, ...todayArgs] = local.dailyLeaderSql(day, now);
+  assert.deepEqual({...sqlite.prepare(todaySql).get(...todayArgs)}, {address:'w1', displayName:'one.skr', correct:5, players:4});
+  assert.equal(sqlite.prepare(local.dailyLeaderSql('2026-12-01/pool-v2', now)[0]).get('2026-12-01/pool-v2', Date.parse(now)), undefined);
+  // Names on a standing and on a board row: valid ones show, the one that ran out does not.
+  const nameOf = async address => (await hosted.weekly(db, address, now, 'week')).displayName;
+  assert.deepEqual([await nameOf('w1'), await nameOf('w2'), await nameOf('w3'), await nameOf('w6')], ['one.skr', 'two.skr', null, null]);
+  const weekRows = (await hosted.leaderboard(db, 'w1', 'week', now, page)).rows;
+  assert.deepEqual(weekRows.map(r => [r.address, r.displayName, r.rank]), [['w3',null,1], ['w2','two.skr',2], ['w1','one.skr',3], ['w5',null,3], ['w4',null,5]]);
+
+  // Won a challenge, both halves. Nobody has played one yet.
+  const rival = address => !!sqlite.prepare(local.rivalSql).get(address, address);
+  assert.deepEqual(wallets.filter(rival), []);
+  const challenge = (code, gameId, address) => sqlite.prepare('INSERT INTO duel_challenges VALUES(?,?,?,?,?)').run(code, gameId, address, now, '2026-12-23T12:00:00.000Z');
+  challenge('CH1', big, 'w4');     // w4's 5000 points
+  challenge('CH2', meme, 'w1');    // w1's 800 points
+  add('w5','free','classic',300,3,'2026-12-16T11:40:00.000Z',day,'CH1');   // w5 took it and lost: the owner w4 beat a friend
+  add('w7','free','classic',9999,5,null,day,'CH1');                        // w7 has not finished: counts for nobody
+  add('w2','free','classic',900,5,'2026-12-16T11:45:00.000Z',day,'CH2');   // w2 took w1's and won
+  add('w3','free','classic',800,5,'2026-12-16T11:50:00.000Z',day,'CH2');   // w3 tied w1: a tie is not a win for either
+  challenge('CH3', early, 'w6');   // w6's 1200 points
+  add('w8','free','classic',100,1,null,day,'CH3');                         // w8 is behind but has not finished: no win for w6 yet
+  assert.deepEqual(wallets.filter(rival), ['w2', 'w4']);
+  // The same through both servers' profiles: the Rival badge.
+  for (const address of wallets) {
+    const badges = (await hosted.profile(db, address, now)).badges;
+    assert.deepEqual(badges, local.profile(sqlite, address, now).badges);
+    assert.equal(badges.includes('rival'), ['w2','w4'].includes(address), 'rival badge of ' + address);
+  }
 });
