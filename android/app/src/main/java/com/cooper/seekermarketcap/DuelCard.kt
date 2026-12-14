@@ -64,8 +64,10 @@ private fun easeOut(t: Float) = 1f - (1f - t) * (1f - t) * (1f - t)
     val lift = if (winner && cap != null) easeOut(reveal.segment(.45f, .85f)) else 0f
     val edge = when { missed -> Ink.red; picked -> Ink.signal; else -> Ink.foil }
     val spoken = buildString {
+        // On the clock: the name, the ticker and the one-word hint, so both cards are heard well inside ten seconds.
         append(coin.name).append(", ").append(coin.symbol)
-        listOfNotNull(coin.chain, coin.tag).takeIf { it.isNotEmpty() }?.let { append(". ").append(it.joinToString(", ")) }
+        if (cap == null) coin.tag?.let { append(", ").append(it) }
+        else listOfNotNull(coin.chain, coin.tag).takeIf { it.isNotEmpty() }?.let { append(". ").append(it.joinToString(", ")) }
         if (cap != null) append(". Market cap ").append(dollars(cap)).append(if (winner) ". Bigger" else "")
         if (picked) append(". Your pick")
     }
@@ -273,7 +275,7 @@ private fun easeOut(t: Float) = 1f - (1f - t) * (1f - t) * (1f - t)
 /** Five mini cards: played rounds face up, the current one framed, the rest face down. */
 @Composable internal fun RoundPips(match: Match) {
     Row(horizontalArrangement = Arrangement.spacedBy(5.dp),
-        modifier = Modifier.clearAndSetSemantics { contentDescription = "Round ${match.index} of 5" }) {
+        modifier = Modifier.clearAndSetSemantics { contentDescription = "Duel ${match.index} of 5" }) {
         for (i in 1..5) {
             val pick = match.answers.find { it.index == i }
             val size = Modifier.size(19.dp, 27.dp)

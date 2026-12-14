@@ -41,10 +41,10 @@ private data class IntroPage(val title: String, val body: String)
 
 /** What the trial duel does not show: the clock and the points, the Daily Duel, challenges. */
 private val pages = listOf(
-    IntroPage("Ten seconds\na round.",
-        "Five rounds a game. A right pick scores 100, plus up to 50 for speed. When the fuse runs out, the round scores zero."),
+    IntroPage("Ten seconds\na duel.",
+        "Five duels a game. A right pick scores 100, plus up to 50 for speed. When the fuse runs out, the duel scores zero."),
     IntroPage("A new Daily Duel\nevery day.",
-        "The same five duels for every player, once a day. Keep your streak going and climb today’s board."),
+        "The same five duels for every player, once a day. Keep your streak going and climb today’s leaderboard."),
     IntroPage("Play any\nSeeker.",
         "Challenge anyone by their .skr name, or tap the swords next to a player on the leaderboard. You both play the same five duels and see who read the market better."),
 )
@@ -125,7 +125,7 @@ private var keptTrial: TrialDuel? = null
     BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
         val viewport = maxHeight
         val cardWidth = (maxWidth - 44.dp) / 2
-        val roomy = viewport >= 640.dp
+        val roomy = viewport >= 640.dp && androidx.compose.ui.platform.LocalDensity.current.fontScale <= 1.3f
         Column(Modifier.fillMaxWidth()
             .then(if (roomy) Modifier.fillMaxHeight() else Modifier.verticalScroll(rememberScrollState()).heightIn(min = viewport))
             .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp), verticalArrangement = Arrangement.SpaceBetween) {
@@ -134,7 +134,7 @@ private var keptTrial: TrialDuel? = null
                 Text("Which has the bigger market cap?", style = MaterialTheme.typography.headlineSmall, color = Ink.onMat,
                     modifier = Modifier.semantics { heading() })
                 Box(Modifier.fillMaxWidth().then(if (roomy) Modifier.weight(1f) else Modifier).padding(top = 6.dp, bottom = 10.dp)) {
-                    Row(Modifier.fillMaxWidth()
+                    FontCap { Row(Modifier.fillMaxWidth()
                         .then(if (roomy) Modifier.fillMaxHeight().heightIn(max = cardWidth / .45f) else Modifier.height(cardWidth / .58f)),
                         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         val shown = duel
@@ -153,8 +153,8 @@ private var keptTrial: TrialDuel? = null
                                 modifier = Modifier.weight(1f).fillMaxHeight(),
                             )
                         }
-                    }
-                    VsSeal(Modifier.align(Alignment.TopCenter).offset(y = 64.dp))
+                    } }
+                    FontCap { VsSeal(Modifier.align(Alignment.TopCenter).offset(y = 64.dp)) }
                 }
             }
             // The footer has the verdict's height from the start, so the cards do not resize when they turn.
@@ -169,7 +169,7 @@ private var keptTrial: TrialDuel? = null
                 PrimaryAction(next, onClick = onward)
                 SourceLine(duel?.snapshot)
             } else Box(Modifier.fillMaxWidth().heightIn(min = footer)) {
-                Text(if (duel == null) "Dealing the cards…" else "Tap the card you think is bigger.", style = MaterialTheme.typography.titleMedium,
+                Text(if (duel == null) "Dealing the cards…" else "Tap the token with the bigger market cap.", style = MaterialTheme.typography.titleMedium,
                     color = Ink.onMat, textAlign = TextAlign.Center, modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth())
                 Box(Modifier.align(Alignment.BottomCenter)) { SourceLine(null) }
             }

@@ -71,6 +71,8 @@ internal val gameTypography = Typography(
     headlineSmall = cardStyle.copy(fontSize = 26.sp, lineHeight = 28.sp),
     titleLarge = TextStyle(fontFamily = UiFace, fontWeight = FontWeight.Bold, fontSize = 19.sp, lineHeight = 25.sp),
     titleMedium = TextStyle(fontFamily = UiFace, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 22.sp),
+    // Was missing until 0.9.6: the history rows and badge lines fell back to Material's own face.
+    titleSmall = TextStyle(fontFamily = UiFace, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 19.sp),
     bodyLarge = TextStyle(fontFamily = UiFace, fontSize = 16.sp, lineHeight = 24.sp),
     bodyMedium = TextStyle(fontFamily = UiFace, fontSize = 14.sp, lineHeight = 20.sp),
     bodySmall = TextStyle(fontFamily = UiFace, fontSize = 12.sp, lineHeight = 17.sp),

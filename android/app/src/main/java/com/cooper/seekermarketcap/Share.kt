@@ -349,7 +349,7 @@ internal fun shareProfile(context: Context, player: Player) {
     val name = player.displayName?.let(::nameLabel) ?: shortWallet(player.address)
     val facts = listOfNotNull(
         "🔥 ${player.streak}-day streak".takeIf { player.streak > 0 },
-        "${player.points} pts",
+        "${grouped(player.points)} pts",
         player.accuracy?.let { "${percent(it)} right" },
         "${player.badges.size}/${badgeCatalog.size} badges",
     ).joinToString(" · ")
@@ -432,7 +432,7 @@ internal fun drawProfileCard(context: Context, player: Player, name: String): Bi
 
     // Six stats, printed like a token's.
     val stats = listOf(
-        "DAY STREAK" to player.streak.toString(), "BEST STREAK" to player.best.toString(), "POINTS" to player.points.toString(),
+        "DAY STREAK" to player.streak.toString(), "BEST STREAK" to player.best.toString(), "POINTS" to grouped(player.points),
         "GAMES" to player.games.toString(), "ACCURACY" to (player.accuracy?.let(::percent) ?: "—"),
         "BADGES" to "${player.badges.size}/${badgeCatalog.size}",
     )

@@ -40,8 +40,8 @@ import java.time.Instant
     val rows = sent?.let(::sentRows)
     val actions = @Composable {
         ChipRow {
-            ChipAction("From the board", CapGlyph.Trophy, enabled, modifier = Modifier.weight(1f)) { controller.board(Period.All) }
-            ChipAction("Send app link", CapGlyph.Share, enabled, modifier = Modifier.weight(1f)) { shareInvite(context) }
+            ChipAction("Leaderboard", CapGlyph.Trophy, enabled, clickLabel = "pick a rival on the leaderboard") { controller.board(Period.All) }
+            ChipAction("Send app link", CapGlyph.Share, enabled) { shareInvite(context) }
         }
     }
     if (incoming.isEmpty() && rows != null && rows.isEmpty()) {
@@ -130,7 +130,7 @@ internal fun timeLeft(expiresAt: String?): String? {
             WalletAvatar(item.from.address, 40, item.from.avatar)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text("$from challenged you", style = MaterialTheme.typography.titleMedium, color = Ink.ink,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text("${item.from.score}/5 · ${item.from.points} pts to beat" + if (item.kind == "meme") " · Meme only" else "",
                     style = MaterialTheme.typography.bodySmall, color = Ink.inkSoft)
             }
@@ -189,7 +189,7 @@ private fun verdict(challenge: Challenge, invite: SentInvite): Verdict {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(who(invite.displayName, invite.address), style = MaterialTheme.typography.titleSmall, color = Ink.ink,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(v.detail, style = MaterialTheme.typography.bodySmall, color = Ink.inkSoft, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(v.detail, style = MaterialTheme.typography.bodySmall, color = Ink.inkSoft, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         Tag(v.label, v.background, v.ink)
         CapIcon(CapGlyph.Chevron, Modifier.size(15.dp), Ink.inkSoft)

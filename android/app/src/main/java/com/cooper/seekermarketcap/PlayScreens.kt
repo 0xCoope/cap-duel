@@ -20,6 +20,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -38,7 +39,7 @@ import androidx.compose.animation.core.LinearEasing
     FannedHand(starterHand, Modifier.padding(top = 6.dp))
     Title("Which cap is bigger?")
     // Since 0.9.6 a newcomer gets here from the trial duel, so the screen says what the game adds to that one tap.
-    BodyText("A new Daily Duel every day: the same five duels for every player, ten seconds a round. Sign in to play today’s and climb the board.",
+    BodyText("A new Daily Duel every day: the same five duels for every player, ten seconds each. Sign in to play today’s and climb the leaderboard.",
         Ink.onMat)
     // The sign-in button sits low, where the thumb rests.
     Spacer(Modifier.weight(1f))
@@ -121,7 +122,7 @@ internal fun dailyStanding(daily: DailyInfo?): String? {
     if (active != null) {
         PaperPanel {
             Tag(active.label())
-            Text(if (active.endless) "Round ${active.index} · ${active.score} in a row" else "Round ${active.index} of 5",
+            Text(if (active.endless) "Duel ${active.index} · ${active.score} in a row" else "Duel ${active.index} of 5",
                 style = MaterialTheme.typography.headlineSmall, color = Ink.ink)
             BodyText("Your game is waiting where you left it. The clock restarts when the next card is dealt.", Ink.inkSoft)
         }
@@ -154,8 +155,8 @@ internal fun dailyStanding(daily: DailyInfo?): String? {
             CapIcon(CapGlyph.Chevron, Modifier.size(16.dp), Ink.inkSoft)
         }
         HorizontalDivider(color = Ink.foil, modifier = Modifier.padding(vertical = 2.dp))
-        CardStatRow("DAILY STREAK", if (player.streak == 1) "1 day" else "${player.streak} days", big = true)
-        CardStatRow("POINTS THIS WEEK", home.weekly.points.toString())
+        CardStatRow("DAY STREAK", if (player.streak == 1) "1 day" else "${player.streak} days", big = true)
+        CardStatRow("POINTS THIS WEEK", grouped(home.weekly.points))
         CardStatRow("WEEKLY RANK", home.weekly.rank?.let { "#$it" } ?: "—")
     }
 }
@@ -229,7 +230,7 @@ internal fun yesterdayLine(y: Yesterday?): String? {
         PrimaryAction("Share today’s result", !controller.busy) {
             controller.shareToday({ match -> previewCardBase64(context, match, sharer) }) { match, url -> shareResult(context, match, url, sharer) }
         }
-        CenteredChip("Today’s board", CapGlyph.Trophy, !controller.busy) { controller.board(Period.Day) }
+        CenteredChip("Today’s leaderboard", CapGlyph.Trophy, !controller.busy) { controller.board(Period.Day) }
     } else {
         PrimaryAction(if (daily.status == "active") "Resume Daily Duel" else "Play Daily Duel", !controller.busy) { controller.play("daily") }
     }
@@ -249,7 +250,7 @@ internal fun yesterdayLine(y: Yesterday?): String? {
 @Composable private fun Points(points: Int, unit: String = "PTS") {
     Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(4.dp),
         modifier = Modifier.semantics(mergeDescendants = true) {}) {
-        Text("$points", style = cardStyle.copy(fontSize = 26.sp, lineHeight = 26.sp), color = Ink.onMat)
+        Text(grouped(points), style = cardStyle.copy(fontSize = 26.sp, lineHeight = 26.sp), color = Ink.onMat)
         Text(unit, style = tagStyle, color = Ink.onMatSoft, modifier = Modifier.padding(bottom = 3.dp))
     }
 }
@@ -283,10 +284,13 @@ internal fun yesterdayLine(y: Yesterday?): String? {
     LaunchedEffect(match.id, match.index, match.phase, match.receivedAt) {
         if (match.phase != "question" || limit == null) return@LaunchedEffect
         var lastTick = Long.MAX_VALUE
+        var halfSpoken = (match.timeLeftMs() ?: 0L) <= 5000L
         while (isActive) {
             val left = match.timeLeftMs() ?: break
             leftMs = left
             val second = (left + 999) / 1000
+            // TalkBack reads the clock only under the finger: say the halfway mark once.
+            if (second == 5L && !halfSpoken && controller.pendingChoice == null) { halfSpoken = true; view.announceForAccessibility("5 seconds left") }
             if (second in 1..3 && second < lastTick && controller.pendingChoice == null) {
                 lastTick = second
                 feel?.play(GameFeel.Cue.Tick, view)
@@ -301,7 +305,7 @@ internal fun yesterdayLine(y: Yesterday?): String? {
         val viewport = maxHeight
         val cardWidth = (maxWidth - 44.dp) / 2
         // Tall phones: no scrolling, the cards take every spare dp. Short screens and large fonts scroll.
-        val roomy = viewport >= 640.dp
+        val roomy = viewport >= 640.dp && androidx.compose.ui.platform.LocalDensity.current.fontScale <= 1.3f
         Column(Modifier.fillMaxWidth()
             .then(if (roomy) Modifier.fillMaxHeight() else Modifier.verticalScroll(rememberScrollState()).heightIn(min = viewport))
             .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp),
@@ -331,7 +335,7 @@ internal fun yesterdayLine(y: Yesterday?): String? {
                 Text(if (finalDuel) "Final duel: which cap is bigger?" else "Which has the bigger market cap?",
                     style = MaterialTheme.typography.headlineSmall, color = if (finalDuel) Ink.signal else Ink.onMat)
                 Box(Modifier.fillMaxWidth().then(if (roomy) Modifier.weight(1f) else Modifier).padding(top = 6.dp, bottom = 10.dp)) {
-                    Row(Modifier.fillMaxWidth()
+                    FontCap { Row(Modifier.fillMaxWidth()
                         .then(if (roomy) Modifier.fillMaxHeight().heightIn(max = cardWidth / .45f) else Modifier.height(cardWidth / .58f)),
                         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         listOf(pair.left, pair.right).forEachIndexed { side, coin ->
@@ -351,8 +355,8 @@ internal fun yesterdayLine(y: Yesterday?): String? {
                                 modifier = Modifier.weight(1f).fillMaxHeight(),
                             )
                         }
-                    }
-                    VsSeal(Modifier.align(Alignment.TopCenter).offset(y = 64.dp))
+                    } }
+                    FontCap { VsSeal(Modifier.align(Alignment.TopCenter).offset(y = 64.dp)) }
                 }
             }
             // The footer keeps the reveal's height from the start, so the cards never resize mid-flip.
@@ -363,7 +367,7 @@ internal fun yesterdayLine(y: Yesterday?): String? {
                 controller.resending -> "Your pick hasn’t been sent yet."
                 waiting != null -> "Locking in your pick…"
                 !match.endless && match.index == 5 -> "The closest call of the five."
-                match.index == 1 -> "Tap the card you think is bigger."
+                match.index == 1 -> "Tap the token with the bigger market cap."
                 else -> ""
             }
             if (pick == null && roomy) {
@@ -379,7 +383,7 @@ internal fun yesterdayLine(y: Yesterday?): String? {
                     Verdict(pick, match.endless)
                     // Endless that ends on its first question has nothing to show on a result: deal a new run from here.
                     if (match.endless && match.completed && match.index == 1) PrimaryAction("Deal again", !controller.busy, onClick = controller::dealAgain)
-                    else PrimaryAction(if (match.completed) "See result" else "Next round", !controller.busy, onClick = controller::next)
+                    else PrimaryAction(if (match.completed) "See result" else "Next duel", !controller.busy, onClick = controller::next)
                 } else {
                     Text(hint, style = MaterialTheme.typography.titleMedium, color = Ink.onMat,
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.fillMaxWidth())
@@ -394,7 +398,7 @@ internal fun yesterdayLine(y: Yesterday?): String? {
 @Composable private fun EndlessCounter(match: Match) {
     Row(Modifier.semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.Bottom,
         horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text("ROUND", style = tagStyle, color = Ink.onMatSoft, modifier = Modifier.padding(bottom = 3.dp))
+        Text("DUEL", style = tagStyle, color = Ink.onMatSoft, modifier = Modifier.padding(bottom = 3.dp))
         Text("${match.index}", style = cardStyle.copy(fontSize = 26.sp, lineHeight = 26.sp), color = Ink.signal)
     }
 }
@@ -509,7 +513,7 @@ private const val LOW_SCORE = 2
     }
     ChipRow {
         // Three to a line on a 400dp phone, compact so the labels keep their last letters; the board gives way first.
-        val chip = Modifier.weight(1f)
+        val chip = Modifier
         var room = 3
         if (!shareShown) { ChipAction("Share", CapGlyph.Share, !controller.busy, modifier = chip, compact = true, onClick = share); room-- }
         if (!challengeShown) {
@@ -520,7 +524,7 @@ private const val LOW_SCORE = 2
         }
         if (soloChip) { ChipAction("New game", CapGlyph.Arena, !controller.busy, modifier = chip, compact = true, onClick = playAgain); room-- }
         ChipAction("Review", CapGlyph.History, !controller.busy, modifier = chip, compact = true) { controller.openReview(match.id) }
-        if (room > 1) ChipAction("Board", CapGlyph.Trophy, !controller.busy, modifier = chip, compact = true) {
+        if (room > 1) ChipAction("Leaderboard", CapGlyph.Trophy, !controller.busy, modifier = chip, compact = true) {
             controller.board(when { match.daily -> Period.Day; match.endless -> Period.Endless; match.meme -> Period.Memes; else -> Period.Week })
         }
     }
@@ -610,8 +614,8 @@ private const val LOW_SCORE = 2
     fun gap(pct: Double) = if (pct >= 100) String.format(java.util.Locale.US, "%.1f×", 1 + pct / 100)
         else String.format(java.util.Locale.US, "%.1f%%", pct)
     PaperPanel {
-        Text("Missed duels", style = MaterialTheme.typography.headlineSmall, color = Ink.ink)
-        BodyText("Every round is closer than the last: the first gap is the widest, the final duel the narrowest.", Ink.inkSoft)
+        Text("Missed duels", style = MaterialTheme.typography.headlineSmall, color = Ink.ink, modifier = Modifier.semantics { heading() })
+        BodyText("Every duel is closer than the last: the first gap is the widest, the final one the narrowest.", Ink.inkSoft)
         misses.forEach { pick ->
             val bigger = if (pick.winner == pick.pair.left.id) pick.pair.left else pick.pair.right
             val smaller = if (bigger == pick.pair.left) pick.pair.right else pick.pair.left
@@ -668,14 +672,15 @@ private const val LOW_SCORE = 2
             // the accuracy. (It used to print "WEEKLY RANK —" and "POINTS THIS WEEK 0" under a good score.)
             if (match.endless || match.daily || record != null) {
                 HorizontalDivider(color = Ink.foil)
-                Row(Modifier.fillMaxWidth()) {
+                // A gap, so two long labels at a large font wrap inside their halves and never touch.
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     when {
                         match.endless -> {
                             Stat("best run", (listOfNotNull(best, match.score).maxOrNull() ?: match.score).toString(), Modifier.weight(1f))
-                            Stat("rounds played", match.answers.size.toString(), Modifier.weight(1f))
+                            Stat("duels played", match.answers.size.toString(), Modifier.weight(1f))
                         }
                         match.daily -> {
-                            if (streak != null) Stat("daily streak", if (streak == 1) "1 day" else "$streak days", Modifier.weight(1f))
+                            if (streak != null) Stat("day streak", if (streak == 1) "1 day" else "$streak days", Modifier.weight(1f))
                             else Stat("weekly rank", rank?.let { "#$it" } ?: "—", Modifier.weight(1f))
                             Stat("points this week", grouped(match.weekly?.points ?: 0), Modifier.weight(1f))
                         }

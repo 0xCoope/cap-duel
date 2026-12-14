@@ -10,6 +10,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -19,6 +20,9 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.Placeable
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -33,6 +37,8 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withLink
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -79,7 +85,7 @@ private const val COINGECKO_URL = "https://www.coingecko.com/?utm_source=cap-due
 /**
  * CoinGecko attribution, centred: "Data powered by" plus the official CoinGecko lockup
  * (from the CoinGecko Brand Kit, unmodified), linked to coingecko.com as their guide asks.
- * The whole pill is one 40dp link target; the snapshot time follows when market data is shown.
+ * The whole pill is one 48dp link target; the snapshot time follows when market data is shown.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable internal fun SourceLine(snapshot: String? = null, onPaper: Boolean = false) {
@@ -87,7 +93,7 @@ private const val COINGECKO_URL = "https://www.coingecko.com/?utm_source=cap-due
     val soft = if (onPaper) Ink.inkSoft else Ink.onMatSoft
     FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center,
         verticalArrangement = Arrangement.Center) {
-        Row(Modifier.heightIn(min = 40.dp).clip(RoundedCornerShape(10.dp))
+        Row(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(10.dp))
             .clickable(onClickLabel = "Open CoinGecko") { uri.openSafely(COINGECKO_URL) }
             .padding(horizontal = 8.dp)
             .semantics(mergeDescendants = true) { contentDescription = "Data powered by CoinGecko" },
@@ -98,7 +104,7 @@ private const val COINGECKO_URL = "https://www.coingecko.com/?utm_source=cap-due
         }
         snapshot?.let {
             Text(whenText(it), color = soft, style = MaterialTheme.typography.labelSmall,
-                modifier = Modifier.heightIn(min = 40.dp).wrapContentHeight(Alignment.CenterVertically).padding(end = 8.dp))
+                modifier = Modifier.heightIn(min = 48.dp).wrapContentHeight(Alignment.CenterVertically).padding(end = 8.dp))
         }
     }
 }
@@ -152,9 +158,52 @@ private const val COINGECKO_URL = "https://www.coingecko.com/?utm_source=cap-due
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { ChipAction(label, glyph, enabled, onPaper, onClick = onClick) }
 }
 
-/** Two or three chips sharing one line in equal widths. */
-@Composable internal fun ChipRow(content: @Composable RowScope.() -> Unit) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), content = content)
+/**
+ * Two or three chips across the full width. Each gets the room its label needs and the spare room is shared
+ * out equally; when the labels do not fit one line (a large system font, "Leaderboard" on a narrow phone)
+ * the chips wrap onto a second line. Until 0.9.6 they shared the line in equal thirds and a label
+ * that did not fit was cut ("Revi…").
+ */
+@Composable internal fun ChipRow(content: @Composable () -> Unit) {
+    Layout(content, Modifier.fillMaxWidth()) { chips, constraints ->
+        val gap = 8.dp.roundToPx()
+        val width = constraints.maxWidth
+        val wanted = chips.map { it.maxIntrinsicWidth(Constraints.Infinity).coerceAtMost(width) }
+        // Fill lines greedily.
+        val lines = mutableListOf(mutableListOf<Int>())
+        var used = 0
+        wanted.forEachIndexed { i, w ->
+            val line = lines.last()
+            if (line.isNotEmpty() && used + gap + w > width) { lines += mutableListOf(i); used = w }
+            else { used += (if (line.isEmpty()) 0 else gap) + w; line += i }
+        }
+        val placed = mutableListOf<Triple<Placeable, Int, Int>>()
+        var y = 0
+        lines.filter { it.isNotEmpty() }.forEachIndexed { row, line ->
+            if (row > 0) y += gap
+            val spare = (width - line.sumOf { wanted[it] } - gap * (line.size - 1)).coerceAtLeast(0)
+            val widths = line.mapIndexed { n, i -> wanted[i] + spare / line.size + if (n < spare % line.size) 1 else 0 }
+            val height = line.indices.maxOf { n -> chips[line[n]].maxIntrinsicHeight(widths[n]) }
+            var x = 0
+            line.forEachIndexed { n, i ->
+                placed += Triple(chips[i].measure(Constraints.fixed(widths[n], height)), x, y)
+                x += widths[n] + gap
+            }
+            y += height
+        }
+        layout(width, y) { placed.forEach { (chip, x, top) -> chip.placeRelative(x, top) } }
+    }
+}
+
+/**
+ * The system font size, followed only up to [max]. For what is printed to a fixed size and cannot reflow:
+ * the trading cards, the mode tiles and the tab bar hold at 130% and fall apart above it ("Challen/ges",
+ * "MARK", the token picture squeezed to a strip). Everything else grows with the setting and scrolls.
+ */
+@Composable internal fun FontCap(max: Float = 1.3f, content: @Composable () -> Unit) {
+    val density = LocalDensity.current
+    if (density.fontScale <= max) content()
+    else CompositionLocalProvider(LocalDensity provides Density(density.density, max), content = content)
 }
 
 @Composable internal fun PaperPanel(modifier: Modifier = Modifier, edge: Color = Ink.foil, content: @Composable ColumnScope.() -> Unit) {
@@ -187,7 +236,7 @@ private const val COINGECKO_URL = "https://www.coingecko.com/?utm_source=cap-due
             val pick = answers.find { it.index == i }
             val verdict = when (pick?.correct) { true -> "right, ${pick.points} points"; false -> "missed"; null -> "not played" }
             Column(horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.clearAndSetSemantics { contentDescription = "Round $i, $verdict" }) {
+                modifier = Modifier.clearAndSetSemantics { contentDescription = "Duel $i, $verdict" }) {
                 val fill = when (pick?.correct) { true -> Ink.signal; false -> Ink.red; null -> Ink.paperShade }
                 Box(Modifier.size(34.dp, 44.dp).clip(RoundedCornerShape(7.dp)).background(fill)
                     .border(1.5.dp, if (pick == null) Ink.foil else Ink.ink, RoundedCornerShape(7.dp)),

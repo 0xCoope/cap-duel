@@ -133,7 +133,7 @@ internal fun Modifier.mat() = drawBehind {
         // Mid-game the tabs are hidden: switching away during a question used to burn the round.
         if (c.midGame) Spacer(Modifier.fillMaxWidth().background(Ink.matShade)
             .windowInsetsBottomHeight(WindowInsets.safeDrawing))
-        else GameNavigation(c)
+        else FontCap { GameNavigation(c) }
     }
 }
 

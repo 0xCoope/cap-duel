@@ -56,7 +56,7 @@ internal val badgeCatalog = listOf(
     BadgeInfo("streak_7", "Streak 7", "Play the Daily Duel seven days in a row.", "Daily", "7 days running", done = "Played the Daily Duel seven days in a row."),
     BadgeInfo("top_ten", "Top 10", "Finish a Daily Duel in the top ten (with ten or more players).", "Daily", "Daily top ten", done = "Finished a Daily Duel in the top ten."),
     BadgeInfo("podium", "Podium", "Finish a Daily Duel in the top three (with three or more players).", "Daily", "Daily top three", done = "Finished a Daily Duel in the top three."),
-    BadgeInfo("photo_finish", "Photo finish", "Get the fifth round right: the closest pair of the game.", "Skill", "Win round five", done = "Got the fifth round right: the closest pair of the game."),
+    BadgeInfo("photo_finish", "Photo finish", "Get the fifth duel right: the closest pair of the game.", "Skill", "Win duel five", done = "Got the fifth duel right: the closest pair of the game."),
     BadgeInfo("hat_trick", "Hat trick", "Get three right in a row.", "Skill", "3 in a row", done = "Got three right in a row."),
     BadgeInfo("on_target", "On target", "Get four of five right in one game.", "Skill", "4 of 5 right", done = "Got four of five right in one game."),
     BadgeInfo("quick_draw", "Quick draw", "Answer right in under two seconds.", "Skill", "Right in 2 s", done = "Answered right in under two seconds."),
@@ -125,7 +125,7 @@ internal fun nextBadge(player: Player): Pair<BadgeInfo, Pair<Int, Int>>? = playe
     selected?.let { id -> badge(id)?.let { BadgeSheet(it, player) { selected = null } } }
     PaperPanel {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Badges", style = MaterialTheme.typography.titleLarge, color = Ink.ink, modifier = Modifier.weight(1f))
+            Text("Badges", style = MaterialTheme.typography.titleLarge, color = Ink.ink, modifier = Modifier.weight(1f).semantics { heading() })
             Text("${held.count { id -> badgeCatalog.any { it.id == id } }}/${badgeCatalog.size}", style = cardStyle.copy(fontSize = 22.sp), color = Ink.ink)
         }
         nextBadge(player)?.let { (info, p) ->
@@ -163,7 +163,8 @@ internal fun nextBadge(player: Player): Pair<BadgeInfo, Pair<Int, Int>>? = playe
         progress != null -> "${count(progress.first)}/${count(progress.second)}"
         else -> info.goal
     }
-    Column(modifier.clip(RoundedCornerShape(10.dp)).clickable(role = Role.Button, onClickLabel = "Open ${info.title}", onClick = open)
+    // Four to a row: above 130% a name broke inside a word ("Perfec/t 5"). The sheet behind a tap grows freely.
+    FontCap { Column(modifier.clip(RoundedCornerShape(10.dp)).clickable(role = Role.Button, onClickLabel = "Open ${info.title}", onClick = open)
         .padding(vertical = 6.dp, horizontal = 2.dp)
         .clearAndSetSemantics { contentDescription = info.title + (if (earned) ", earned. " else ", locked. ") + info.howTo +
             (progress?.let { " " + progressText(info.id, it) + "." } ?: "") },
@@ -174,7 +175,7 @@ internal fun nextBadge(player: Player): Pair<BadgeInfo, Pair<Int, Int>>? = playe
         if (progress != null) ProgressTrack(progress.first.toFloat() / progress.second, Modifier.width(46.dp), 4)
         Text(caption, style = MaterialTheme.typography.labelSmall, color = Ink.inkSoft, textAlign = TextAlign.Center,
             maxLines = 2, overflow = TextOverflow.Ellipsis)
-    }
+    } }
 }
 
 /** The emblem a badge unlocks for the coin avatar, if any. */
@@ -185,7 +186,9 @@ private fun emblemFor(badgeId: String) = AvatarArt.earned.entries.firstOrNull { 
 @Composable internal fun BadgeSheet(info: BadgeInfo, player: Player, close: () -> Unit) {
     val earned = info.id in player.badges
     ModalBottomSheet(onDismissRequest = close, containerColor = Ink.paper, contentColor = Ink.ink) {
-        Column(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 28.dp),
+        // Scrolls: at a large system font the text is taller than the sheet.
+        Column(Modifier.fillMaxWidth().verticalScroll(androidx.compose.foundation.rememberScrollState())
+            .padding(start = 24.dp, end = 24.dp, bottom = 28.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
             BadgeIcon(info, true, 120.dp, Modifier.alpha(if (earned) 1f else .38f))
             Text(info.title, style = cardStyle.copy(fontSize = 32.sp, lineHeight = 34.sp), color = Ink.ink, textAlign = TextAlign.Center)
@@ -313,8 +316,8 @@ private fun emblemFor(badgeId: String) = AvatarArt.earned.entries.firstOrNull { 
 /** Under the Daily Duel: the other three ways to play, as a row of small cards. */
 @Composable internal fun ModeTiles(controller: GameSession) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("MORE WAYS TO PLAY", style = tagStyle, color = Ink.onMatSoft)
-        Row(Modifier.fillMaxWidth().height(androidx.compose.foundation.layout.IntrinsicSize.Max),
+        Text("MORE WAYS TO PLAY", style = tagStyle, color = Ink.onMatSoft, modifier = Modifier.semantics { heading() })
+        FontCap { Row(Modifier.fillMaxWidth().height(androidx.compose.foundation.layout.IntrinsicSize.Max),
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ModeTile("Free play", "Five duels", Modifier.weight(1f), !controller.busy, { FreeCover() }) { controller.play("free") }
             ModeTile("Meme only", "Meme tokens", Modifier.weight(1f), !controller.busy, { MemeCover() }) {
@@ -323,7 +326,7 @@ private fun emblemFor(badgeId: String) = AvatarArt.earned.entries.firstOrNull { 
             ModeTile("Endless", "Until a miss", Modifier.weight(1f), !controller.busy, { EndlessCover() }) {
                 controller.play("free", "endless")
             }
-        }
+        } }
     }
 }
 
@@ -385,7 +388,7 @@ internal fun who(name: String?, address: String) = name?.let(::nameLabel) ?: sho
     }
     val creator = who(challenge.creator.displayName, challenge.creator.address)
     PaperPanel(edge = Ink.signal) {
-        Tag(if (challenge.kind == "meme") "Meme only" else "Classic")
+        Tag(if (challenge.kind == "meme") "Meme only" else "Free play")
         Text(if (challenge.own) "Your challenge: ${challenge.creator.score}/5" else "$creator scored ${challenge.creator.score}/5",
             style = MaterialTheme.typography.headlineMedium, color = Ink.ink)
         BodyText("${challenge.creator.points} points. The same five token duels, ten seconds each." +
@@ -406,7 +409,7 @@ internal fun who(name: String?, address: String) = name?.let(::nameLabel) ?: sho
         else -> PrimaryAction("Accept challenge", !controller.busy, onClick = controller::acceptChallenge)
     }
     if (challenge.plays.isNotEmpty()) {
-        Text("Results", style = MaterialTheme.typography.headlineSmall, color = Ink.onMat)
+        Text("Results", style = MaterialTheme.typography.headlineSmall, color = Ink.onMat, modifier = Modifier.semantics { heading() })
         PaperPanel {
             ScoreLine(if (challenge.own) "You (sent it)" else "$creator (sent it)", challenge.creator.score, challenge.creator.points, true)
             HorizontalDivider(color = Ink.foil)
@@ -429,8 +432,9 @@ internal fun who(name: String?, address: String) = name?.let(::nameLabel) ?: sho
         horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Tag(if (item.kind == "meme") "Meme only challenge" else "Challenge")
+            // Two lines: at a large font one line kept the name and cut "challenged you".
             Text("$from challenged you", style = MaterialTheme.typography.titleMedium, color = Ink.ink,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text("${item.from.score}/5 · ${item.from.points} pts to beat", style = MaterialTheme.typography.bodySmall, color = Ink.inkSoft)
         }
         Box(Modifier.clip(RoundedCornerShape(10.dp)).background(Ink.mat).padding(horizontal = 14.dp, vertical = 10.dp)) {

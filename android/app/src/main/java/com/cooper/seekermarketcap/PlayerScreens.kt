@@ -32,6 +32,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -59,7 +60,9 @@ private fun standingStat(row: Standing, period: Period): String? = when {
 
 /** [onDuel]: the crossed-swords button on someone else's line, which plays a game and sends it to them. */
 @Composable private fun StandingLine(row: Standing, me: Boolean, enabled: Boolean, unit: String = "PTS", stat: String? = null,
-    onDuel: (() -> Unit)? = null, onOpen: () -> Unit) {
+    onDuel: (() -> Unit)? = null, onOpen: () -> Unit) = FontCap(1.5f) {
+    // A line of the table: rank, coin, name, points and the swords share one row, so the font follows the
+    // system setting to 150% and no further (at 200% the name was down to its first eight letters).
     val shape = RoundedCornerShape(14.dp)
     Row(Modifier.fillMaxWidth().paper(shape, if (me) 8.dp else 4.dp, if (me) Ink.signal else Ink.foil)
         .clickable(enabled = enabled, role = Role.Button, onClick = onOpen).heightIn(min = 62.dp)
@@ -88,12 +91,12 @@ private fun standingStat(row: Standing, period: Period): String? = when {
             }
         }
         Column(horizontalAlignment = Alignment.End) {
-            Text("${row.points}", style = cardStyle.copy(fontSize = 22.sp, lineHeight = 24.sp), color = Ink.ink)
+            Text(grouped(row.points), style = cardStyle.copy(fontSize = 22.sp, lineHeight = 24.sp), color = Ink.ink)
             Text(unit, style = tagStyle, color = Ink.inkSoft)
         }
         if (onDuel != null) {
             val label = "Challenge " + (row.displayName?.let(::nameLabel) ?: shortWallet(row.address))
-            Box(Modifier.size(44.dp).clip(RoundedCornerShape(10.dp)).border(1.5.dp, Ink.ink, RoundedCornerShape(10.dp))
+            Box(Modifier.size(48.dp).clip(RoundedCornerShape(10.dp)).border(1.5.dp, Ink.ink, RoundedCornerShape(10.dp))
                 .clickable(enabled = enabled, role = Role.Button, onClickLabel = label, onClick = onDuel)
                 .semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
                 CapIcon(CapGlyph.Arena, Modifier.size(22.dp), Ink.ink)
@@ -103,7 +106,7 @@ private fun standingStat(row: Standing, period: Period): String? = when {
 }
 
 /** Five boards in one tray: Today, Week and All time rank points; Memes and Endless rank each wallet's best, all time. */
-@Composable private fun PeriodSwitch(controller: GameSession) {
+@Composable private fun PeriodSwitch(controller: GameSession) = FontCap {
     Row(Modifier.fillMaxWidth().selectableGroup().clip(RoundedCornerShape(14.dp)).background(Ink.matShade)
         .padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         Period.entries.forEach { option ->
@@ -146,11 +149,12 @@ private fun standingStat(row: Standing, period: Period): String? = when {
             if (board != null) {
                 // Pin your own line only while it is not already in the loaded rows.
                 // Not on this board yet: say how to get on it instead of pinning "unranked, 0".
-                if (board.own.rank == null) item {
+                // An empty board says one thing ("…yet. Be first."), not that and how to get on it.
+                if (board.own.rank == null && board.rows.isNotEmpty()) item {
                     PaperPanel { BodyText(when (controller.period) {
-                        Period.Memes -> "Finish a Meme only game to get on this board."
-                        Period.Endless -> "Finish an Endless run to get on this board."
-                        else -> "Play today’s Daily Duel to get on the board." }, Ink.ink) }
+                        Period.Memes -> "Finish a Meme only game to get on this leaderboard."
+                        Period.Endless -> "Finish an Endless run to get on this leaderboard."
+                        else -> "Play today’s Daily Duel to get on the leaderboard." }, Ink.ink) }
                 } else if (board.rows.none { it.address == controller.address }) stickyHeader {
                     Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                         StandingLine(board.own, true, !controller.busy, unit, standingStat(board.own, controller.period)) {
@@ -162,7 +166,8 @@ private fun standingStat(row: Standing, period: Period): String? = when {
                         controller.period == Period.Day -> "No one has played today’s Daily Duel yet. Be first."
                         controller.period == Period.Memes -> "No Meme only games yet. Start one from the home screen."
                         controller.period == Period.Endless -> "No Endless runs yet. Start one from the home screen."
-                        else -> "Finish a game to join the leaderboard." }, Ink.inkSoft) }
+                        controller.period == Period.Week -> "No Daily Duel points this week yet. Be first."
+                        else -> "No Daily Duel points yet. Be first." }, Ink.inkSoft) }
                 }
                 items(board.rows, key = { it.address }) { row ->
                     val mine = row.address == controller.address
@@ -199,12 +204,12 @@ private fun standingStat(row: Standing, period: Period): String? = when {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             FriendsArt()
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text("Bring a rival", style = MaterialTheme.typography.headlineSmall, color = Ink.ink)
+                Text("Bring a rival", style = MaterialTheme.typography.headlineSmall, color = Ink.ink, modifier = Modifier.semantics { heading() })
                 // Not only friends (0.9.3): a review asked to play "other Seekers", so name the board as the place to find one.
                 val pitch = "Challenge any Seeker by their .skr name, or pick a rival from the leaderboard."
                 Text(when {
                     players == null -> pitch
-                    players <= 1 -> "The board is wide open. $pitch"
+                    players <= 1 -> "The leaderboard is wide open. $pitch"
                     else -> "Only $players players here so far. $pitch"
                 }, style = MaterialTheme.typography.bodySmall, color = Ink.inkSoft)
             }
@@ -214,10 +219,10 @@ private fun standingStat(row: Standing, period: Period): String? = when {
         // On Home only: on the leaderboard the rivals are already on screen.
         // Chips, not underlined text (0.9.4): Dima asked for the small actions to look like buttons.
         if (players == null) ChipRow {
-            ChipAction("From the board", CapGlyph.Trophy, !controller.busy, onPaper = true, modifier = Modifier.weight(1f)) {
+            ChipAction("Leaderboard", CapGlyph.Trophy, !controller.busy, onPaper = true, clickLabel = "pick a rival on the leaderboard") {
                 controller.board(Period.All)
             }
-            ChipAction("Send app link", CapGlyph.Share, !controller.busy, onPaper = true, modifier = Modifier.weight(1f)) {
+            ChipAction("Send app link", CapGlyph.Share, !controller.busy, onPaper = true) {
                 shareInvite(context)
             }
         } else CenteredChip("Send the app link", CapGlyph.Share, !controller.busy, onPaper = true) { shareInvite(context) }
@@ -377,7 +382,8 @@ private fun standingStat(row: Standing, period: Period): String? = when {
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
             TopBar {
-                if (own) IconButton(controller::settings, enabled = !controller.busy, modifier = Modifier.size(48.dp)) {
+                if (own) IconButton(controller::settings, enabled = !controller.busy,
+                    modifier = Modifier.size(48.dp).semantics { contentDescription = "Settings" }) {
                     CapIcon(CapGlyph.Settings, Modifier.size(24.dp), Ink.onMat)
                 }
             }
@@ -389,7 +395,7 @@ private fun standingStat(row: Standing, period: Period): String? = when {
             }
             item { BadgesPanel(player) }
             if (own && controller.home?.active != null) item { PrimaryAction("Resume game", !controller.busy, onClick = { controller.play() }) }
-            item { Text("Games", style = MaterialTheme.typography.headlineSmall, color = Ink.onMat) }
+            item { Text("Games", style = MaterialTheme.typography.headlineSmall, color = Ink.onMat, modifier = Modifier.semantics { heading() }) }
             if (history != null && history.games.isEmpty()) item {
                 PaperPanel { BodyText(if (own) "Your finished games will show up here." else "No games yet.", Ink.inkSoft) }
             }
@@ -448,7 +454,7 @@ private fun standingStat(row: Standing, period: Period): String? = when {
     TopBar()
     Title("Settings")
     if (feel != null) PaperPanel {
-        Text("Feel", style = MaterialTheme.typography.titleLarge, color = Ink.ink)
+        Text("Feel", style = MaterialTheme.typography.titleLarge, color = Ink.ink, modifier = Modifier.semantics { heading() })
         SettingSwitch("Sound effects", "Card taps, the last three seconds, wins and misses", feel.soundOn, feel::setSound)
         SettingSwitch("Vibration", "A short buzz when you play a card and on the reveal", feel.hapticsOn, feel::setHaptics)
     }
@@ -485,7 +491,7 @@ private fun coinGeckoPage(id: String) = "https://www.coingecko.com/en/coins/$id?
         picks.forEach { a ->
             PaperPanel(edge = if (a.correct) Ink.foil else Ink.red) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Round ${a.index}", style = MaterialTheme.typography.titleMedium, color = Ink.ink)
+                    Text("Duel ${a.index}", style = MaterialTheme.typography.titleMedium, color = Ink.ink)
                     Spacer(Modifier.weight(1f))
                     Tag(when { a.correct -> "+${a.points}"; a.selected == null -> "Time’s up"; else -> "Miss" },
                         if (a.correct) Ink.signal else Ink.red, if (a.correct) Ink.ink else Ink.onMat)
@@ -535,7 +541,7 @@ private fun coinGeckoPage(id: String) = "https://www.coingecko.com/en/coins/$id?
                 Box {
                     WalletAvatar(player.address, 88, player.avatar, player.genesis,
                         Modifier.then(if (own) Modifier.clip(CircleShape)
-                            .clickable(enabled = !controller.busy, role = Role.Button, onClickLabel = "Change avatar") { controller.pickAvatar(true) }
+                            .clickable(enabled = !controller.busy, role = Role.Button, onClickLabel = "Change coin") { controller.pickAvatar(true) }
                             else Modifier))
                     if (own) Box(Modifier.align(Alignment.BottomEnd).size(28.dp).clip(CircleShape).background(Ink.ink)
                         .clearAndSetSemantics { }, contentAlignment = Alignment.Center) {
@@ -604,6 +610,11 @@ private fun coinGeckoPage(id: String) = "https://www.coingecko.com/en/coins/$id?
 @Composable private fun Showcase(player: Player) {
     val pins = boardBadges(player.badges)
     if (pins.isEmpty()) return
+    // Three fixed columns: above 130% the names and "% have it" ran into each other.
+    FontCap { ShowcaseRow(player, pins) }
+}
+
+@Composable private fun ShowcaseRow(player: Player, pins: List<BadgeInfo>) {
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Ink.paperShade).padding(vertical = 10.dp, horizontal = 6.dp)
         .semantics(mergeDescendants = true) { contentDescription = "Showcase: " + pins.joinToString(", ") { it.title } }) {
         pins.forEach { info ->
@@ -675,7 +686,7 @@ private fun coinGeckoPage(id: String) = "https://www.coingecko.com/en/coins/$id?
                 CoinPreview(emblem, plate, 84, player.genesis)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text("Your coin", style = cardStyle.copy(fontSize = 28.sp, lineHeight = 30.sp), color = Ink.ink)
-                    Text("Shown on the boards, in challenges and on your card.", style = MaterialTheme.typography.bodySmall, color = Ink.inkSoft)
+                    Text("Shown on the leaderboards, in challenges and on your card.", style = MaterialTheme.typography.bodySmall, color = Ink.inkSoft)
                 }
             }
             Text("Emblem", style = MaterialTheme.typography.titleSmall, color = Ink.inkSoft)
