@@ -31,7 +31,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.flow.first
 
 /** The play mat: graphite, lit from the middle, darker toward the edges. */
-private fun Modifier.mat() = drawBehind {
+internal fun Modifier.mat() = drawBehind {
     drawRect(Brush.radialGradient(listOf(Ink.mat, Ink.matDeep),
         center = Offset(size.width / 2, size.height * .38f), radius = size.maxDimension * .72f))
 }

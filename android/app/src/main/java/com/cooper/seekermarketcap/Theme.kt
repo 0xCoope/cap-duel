@@ -150,5 +150,13 @@ internal fun whenText(iso: String): String = parseIso(iso)?.let {
     SimpleDateFormat("MMM d · HH:mm 'UTC'", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }.format(it)
 } ?: iso
 
+/** "DEC 14": the UTC day of a timestamp, for the corner of a card. Empty when it cannot be read. */
+internal fun dayTag(iso: String): String = runCatching {
+    java.time.LocalDate.parse(iso.take(10)).format(java.time.format.DateTimeFormatter.ofPattern("MMM d", Locale.US)).uppercase(Locale.US)
+}.getOrDefault("")
+
+/** 12,480: a whole number the way the cards print it. */
+internal fun grouped(value: Int): String = NumberFormat.getIntegerInstance(Locale.US).format(value)
+
 internal fun todayLabel(): String =
     SimpleDateFormat("MMM d", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }.format(java.util.Date())

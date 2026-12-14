@@ -66,6 +66,7 @@ internal data class Challenge(
     /** Sent challenges only: who it went to by name (empty for a link), and when it runs out. */
     val invites: List<SentInvite> = emptyList(), val expiresAt: String? = null,
 )
+internal data class ModeRecord(val best: Int?, val accuracy: Double?)
 internal data class Match(
     val id: String, val phase: String, val index: Int, val score: Int, val snapshot: String,
     val question: Pairing?, val answers: List<Pick>, val weekly: Standing?,
@@ -75,6 +76,8 @@ internal data class Match(
     val rival: Rival? = null, val challengeCode: String? = null,
     /** Every badge the player holds, sent with the result so the app can spot a new one. */
     val badges: List<String>? = null,
+    /** A finished Free play or Meme only game: the most points in one game of that mode, and the accuracy over all games. */
+    val record: ModeRecord? = null,
     /** SystemClock.elapsedRealtime() when this response arrived; the countdown runs from here. */
     val receivedAt: Long = android.os.SystemClock.elapsedRealtime()
 ) {
@@ -169,7 +172,8 @@ private fun JSONObject.match(): Match {
         optString("mode", "free"), optionalInt("points") ?: 0,
         question?.optionalLong("timeLimitMs"), question?.optionalLong("remainingMs"),
         optString("kind", "classic"), optString("status") == "completed",
-        rival(), optionalString("challengeCode"), strings("badges"))
+        rival(), optionalString("challengeCode"), strings("badges"),
+        optJSONObject("record")?.let { ModeRecord(it.optionalInt("best"), it.optionalDouble("accuracy")) })
 }
 private fun JSONObject.incoming() = IncomingChallenge(getString("code"), optString("kind", "classic"),
     getJSONObject("from").play(), optionalString("gameId"), optionalString("expiresAt"))

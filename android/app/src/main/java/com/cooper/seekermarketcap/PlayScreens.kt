@@ -19,6 +19,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -62,6 +63,20 @@ import androidx.compose.animation.core.LinearEasing
         }
     }
     return nextDuelText(now)
+}
+
+/**
+ * The same standing as the stamp on the result card ("BEAT 56%", with TODAY under it). Null when there is nothing
+ * to stamp: no standing yet, or nobody beaten, where the plain line says the place without a fanfare.
+ */
+internal fun dailyStamp(daily: DailyInfo?): String? {
+    val rank = daily?.rank ?: return null
+    val players = daily.players ?: return null
+    return when {
+        players <= 1 -> "FIRST IN"
+        rank == 1 -> "#1 OF $players"
+        else -> ((players - rank) * 100 / (players - 1)).takeIf { it >= 1 }?.let { "BEAT $it%" }
+    }
 }
 
 /** Where today's Daily Duel left you among everyone who finished it; null before anyone else has. */
@@ -404,14 +419,21 @@ internal fun yesterdayLine(y: Yesterday?): String? {
     }
 }
 
-/** The right answers a game needs before its result leads with sharing; below [LOW_SCORE] it leads with another go. */
+/** A Daily Duel with this many right leads with sharing; a game at or below [LOW_SCORE] lists the duels that got away. */
 private const val HIGH_SCORE = 4
 private const val LOW_SCORE = 2
 
+/**
+ * The result, top to bottom: the score card, what it earned, tomorrow (after a Daily Duel), then the buttons.
+ * The yellow button is the next game: "Play again", or today's Daily Duel while it is still unplayed. Only a
+ * strong Daily Duel, which cannot be replayed, leads with sharing. Until 0.9.6 the yellow button changed with
+ * the score, and "Play again" moved between yellow, outlined and a chip.
+ */
 @Composable private fun Results(controller: GameSession, match: Match) {
     val feel = LocalFeel.current
     val view = LocalView.current
     val context = LocalContext.current
+    val land = remember(match.id) { controller.justFinished(match.id) }
     LaunchedEffect(match.id) { if (controller.consumeFinish(match.id)) feel?.play(GameFeel.Cue.Finish, view) }
     val sharer = sharerOf(controller.home?.player)
     val share = {
@@ -419,30 +441,28 @@ private const val LOW_SCORE = 2
     }
     val low = !match.endless && match.score <= LOW_SCORE
     val high = !match.endless && match.score >= HIGH_SCORE
+    val player = controller.home?.player
     TopBar()
     InviteDialog(controller)
     RivalPanel(match)
-    if (controller.game?.id == match.id) NewBadgePanel(controller.freshBadges)
-    if (controller.game?.id == match.id && controller.freshBadges.isEmpty()) NextBadgeLine(controller.home?.player)
-    ScoreCard(match, controller.home?.player?.bestEndless, controller.home?.player?.streak?.takeIf { low })
-    if (match.daily) {
-        val daily = controller.home?.daily?.takeIf { it.gameId == match.id && it.completed }
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            dailyStanding(daily)?.let {
-                Text(it, style = MaterialTheme.typography.titleMedium, color = Ink.onMat,
-                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-            }
-            NextDuelLine(rememberNextDuel(), onPaper = false)
-        }
+    val standing = controller.home?.daily?.takeIf { match.daily && it.gameId == match.id && it.completed }
+    val stamp = dailyStamp(standing)
+    ScoreCard(match, player?.bestEndless, player?.streak?.takeIf { low }, stamp, dailyStanding(standing), land)
+    if (stamp == null) dailyStanding(standing)?.let {
+        Text(it, style = MaterialTheme.typography.titleMedium, color = Ink.onMat, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
     }
-    if (low) MissedDuels(match)
-    // One yellow action, picked by what this result invites: a rematch, a brag, or another go.
+    if (controller.game?.id == match.id) {
+        if (controller.freshBadges.isNotEmpty()) NewBadgeStrip(controller.freshBadges) else NextBadgeLine(player)
+    }
+    if (match.daily) TomorrowDuel()
+
     val playAgain = { if (match.daily) controller.play("free") else controller.play("free", match.kind) }
-    val playLabel = if (match.daily) "Free play" else "Play again"
-    var shareShown = true
-    var playShown = true
     val target = controller.rivalTarget
     val rival = match.rival
+    val today = controller.home?.daily
+    var shareShown = false
+    var challengeShown = !match.challengeable
+    var soloChip = false
     when {
         match.challengeable && target != null -> {
             // Picked on the leaderboard: one tap sends this game to them.
@@ -450,49 +470,49 @@ private const val LOW_SCORE = 2
                 controller.sendInvite(match, toAddress = target.address)
             }
             SecondaryAction("Challenge someone else", !controller.busy) { controller.openInvite(match) }
-            shareShown = false; playShown = false
+            challengeShown = true
         }
         rival != null -> {
             PrimaryAction("Rematch ${who(rival.displayName, rival.address)}", !controller.busy) {
                 controller.challengePlayer(Friend(rival.address, rival.displayName))
             }
             SecondaryAction("Share result", !controller.busy, onClick = share)
-            playShown = false
+            shareShown = true; soloChip = true
         }
-        match.endless -> {
-            PrimaryAction("Play again", !controller.busy) { controller.play("free", "endless") }
-            SecondaryAction("Share result", !controller.busy, onClick = share)
+        // A free game finished before today's Daily Duel: the ranked run is the next thing to play.
+        !match.daily && today != null && !today.completed -> {
+            PrimaryAction(if (today.status == "active") "Resume Daily Duel" else "Play Daily Duel", !controller.busy) { controller.play("daily") }
+            SecondaryAction("Play again", !controller.busy, onClick = playAgain)
         }
-        high -> {
+        match.daily && high -> {
             PrimaryAction("Share result", !controller.busy, onClick = share)
-            if (match.challengeable) { SecondaryAction("Challenge a friend", !controller.busy) { controller.openInvite(match) }; playShown = false }
-            else SecondaryAction(playLabel, !controller.busy, onClick = playAgain)
-        }
-        low -> {
-            PrimaryAction(playLabel, !controller.busy, onClick = playAgain)
-            if (match.challengeable) { SecondaryAction("Challenge a friend", !controller.busy) { controller.openInvite(match) }; shareShown = false }
-            else SecondaryAction("Share result", !controller.busy, onClick = share)
-        }
-        match.challengeable -> {
-            PrimaryAction("Challenge a friend", !controller.busy) { controller.openInvite(match) }
-            SecondaryAction(playLabel, !controller.busy, onClick = playAgain)
-            shareShown = false
+            SecondaryAction("Free play", !controller.busy, onClick = playAgain)
+            shareShown = true
         }
         else -> {
-            PrimaryAction("Share result", !controller.busy, onClick = share)
-            SecondaryAction(playLabel, !controller.busy, onClick = playAgain)
+            PrimaryAction(if (match.daily) "Free play" else "Play again", !controller.busy, onClick = playAgain)
+            if (high || !match.challengeable) { SecondaryAction("Share result", !controller.busy, onClick = share); shareShown = true }
+            else { SecondaryAction("Challenge a friend", !controller.busy) { controller.openInvite(match) }; challengeShown = true }
         }
     }
     ChipRow {
-        // Three to a line on a 400dp phone: compact, so "Play again" keeps its last letters.
+        // Three to a line on a 400dp phone, compact so the labels keep their last letters; the board gives way first.
         val chip = Modifier.weight(1f)
-        if (!shareShown) ChipAction("Share", CapGlyph.Share, !controller.busy, modifier = chip, compact = true, onClick = share)
-        else if (!playShown) ChipAction(playLabel, CapGlyph.Arena, !controller.busy, modifier = chip, compact = true, onClick = playAgain)
+        var room = 3
+        if (!shareShown) { ChipAction("Share", CapGlyph.Share, !controller.busy, modifier = chip, compact = true, onClick = share); room-- }
+        if (!challengeShown) {
+            ChipAction("Challenge", CapGlyph.Users, !controller.busy, modifier = chip, compact = true, clickLabel = "challenge a friend") {
+                controller.openInvite(match)
+            }
+            room--
+        }
+        if (soloChip) { ChipAction("New game", CapGlyph.Arena, !controller.busy, modifier = chip, compact = true, onClick = playAgain); room-- }
         ChipAction("Review", CapGlyph.History, !controller.busy, modifier = chip, compact = true) { controller.openReview(match.id) }
-        ChipAction("Board", CapGlyph.Trophy, !controller.busy, modifier = chip, compact = true) {
+        if (room > 1) ChipAction("Board", CapGlyph.Trophy, !controller.busy, modifier = chip, compact = true) {
             controller.board(when { match.daily -> Period.Day; match.endless -> Period.Endless; match.meme -> Period.Memes; else -> Period.Week })
         }
     }
+    if (low) MissedDuels(match)
     if (high) {
         val ask = remember(match.id) { RatePrompt.due(context) }
         if (ask) {
@@ -503,6 +523,71 @@ private const val LOW_SCORE = 2
                 ChipAction("Rate it on the dApp Store", CapGlyph.Medal, !controller.busy) { RatePrompt.open(context) }
             }
         }
+    }
+}
+
+/**
+ * After a Daily Duel: tomorrow's duel face down on the mat, the time to its deal, and one tap to be reminded.
+ * The reminder is offered here, where the player has just finished the thing it is about, and nowhere at launch;
+ * the tap asks Android for the permission, so challenge notifications start working with it. Once Android stops
+ * asking (two refusals) the chip opens the app's notification settings instead.
+ */
+@Composable internal fun TomorrowDuel() {
+    val context = LocalContext.current
+    val reminders = remember { Reminders(context.applicationContext) }
+    var allowed by remember { mutableStateOf(reminders.allowed) }
+    val turnOn = {
+        reminders.set(true)
+        ChallengeAlerts.set(context.applicationContext, true)
+    }
+    val ask = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { granted ->
+        allowed = granted
+        if (granted) turnOn() else reminders.refused()
+    }
+    // Back from Android's settings with notifications allowed: the reminder the player went there for is on.
+    var sentToSettings by remember { mutableStateOf(false) }
+    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
+        allowed = reminders.allowed
+        if (sentToSettings && allowed) { sentToSettings = false; turnOn() }
+        onPauseOrDispose { }
+    }
+    val time = rememberNextDuel()
+    val on = reminders.enabled && allowed
+    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(14.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(62.dp, 58.dp).clearAndSetSemantics { }) {
+            CardBack(Modifier.size(38.dp, 52.dp).align(Alignment.CenterStart).graphicsLayer { rotationZ = -9f }, monogram = 0.sp, corner = 7.dp)
+            CardBack(Modifier.size(38.dp, 52.dp).align(Alignment.CenterEnd).graphicsLayer { rotationZ = 6f }, monogram = 13.sp, corner = 7.dp)
+        }
+        Column(Modifier.weight(1f).semantics(mergeDescendants = true) { contentDescription = "Tomorrow’s duel is dealt in $time" },
+            verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text(time, style = cardStyle.copy(fontSize = 26.sp, lineHeight = 28.sp), color = Ink.signal, maxLines = 1)
+            Text("TO TOMORROW’S DUEL", style = tagStyle, color = Ink.onMatSoft)
+        }
+        when {
+            on -> Row(Modifier.semantics(mergeDescendants = true) { }, horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                CapIcon(CapGlyph.Bell, Modifier.size(16.dp), Ink.onMatSoft)
+                Text("Reminder at %02d:00".format(reminders.hour), style = MaterialTheme.typography.labelLarge, color = Ink.onMatSoft)
+            }
+            !reminders.undecided && !reminders.enabled -> Unit
+            reminders.refusals >= 2 && android.os.Build.VERSION.SDK_INT >= 33 -> ChipAction("Open settings", CapGlyph.Settings,
+                clickLabel = "open notification settings") {
+                sentToSettings = true
+                runCatching {
+                    context.startActivity(android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                        .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName))
+                }
+            }
+            else -> ChipAction("Remind me", CapGlyph.Bell, clickLabel = "get a reminder for tomorrow’s duel") {
+                if (allowed) turnOn() else ask.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+    }
+    if (!on && reminders.refusals >= 2 && (reminders.undecided || reminders.enabled)) {
+        Text("Notifications are off for Cap Duel. Allow them in Android settings to get the reminder.",
+            style = MaterialTheme.typography.bodySmall, color = Ink.onMatSoft)
     }
 }
 
@@ -529,16 +614,24 @@ private const val LOW_SCORE = 2
     }
 }
 
-/** [best]: the player's best Endless run, printed on an Endless card. */
-/** [streak]: shown instead of the weekly rank after a tough game, so the card ends on something to keep. */
-@Composable internal fun ScoreCard(match: Match, best: Int? = null, streak: Int? = null) {
+/**
+ * [best]: the player's best Endless run, printed on an Endless card. [streak]: shown instead of the weekly rank
+ * after a tough Daily Duel, so the card ends on something to keep. [stamp]: the day's standing, stamped across
+ * the card the way TRUMPS lands on a winner ([spoken] is its full sentence; [land] plays the landing once).
+ */
+@Composable internal fun ScoreCard(match: Match, best: Int? = null, streak: Int? = null, stamp: String? = null, spoken: String? = null,
+    land: Boolean = false) {
     val rank = match.weekly?.rank
+    val landing = remember(match.id) { Animatable(if (land) 0f else 1f) }
+    LaunchedEffect(match.id) {
+        if (landing.value < 1f) { delay(420); landing.animateTo(1f, tween(300, easing = LinearEasing)) }
+    }
     Column(Modifier.fillMaxWidth().graphicsLayer { rotationZ = -1.2f }.paper(RoundedCornerShape(20.dp), 12.dp)) {
         Row(Modifier.fillMaxWidth().background(Ink.mat).padding(horizontal = 16.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Text((if (match.daily) shareLabel(match).uppercase() else match.label().uppercase()), style = tagStyle,
                 color = Ink.onMat, modifier = Modifier.weight(1f))
-            Text(if (match.score == 5 && !match.endless) "PERFECT" else "FINAL", style = tagStyle, color = Ink.signal)
+            Text(resultTag(match), style = tagStyle, color = Ink.signal)
         }
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Row(verticalAlignment = Alignment.Bottom) {
@@ -546,22 +639,39 @@ private const val LOW_SCORE = 2
                 Text(if (match.endless) " IN A ROW" else "/5", style = if (match.endless) tagStyle.copy(fontSize = 14.sp)
                     else MaterialTheme.typography.headlineMedium, color = Ink.inkSoft,
                     modifier = Modifier.padding(bottom = 10.dp, start = 2.dp))
-                Spacer(Modifier.weight(1f))
+                Box(Modifier.weight(1f).align(Alignment.CenterVertically), contentAlignment = Alignment.Center) {
+                    if (stamp != null) Stamp(stamp, landing.value, Modifier.semantics(mergeDescendants = true) {
+                        liveRegion = LiveRegionMode.Polite
+                        if (spoken != null) contentDescription = spoken
+                    }, caption = "TODAY")
+                }
                 if (!match.endless) Column(horizontalAlignment = Alignment.End) {
-                    Text("${match.points}", style = MaterialTheme.typography.headlineLarge, color = Ink.ink)
+                    Text(grouped(match.points), style = MaterialTheme.typography.headlineLarge, color = Ink.ink)
                     Text("POINTS", style = tagStyle, color = Ink.inkSoft)
                 }
             }
             if (!match.endless) Badges(match.answers, showPoints = true)
-            HorizontalDivider(color = Ink.foil)
-            Row(Modifier.fillMaxWidth()) {
-                if (match.endless) {
-                    Stat("best run", (listOfNotNull(best, match.score).maxOrNull() ?: match.score).toString(), Modifier.weight(1f))
-                    Stat("rounds played", match.answers.size.toString(), Modifier.weight(1f))
-                } else {
-                    if (streak != null) Stat("daily streak", if (streak == 1) "1 day" else "$streak days", Modifier.weight(1f))
-                    else Stat("weekly rank", rank?.let { "#$it" } ?: "—", Modifier.weight(1f))
-                    Stat("points this week", (match.weekly?.points ?: 0).toString(), Modifier.weight(1f))
+            val record = match.record
+            // Free play and Meme only do not count for the week: their card prints the best game in the mode and
+            // the accuracy. (It used to print "WEEKLY RANK —" and "POINTS THIS WEEK 0" under a good score.)
+            if (match.endless || match.daily || record != null) {
+                HorizontalDivider(color = Ink.foil)
+                Row(Modifier.fillMaxWidth()) {
+                    when {
+                        match.endless -> {
+                            Stat("best run", (listOfNotNull(best, match.score).maxOrNull() ?: match.score).toString(), Modifier.weight(1f))
+                            Stat("rounds played", match.answers.size.toString(), Modifier.weight(1f))
+                        }
+                        match.daily -> {
+                            if (streak != null) Stat("daily streak", if (streak == 1) "1 day" else "$streak days", Modifier.weight(1f))
+                            else Stat("weekly rank", rank?.let { "#$it" } ?: "—", Modifier.weight(1f))
+                            Stat("points this week", grouped(match.weekly?.points ?: 0), Modifier.weight(1f))
+                        }
+                        record != null -> {
+                            Stat(if (match.meme) "best meme only" else "best free play", record.best?.let(::grouped) ?: "—", Modifier.weight(1f))
+                            Stat("your accuracy", record.accuracy?.let { "${Math.round(it)}%" } ?: "—", Modifier.weight(1f))
+                        }
+                    }
                 }
             }
             SourceLine(match.snapshot, onPaper = true)

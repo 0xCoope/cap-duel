@@ -139,6 +139,8 @@ internal class GameSession(
     private var finishedId: String? = null
     /** True once, right after this game's last round was played here. */
     fun consumeFinish(id: String): Boolean = (finishedId == id).also { if (it) finishedId = null }
+    /** True until [consumeFinish] takes it: the result of this game is on screen for the first time. */
+    fun justFinished(id: String) = finishedId == id
     private fun showGame(next: Match) {
         val before = game
         if (before?.id == next.id && before.phase != "result" && next.phase == "result") {

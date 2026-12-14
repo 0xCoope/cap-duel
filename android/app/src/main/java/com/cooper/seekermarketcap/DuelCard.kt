@@ -206,16 +206,18 @@ private fun easeOut(t: Float) = 1f - (1f - t) * (1f - t) * (1f - t)
     })
 }
 
-@Composable private fun Stamp(text: String, progress: Float, modifier: Modifier) {
+/** The yellow stamp that lands on a card: TRUMPS on the winner, the day's standing on a result ([caption] is its small second line). */
+@Composable internal fun Stamp(text: String, progress: Float, modifier: Modifier = Modifier, caption: String? = null) {
     if (progress <= 0f) return
     val shape = RoundedCornerShape(8.dp)
     val landing = 1f + .9f * (1f - easeOut(progress))
-    Box(modifier
+    Column(modifier
         .graphicsLayer { rotationZ = -9f; scaleX = landing; scaleY = landing; alpha = (progress * 2f).coerceAtMost(1f) }
         .shadow(6.dp, shape, ambientColor = Ink.shadow, spotColor = Ink.shadow)
         .background(Ink.signal, shape).border(2.5.dp, Ink.ink, shape)
-        .padding(horizontal = 12.dp, vertical = 3.dp)) {
-        Text(text, style = cardStyle.copy(fontSize = 24.sp, lineHeight = 26.sp, letterSpacing = 1.sp), color = Ink.ink)
+        .padding(horizontal = 12.dp, vertical = 3.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(text, style = cardStyle.copy(fontSize = 24.sp, lineHeight = 26.sp, letterSpacing = 1.sp), color = Ink.ink, maxLines = 1)
+        if (caption != null) Text(caption, style = tagStyle, color = Ink.ink, maxLines = 1, modifier = Modifier.padding(bottom = 3.dp))
     }
 }
 

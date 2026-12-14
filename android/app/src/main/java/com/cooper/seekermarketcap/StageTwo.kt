@@ -1,5 +1,6 @@
 package com.cooper.seekermarketcap
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -39,36 +40,40 @@ internal fun kindLabel(mode: String, kind: String, challenge: Boolean = false) =
 }
 internal fun Match.label() = kindLabel(mode, kind, rival != null)
 
-/** [group] sorts the profile's badge rows; [goal] is the short line under a locked badge (0.9.5). */
-internal data class BadgeInfo(val id: String, val title: String, val howTo: String, val group: String = "", val goal: String = "")
+/**
+ * [group] sorts the profile's badge rows; [goal] is the short line under a locked badge (0.9.5); [done] is what an
+ * earned badge says (0.9.6: "Finish your first game." read like a task on the result that had just earned it).
+ */
+internal data class BadgeInfo(val id: String, val title: String, val howTo: String, val group: String = "", val goal: String = "",
+    val done: String = howTo)
 
 /** Every badge, in the order the profile prints them. Their art is in BadgeArt. */
 internal val badgeCatalog = listOf(
     // In profile order: grouped, easiest first within each group.
-    BadgeInfo("streak_3", "Streak 3", "Play the Daily Duel three days in a row.", "Daily", "3 days running"),
-    BadgeInfo("streak_7", "Streak 7", "Play the Daily Duel seven days in a row.", "Daily", "7 days running"),
-    BadgeInfo("top_ten", "Top 10", "Finish a Daily Duel in the top ten (with ten or more players).", "Daily", "Daily top ten"),
-    BadgeInfo("podium", "Podium", "Finish a Daily Duel in the top three (with three or more players).", "Daily", "Daily top three"),
-    BadgeInfo("photo_finish", "Photo finish", "Get the fifth round right: the closest pair of the game.", "Skill", "Win round five"),
-    BadgeInfo("hat_trick", "Hat trick", "Get three right in a row.", "Skill", "3 in a row"),
-    BadgeInfo("on_target", "On target", "Get four of five right in one game.", "Skill", "4 of 5 right"),
-    BadgeInfo("quick_draw", "Quick draw", "Answer right in under two seconds.", "Skill", "Right in 2 s"),
-    BadgeInfo("on_fire", "On fire", "Hit the ×2 combo: five right answers in a row.", "Skill", "5 in a row"),
-    BadgeInfo("perfect", "Perfect 5", "Get all five right in one game.", "Skill", "5 of 5 right"),
-    BadgeInfo("first", "First duel", "Finish your first game.", "Games", "1 game"),
-    BadgeInfo("regular", "Regular", "Finish five games.", "Games", "5 games"),
-    BadgeInfo("club_1k", "1K club", "Score 1,000 points in all.", "Games", "1,000 points"),
-    BadgeInfo("veteran", "Veteran", "Finish 25 games.", "Games", "25 games"),
-    BadgeInfo("club_10k", "10K club", "Score 10,000 points in all.", "Games", "10,000 points"),
-    BadgeInfo("long_tail", "Long tail", "Get a duel right where neither token is in CoinGecko's top 100.", "Modes", "Two outside top 100"),
-    BadgeInfo("meme_fan", "Meme fan", "Finish a Meme only game.", "Modes", "Play Meme only"),
-    BadgeInfo("meme_lord", "Meme lord", "Get 20 meme-token duels right.", "Modes", "20 meme duels"),
-    BadgeInfo("endless_10", "Endless 10", "Get ten in a row in Endless.", "Modes", "10 in Endless"),
-    BadgeInfo("show_off", "Show-off", "Share a result or a challenge link.", "Friends", "Share a result"),
-    BadgeInfo("challenger", "Challenger", "Challenge a player by name.", "Friends", "Challenge someone"),
-    BadgeInfo("game_on", "Game on", "Play a challenge another player sent.", "Friends", "Take a challenge"),
-    BadgeInfo("rival", "Rival", "Win a challenge against another player.", "Friends", "Win a challenge"),
-    BadgeInfo("genesis", "Seeker Genesis", "Hold the Seeker Genesis Token in this wallet.", "Seeker", "Hold Genesis"),
+    BadgeInfo("streak_3", "Streak 3", "Play the Daily Duel three days in a row.", "Daily", "3 days running", done = "Played the Daily Duel three days in a row."),
+    BadgeInfo("streak_7", "Streak 7", "Play the Daily Duel seven days in a row.", "Daily", "7 days running", done = "Played the Daily Duel seven days in a row."),
+    BadgeInfo("top_ten", "Top 10", "Finish a Daily Duel in the top ten (with ten or more players).", "Daily", "Daily top ten", done = "Finished a Daily Duel in the top ten."),
+    BadgeInfo("podium", "Podium", "Finish a Daily Duel in the top three (with three or more players).", "Daily", "Daily top three", done = "Finished a Daily Duel in the top three."),
+    BadgeInfo("photo_finish", "Photo finish", "Get the fifth round right: the closest pair of the game.", "Skill", "Win round five", done = "Got the fifth round right: the closest pair of the game."),
+    BadgeInfo("hat_trick", "Hat trick", "Get three right in a row.", "Skill", "3 in a row", done = "Got three right in a row."),
+    BadgeInfo("on_target", "On target", "Get four of five right in one game.", "Skill", "4 of 5 right", done = "Got four of five right in one game."),
+    BadgeInfo("quick_draw", "Quick draw", "Answer right in under two seconds.", "Skill", "Right in 2 s", done = "Answered right in under two seconds."),
+    BadgeInfo("on_fire", "On fire", "Hit the ×2 combo: five right answers in a row.", "Skill", "5 in a row", done = "Hit the ×2 combo: five right answers in a row."),
+    BadgeInfo("perfect", "Perfect 5", "Get all five right in one game.", "Skill", "5 of 5 right", done = "Got all five right in one game."),
+    BadgeInfo("first", "First duel", "Finish your first game.", "Games", "1 game", done = "Finished your first game."),
+    BadgeInfo("regular", "Regular", "Finish five games.", "Games", "5 games", done = "Finished five games."),
+    BadgeInfo("club_1k", "1K club", "Score 1,000 points in all.", "Games", "1,000 points", done = "Scored 1,000 points in all."),
+    BadgeInfo("veteran", "Veteran", "Finish 25 games.", "Games", "25 games", done = "Finished 25 games."),
+    BadgeInfo("club_10k", "10K club", "Score 10,000 points in all.", "Games", "10,000 points", done = "Scored 10,000 points in all."),
+    BadgeInfo("long_tail", "Long tail", "Get a duel right where neither token is in CoinGecko’s top 100.", "Modes", "Two outside top 100", done = "Got a duel right where neither token is in CoinGecko’s top 100."),
+    BadgeInfo("meme_fan", "Meme fan", "Finish a Meme only game.", "Modes", "Play Meme only", done = "Finished a Meme only game."),
+    BadgeInfo("meme_lord", "Meme lord", "Get 20 meme-token duels right.", "Modes", "20 meme duels", done = "Got 20 meme-token duels right."),
+    BadgeInfo("endless_10", "Endless 10", "Get ten in a row in Endless.", "Modes", "10 in Endless", done = "Got ten in a row in Endless."),
+    BadgeInfo("show_off", "Show-off", "Share a result or a challenge link.", "Friends", "Share a result", done = "Shared a result or a challenge link."),
+    BadgeInfo("challenger", "Challenger", "Challenge a player by name.", "Friends", "Challenge someone", done = "Challenged a player by name."),
+    BadgeInfo("game_on", "Game on", "Play a challenge another player sent.", "Friends", "Take a challenge", done = "Played a challenge another player sent."),
+    BadgeInfo("rival", "Rival", "Win a challenge against another player.", "Friends", "Win a challenge", done = "Won a challenge against another player."),
+    BadgeInfo("genesis", "Seeker Genesis", "Hold the Seeker Genesis Token in this wallet.", "Seeker", "Hold Genesis", done = "This wallet holds the Seeker Genesis Token."),
 )
 internal fun badge(id: String) = badgeCatalog.find { it.id == id }
 internal fun badgeTitle(id: String) = badge(id)?.title ?: id
@@ -183,7 +188,7 @@ private fun emblemFor(badgeId: String) = AvatarArt.earned.entries.firstOrNull { 
             BadgeIcon(info, true, 120.dp, Modifier.alpha(if (earned) 1f else .38f))
             Text(info.title, style = cardStyle.copy(fontSize = 32.sp, lineHeight = 34.sp), color = Ink.ink, textAlign = TextAlign.Center)
             if (earned) Tag("Earned") else Tag("Locked", Ink.paperShade, Ink.inkSoft)
-            Text(info.howTo, style = MaterialTheme.typography.bodyLarge, color = Ink.ink, textAlign = TextAlign.Center)
+            Text(if (earned) info.done else info.howTo, style = MaterialTheme.typography.bodyLarge, color = Ink.ink, textAlign = TextAlign.Center)
             player.progress[info.id]?.takeIf { !earned }?.let { p ->
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     ProgressTrack(p.first.toFloat() / p.second, Modifier.fillMaxWidth(), 8)
@@ -256,18 +261,47 @@ private fun emblemFor(badgeId: String) = AvatarArt.earned.entries.firstOrNull { 
     }
 }
 
-/** Shown on the result when the game just earned a badge. */
-@Composable internal fun NewBadgePanel(ids: List<String>) {
+/**
+ * Under the score card when the game just earned something: one line of pins and their names. Several open into
+ * a list in place. (Until 0.9.6 this was a panel above the card: a newcomer's four badges pushed the score and
+ * every button off the first screen.)
+ */
+@Composable internal fun NewBadgeStrip(ids: List<String>) {
     val earned = ids.mapNotNull(::badge)
     if (earned.isEmpty()) return
-    PaperPanel(Modifier.semantics { liveRegion = LiveRegionMode.Polite }, edge = Ink.signal) {
-        Tag(if (earned.size == 1) "New badge" else "${earned.size} new badges")
-        earned.forEach { info ->
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                BadgeIcon(info, true, 52.dp)
-                Column(Modifier.weight(1f)) {
-                    Text(info.title, style = MaterialTheme.typography.headlineSmall, color = Ink.ink)
-                    Text(info.howTo, style = MaterialTheme.typography.bodySmall, color = Ink.inkSoft)
+    val one = earned.singleOrNull()
+    var open by rememberSaveable(ids) { mutableStateOf(false) }
+    val names = earned.joinToString(", ") { it.title }
+    Column(Modifier.fillMaxWidth().paper(RoundedCornerShape(16.dp), 6.dp, Ink.signal).animateContentSize()
+        .semantics { liveRegion = LiveRegionMode.Polite }) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp)
+            .then(if (one != null) Modifier.semantics(mergeDescendants = true) { }
+                else Modifier.clickable(role = Role.Button, onClickLabel = if (open) "hide the list" else "show the list") { open = !open }
+                    .clearAndSetSemantics { contentDescription = "${earned.size} new badges: $names" })
+            .padding(horizontal = 14.dp, vertical = 9.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            // Pins overlap like cards held in a hand; three show, the count says the rest.
+            Row(horizontalArrangement = Arrangement.spacedBy((-8).dp)) { earned.take(3).forEach { BadgeIcon(it, true, 38.dp) } }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Text(if (one != null) "New badge: ${one.title}" else "${earned.size} new badges",
+                    style = MaterialTheme.typography.titleMedium, color = Ink.ink)
+                Text(one?.done ?: earned.joinToString(" · ") { it.title }, style = MaterialTheme.typography.bodySmall, color = Ink.inkSoft,
+                    maxLines = if (one != null) 3 else 1, overflow = TextOverflow.Ellipsis)
+            }
+            if (one == null) CapIcon(CapGlyph.Chevron, Modifier.size(20.dp).graphicsLayer { rotationZ = if (open) -90f else 90f }, Ink.inkSoft)
+        }
+        if (open) {
+            HorizontalDivider(color = Ink.foil)
+            Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                earned.forEach { info ->
+                    Row(Modifier.semantics(mergeDescendants = true) { }, horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        BadgeIcon(info, true, 44.dp)
+                        Column(Modifier.weight(1f)) {
+                            Text(info.title, style = MaterialTheme.typography.titleMedium, color = Ink.ink)
+                            Text(info.done, style = MaterialTheme.typography.bodySmall, color = Ink.inkSoft)
+                        }
+                    }
                 }
             }
         }

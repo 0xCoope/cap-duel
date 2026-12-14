@@ -58,6 +58,9 @@ internal fun shareLabel(match: Match) = when {
     else -> "Free play"
 }
 
+/** The corner of a result card: PERFECT for five of five, otherwise the day its pairs were dealt ("DEC 14"). */
+internal fun resultTag(match: Match) = if (match.score == 5 && !match.endless) "PERFECT" else dayTag(match.snapshot)
+
 /** The closest duel the player got right: the brag on the card. Null with no right answer. */
 internal data class HardestCall(val left: String, val right: String, val gap: String)
 internal fun hardestCall(match: Match): HardestCall? {
@@ -195,7 +198,7 @@ private fun Paint.fit(text: String, maxWidth: Float, min: Float): Paint {
     return this
 }
 
-private fun drawScoreCard(context: Context, match: Match, sharer: Sharer?): Bitmap {
+internal fun drawScoreCard(context: Context, match: Match, sharer: Sharer?): Bitmap {
     val w = 1080f; val h = 1350f
     val bitmap = Bitmap.createBitmap(w.toInt(), h.toInt(), Bitmap.Config.ARGB_8888)
     val c = Canvas(bitmap)
@@ -216,7 +219,7 @@ private fun drawScoreCard(context: Context, match: Match, sharer: Sharer?): Bitm
     c.drawRoundRect(RectF(face.left, face.top, face.right, face.top + 140), 44f, 44f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF2C2D30.argb() })
     c.restore()
     c.drawText(shareLabel(match).uppercase(), face.left + 44, face.top + 60, ink.label(30f, 0xFFFFFFFF))
-    val tag = if (match.score == 5 && !match.endless) "PERFECT" else "FINAL"
+    val tag = resultTag(match)
     val tagPaint = ink.label(30f, 0xFFFFD400)
     c.drawText(tag, face.right - 44 - tagPaint.measureText(tag), face.top + 60, tagPaint)
 
@@ -294,7 +297,7 @@ internal fun drawPreviewCard(context: Context, match: Match, sharer: Sharer?): B
     c.drawRoundRect(RectF(face.left, face.top, face.right, face.top + 110), 34f, 34f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF2C2D30.argb() })
     c.restore()
     c.drawText(shareLabel(match).uppercase(), face.left + 32, face.top + 46, ink.label(24f, 0xFFFFFFFF))
-    val tag = if (match.score == 5 && !match.endless) "PERFECT" else "FINAL"
+    val tag = resultTag(match)
     val tagPaint = ink.label(24f, 0xFFFFD400)
     c.drawText(tag, face.right - 32 - tagPaint.measureText(tag), face.top + 46, tagPaint)
     val big = ink.card(230f, 0xFF14161A)

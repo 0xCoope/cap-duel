@@ -139,13 +139,19 @@ internal class Reminders(private val context: Context) {
     private val prefs = context.getSharedPreferences("cap_duel_reminder", Context.MODE_PRIVATE)
     var enabled by mutableStateOf(prefs.getBoolean("on", false)); private set
     var hour by mutableIntStateOf(prefs.getInt("hour", 19)); private set
+    /** The switch has never been touched: a Daily Duel result offers the reminder. Once it is turned off by hand, it no longer does. */
+    val undecided: Boolean get() = !prefs.contains("on")
+    /** Times Android's permission question came back "no". After the second it stops asking, and only its settings can allow. */
+    var refusals by mutableIntStateOf(prefs.getInt("refused", 0)); private set
+    fun refused() { refusals += 1; prefs.edit().putInt("refused", refusals).apply() }
 
     val allowed: Boolean get() = Build.VERSION.SDK_INT < 33 ||
         ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
     fun set(on: Boolean) {
         enabled = on
-        prefs.edit().putBoolean("on", on).apply()
+        if (on) refusals = 0
+        prefs.edit().putBoolean("on", on).putInt("refused", refusals).apply()
         if (on) schedule(context) else cancel(context)
     }
 
