@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { openDB } from '../database.mjs';
-import { BANDS, KNOWN_RANK, bandFor, nextPair, KNOWN_ROUNDS, chainLists, excludedCategories, hintsFrom, makePairs, marketData, seededRandom, snapshotKey, tagLists, withHints } from '../markets.mjs';
+import { BANDS, KNOWN_RANK, KNOWN_VOLUME, ENDLESS_KNOWN_ROUNDS, bandFor, knownTokens, nextPair, KNOWN_ROUNDS, chainLists, excludedCategories, hintsFrom, makePairs, marketData, seededRandom, snapshotKey, tagLists, withHints } from '../markets.mjs';
 import { answerGame, getGame, nextQuestion, review, startGame } from '../game.mjs';
 
 const ratio = (caps, [a, b]) => Math.max(caps.get(a), caps.get(b)) / Math.min(caps.get(a), caps.get(b));
@@ -24,19 +24,23 @@ test('five disjoint matchups that get closer every round, reproducible for the D
   assert.notDeepEqual(makePairs(pool, seededRandom('2026-12-10/pool-v2')), makePairs(pool, seededRandom('2026-12-11/pool-v2')));
 });
 
-test('rounds open far apart and tighten; Endless stays at 5-15% to round nine, then 2-8%', () => {
+test('rounds open far apart and tighten; Endless holds each gap for three questions, then stays at 2-8%', () => {
   assert.deepEqual(BANDS[0], [3, 10]);
   assert.deepEqual(BANDS[4], [1.05, 1.15]);
   for (let round = 1; round < BANDS.length; round++) assert.ok(BANDS[round][1] <= BANDS[round - 1][0] + 1e-9);
-  assert.deepEqual([5, 8].map(bandFor), [[1.05, 1.15], [1.05, 1.15]]);
-  assert.deepEqual([9, 40].map(bandFor), [[1.02, 1.08], [1.02, 1.08]]);
+  assert.deepEqual([0, 1, 2, 3, 4].map(round => bandFor(round)), BANDS);
+  const endless = round => bandFor(round, 'endless');
+  assert.deepEqual([0, 1, 2].map(endless), [BANDS[0], BANDS[0], BANDS[0]]);
+  assert.deepEqual([3, 5, 6, 8, 9, 11, 12, 14].map(endless), [BANDS[1], BANDS[1], BANDS[2], BANDS[2], BANDS[3], BANDS[3], BANDS[4], BANDS[4]]);
+  assert.deepEqual([15, 40, 99].map(endless), [[1.02, 1.08], [1.02, 1.08], [1.02, 1.08]]);
   const caps = new Map(pool.map(c => [c.id, c.cap]));
   for (let i = 0; i < 50; i++) {
-    let pairs = makePairs(pool);
-    while (pairs.length < 12) pairs = [...pairs, nextPair(pool, pairs)];
-    assert.equal(new Set(pairs.flat()).size, 24);
+    let pairs = makePairs(pool, Math.random, 'endless');
+    assert.equal(pairs.length, 5);
+    while (pairs.length < 18) pairs = [...pairs, nextPair(pool, pairs)];
+    assert.equal(new Set(pairs.flat()).size, 36);
     pairs.forEach((pair, round) => {
-      const [lo, hi] = bandFor(round), r = ratio(caps, pair);
+      const [lo, hi] = endless(round), r = ratio(caps, pair);
       assert.ok(r > lo && r <= hi, `endless round ${round + 1} ratio ${r}`);
     });
   }
@@ -130,6 +134,37 @@ test('the first rounds deal well-known tokens from the top 100', () => {
     const pairs = makePairs(ranked);
     pairs.slice(0, KNOWN_ROUNDS).forEach(pair => pair.forEach(id => assert.ok(rank.get(id) <= KNOWN_RANK, id)));
   }
+});
+
+test('well-known means the top 100 with real trading volume; a pool without volumes keeps its pairs', () => {
+  // Every fourth token of the top 100 barely trades, like LEO or GT.
+  const traded = pool.map((c, i) => ({...c, rank:i + 1, volume:i % 4 === 3 ? KNOWN_VOLUME - 1 : KNOWN_VOLUME}));
+  const known = new Set(knownTokens(traded).map(c => c.id));
+  assert.equal(known.size, 75);
+  assert.ok(known.has('c0') && !known.has('c3') && !known.has('c100'));
+  for (let i = 0; i < 1000; i++) {
+    makePairs(traded).slice(0, KNOWN_ROUNDS).forEach(pair => pair.forEach(id => assert.ok(known.has(id), id)));
+  }
+  // An Endless run opens with six questions between well-known tokens.
+  for (let i = 0; i < 200; i++) {
+    let pairs = makePairs(traded, Math.random, 'endless');
+    while (pairs.length < ENDLESS_KNOWN_ROUNDS + 2) pairs = [...pairs, nextPair(traded, pairs)];
+    pairs.slice(0, ENDLESS_KNOWN_ROUNDS).forEach(pair => pair.forEach(id => assert.ok(known.has(id), id)));
+  }
+  // A token with no volume in a pool that has volumes is not well-known; null never passes the threshold.
+  assert.equal(knownTokens([{id:'a', rank:1, volume:null}, {id:'b', rank:2, volume:KNOWN_VOLUME}]).map(c => c.id).join(), 'b');
+  // Too few well-known tokens for a band: the rest of the top 100 steps in before the long tail does.
+  const thin = pool.map((c, i) => ({...c, rank:i + 1, volume:i < 2 ? KNOWN_VOLUME : 0}));
+  const rank = new Map(thin.map(c => [c.id, c.rank]));
+  for (let i = 0; i < 200; i++) {
+    makePairs(thin).slice(0, KNOWN_ROUNDS).forEach(pair => pair.forEach(id => assert.ok(rank.get(id) <= KNOWN_RANK, id)));
+  }
+  // Snapshots taken before the volume was stored: rank alone decides, and a day already dealt stays as it was
+  // (these pairs were dealt by the rules before the change).
+  const ranked = pool.map((c, i) => ({...c, rank:i + 1}));
+  assert.equal(knownTokens(ranked).length, 100);
+  assert.deepEqual(makePairs(ranked, seededRandom('2026-12-14/pool-v2')), [['c56','c98'],['c40','c7'],['c177','c193'],['c20','c30'],['c239','c234']]);
+  assert.deepEqual(makePairs(pool, seededRandom('2026-12-13/pool-v2')), [['c81','c117'],['c129','c97'],['c212','c199'],['c24','c31'],['c149','c150']]);
 });
 
 test('hints: home chain order, layer-1 coins without a chain, failed lists skipped', () => {

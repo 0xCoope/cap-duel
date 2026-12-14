@@ -35,10 +35,14 @@ function displayCap(value) {
 // teaches before it tests: the opening question is 3-10 times apart, the final duel 5-15%.
 // Until 0.9.2 the opening was only 25-50% apart and players scored barely above a coin flip.
 export const BANDS = [[3,10],[2,3],[1.4,2],[1.15,1.4],[1.05,1.15]];
-// Endless keeps going past round five: 5-15% apart up to round nine, then 2-8%.
-export const ENDLESS_BANDS = [[1.05,1.15],[1.05,1.15],[1.05,1.15],[1.05,1.15],[1.02,1.08]];
-export const bandFor = round => round < BANDS.length ? BANDS[round]
-  : ENDLESS_BANDS[Math.min(round - BANDS.length, ENDLESS_BANDS.length - 1)];
+// Endless walks the same gaps but holds each for three questions, then stays at 2-8% apart. Until the final
+// round of 2026 it dealt the five classic rounds and then 5-15% from the sixth question on: 94 of 216 runs
+// ended on the first question and the best run ever was 11.
+export const ENDLESS_STEP = 3;
+const ENDLESS_LEVELS = [...BANDS, [1.02,1.08]];
+export const bandFor = (round, kind = 'classic') => kind === 'endless'
+  ? ENDLESS_LEVELS[Math.min(Math.floor(round / ENDLESS_STEP), ENDLESS_LEVELS.length - 1)]
+  : BANDS[Math.min(round, BANDS.length - 1)];
 
 // Deterministic generator so every player gets the same Daily Duel.
 export function seededRandom(seed) {
@@ -56,13 +60,23 @@ export function seededRandom(seed) {
   };
 }
 
-// The first rounds use well-known tokens: both sides rank in CoinGecko's top 100.
-export const KNOWN_RANK = 100, KNOWN_ROUNDS = 2;
-const known = c => Number.isInteger(c.rank) && c.rank <= KNOWN_RANK;
+// The first rounds use well-known tokens: both sides rank in CoinGecko's top 100 and trade at least
+// $10M a day. Rank alone let in exchange and niche tokens with a large cap that nobody recognises (LEO, GT,
+// XDC), and the "easy" opening question was missed three times in ten. Snapshots taken before the volume
+// was stored have none, and for them rank alone decides, so a day already dealt stays as it was.
+export const KNOWN_RANK = 100, KNOWN_ROUNDS = 2, KNOWN_VOLUME = 10_000_000;
+// An Endless run opens with six questions between well-known tokens.
+export const ENDLESS_KNOWN_ROUNDS = 6;
+const ranked = c => Number.isInteger(c.rank) && c.rank <= KNOWN_RANK;
+/** The well-known tokens of a pool (see KNOWN_VOLUME). */
+export function knownTokens(coins) {
+  const top = coins.filter(ranked);
+  return coins.some(c => Number.isFinite(c.volume)) ? top.filter(c => c.volume >= KNOWN_VOLUME) : top;
+}
 
 // Deals matchups from one pool, never the same token twice. Round r (0-based) uses
-// bandFor(r); when a band has no free pair the closest remaining neighbours are used instead.
-function dealer(coins, random) {
+// bandFor(r, kind); when a band has no free pair the closest remaining neighbours are used instead.
+function dealer(coins, random, kind = 'classic') {
   const sorted = coins.filter(c => Number.isFinite(c.cap) && c.cap > 0)
     .sort((a,b) => b.cap - a.cap || (a.id < b.id ? -1 : 1));
   const label = new Map(sorted.map(c => [c.id, displayCap(c.cap)]));
@@ -82,10 +96,13 @@ function dealer(coins, random) {
     }
     return options;
   };
-  const famous = sorted.filter(known);
+  const top = sorted.filter(ranked), famous = knownTokens(sorted);
+  const knownRounds = kind === 'endless' ? ENDLESS_KNOWN_ROUNDS : KNOWN_ROUNDS;
   function deal(round) {
-    const [lo,hi] = bandFor(round);
-    let options = round < KNOWN_ROUNDS ? bandOptions(famous, lo, hi) : [];
+    const [lo,hi] = bandFor(round, kind);
+    // Well-known first; then the whole top 100 (what "known" meant before); then any token.
+    let options = round < knownRounds ? bandOptions(famous, lo, hi) : [];
+    if (!options.length && round < knownRounds && famous.length < top.length) options = bandOptions(top, lo, hi);
     if (!options.length) options = bandOptions(sorted, lo, hi);
     let chosen;
     if (options.length) {
@@ -108,9 +125,9 @@ function dealer(coins, random) {
   return {size:sorted.length, used, deal};
 }
 
-// Five matchups, no token twice, each closer than the one before.
-export function makePairs(coins, random = Math.random) {
-  const d = dealer(coins, random);
+// Five matchups, no token twice, each closer than the one before (an Endless run opens easier, see bandFor).
+export function makePairs(coins, random = Math.random, kind = 'classic') {
+  const d = dealer(coins, random, kind);
   if (d.size < 10) return null;
   const pairs = [];
   for (let round = 0; round < BANDS.length; round++) {
@@ -124,7 +141,7 @@ export function makePairs(coins, random = Math.random) {
 // Endless mode: one more matchup from tokens not dealt yet, in the band bandFor gives
 // its round. Null when the pool runs out.
 export function nextPair(coins, pairs, random = Math.random) {
-  const d = dealer(coins, random);
+  const d = dealer(coins, random, 'endless');
   pairs.flat().forEach(id => d.used.add(id));
   return d.deal(pairs.length);
 }
@@ -196,7 +213,7 @@ export function normalizeSnapshotCoins(lists, excludedIds = []) {
       coinsById.set(c.id, {id:c.id, name:c.name, symbol:c.symbol.toUpperCase(),
         image:typeof c.image === 'string' && c.image.startsWith('https://') ? c.image : null, cap:c.market_cap,
         price:finiteOrNull(c.current_price), change24h:finiteOrNull(c.price_change_percentage_24h),
-        rank:Number.isSafeInteger(c.market_cap_rank) ? c.market_cap_rank : null, sol:solana});
+        rank:Number.isSafeInteger(c.market_cap_rank) ? c.market_cap_rank : null, volume:finiteOrNull(c.total_volume), sol:solana});
     }
   }
   const coins = [...coinsById.values()];

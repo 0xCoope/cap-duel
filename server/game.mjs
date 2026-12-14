@@ -22,6 +22,35 @@ export const gameRules = (mode, now) => mode === 'daily' && dayOf(now) < COMBO_D
 export const finishesGame = (game, index, correct) =>
   (game.kind ?? 'classic') === 'endless' ? !correct || index >= ENDLESS_MAX : index === 5;
 
+// A Daily Duel can be finished until an hour past the end of its UTC day. After that it is closed where it
+// stopped, the rounds not answered counting as missed. Until then another player's answers to it stay locked
+// for anyone who has not finished that day's duel themselves: everyone gets the same five pairs, and before
+// this a player could wait past midnight, read yesterday's reviews and finish with the answers in hand.
+export const DAILY_GRACE_MS = 3_600_000;
+export const dailyDeadline = day => new Date(Date.parse(day.slice(0,10) + 'T00:00:00.000Z') + 86_400_000 + DAILY_GRACE_MS).toISOString();
+/** A Daily Duel whose day can still be finished by someone. */
+export const dailyOpen = (game, now) => game.mode === 'daily' && now < dailyDeadline(game.day);
+export const staleDaily = (game, now) => game.mode === 'daily' && !game.finished && now >= dailyDeadline(game.day);
+/** The first UTC day whose Daily Duel is still open; every day before it is closed. Compares with games.day. */
+export const openDaysFrom = now => dayOf(new Date(Date.parse(now) - DAILY_GRACE_MS).toISOString());
+// Closes a stale Daily Duel: nulls for the rounds left, no run to carry, finished at its deadline.
+export const closeDailySql = "UPDATE games SET phase='result', position=5, answers=?, timings=?, finished=?, run=0 WHERE id=? AND finished IS NULL";
+export function closedDaily(game) {
+  const pad = list => [...list, null, null, null, null, null].slice(0, 5);
+  return [JSON.stringify(pad(JSON.parse(game.answers))), JSON.stringify(pad(JSON.parse(game.timings ?? '[]'))), dailyDeadline(game.day), game.id];
+}
+export const finishedDailySql = "SELECT 1 FROM games WHERE address=? AND mode='daily' AND day=? AND finished IS NOT NULL";
+export const dailyLocked = (game, now) => new ApiError(403, 'review_locked', game.day === snapshotKey(now)
+  ? 'Play today’s Daily Duel to unlock this review.' : 'This review opens at 01:00 UTC.');
+export const freeLocked = () => new ApiError(403, 'review_locked', 'Finish a game today to unlock this review.');
+/**
+ * Whether a finished game in someone's history can be opened by the viewer. A Daily Duel whose day is still
+ * open needs the viewer's own finished duel of that day (dailyDone holds those days); any other game of today
+ * needs a game the viewer finished today (unlocked), as before.
+ */
+export const canReview = (game, own, unlocked, dailyDone, now) => !!game.finished && (own ||
+  (game.mode === 'daily' ? !dailyOpen(game, now) || dailyDone.has(game.day) : unlocked || dayOf(game.finished) < dayOf(now)));
+
 // A correct answer is worth 100 points plus up to 50 for answering quickly.
 export function answerPoints(correct, elapsedMs) {
   if (!correct) return 0;
@@ -143,16 +172,19 @@ export const statsSql = `SELECT COUNT(*) FILTER(WHERE kind<>'endless') AS games,
 export const BADGES = ['first','perfect','on_fire','streak_3','streak_7','podium','meme_lord','quick_draw','endless_10','rival','genesis',
   'regular','veteran','club_1k','club_10k','hat_trick','on_target','photo_finish','long_tail','top_ten','meme_fan','show_off','challenger','game_on'];
 export const dailyDaysSql = "SELECT day FROM games WHERE address=? AND mode='daily' AND finished IS NOT NULL ORDER BY day";
-// A Daily Duel podium counts once at least three players have finished that day.
-export const podiumSql = `SELECT 1 FROM games g WHERE g.address=? AND g.mode='daily' AND g.finished IS NOT NULL
-  AND (SELECT COUNT(*) FROM games o WHERE o.mode='daily' AND o.day=g.day AND o.finished IS NOT NULL) >= 3
-  AND (SELECT COUNT(*) FROM games o WHERE o.mode='daily' AND o.day=g.day AND o.finished IS NOT NULL AND o.points>g.points) < 3 LIMIT 1`;
+// A place among a day's best counts once the day is closed (binds: the wallet, then openDaysFrom), with at least
+// `size` players and one right answer. Until the final round of 2026 it was judged the moment a game finished,
+// so the first three to play held a podium whatever they scored, and the badge stays for good.
+// Each count stops at `size` rows of the index daily_rank, so a busy day costs no more than a quiet one.
+const placedSql = size => `SELECT 1 FROM games g WHERE g.address=?1 AND g.mode='daily' AND g.finished IS NOT NULL AND g.day<?2 AND g.score>0
+    AND (SELECT COUNT(*) FROM (SELECT 1 FROM games o WHERE o.mode='daily' AND o.day=g.day AND o.finished IS NOT NULL LIMIT ${size})) >= ${size}
+    AND (SELECT COUNT(*) FROM (SELECT 1 FROM games o WHERE o.mode='daily' AND o.day=g.day AND o.finished IS NOT NULL AND o.points>g.points LIMIT ${size})) < ${size}`;
+// A Daily Duel podium: three or more players that day.
+export const podiumSql = placedSql(3) + ' LIMIT 1';
 // The 0.9.5 badges that need other tables, in one query: a Daily Duel top ten (ten or more players),
 // anything shared, a challenge sent by name, and a challenge from someone else played.
 export const badgeFactsSql = `SELECT
-  EXISTS(SELECT 1 FROM games g WHERE g.address=?1 AND g.mode='daily' AND g.finished IS NOT NULL
-    AND (SELECT COUNT(*) FROM games o WHERE o.mode='daily' AND o.day=g.day AND o.finished IS NOT NULL) >= 10
-    AND (SELECT COUNT(*) FROM games o WHERE o.mode='daily' AND o.day=g.day AND o.finished IS NOT NULL AND o.points>g.points) < 10) AS topTen,
+  EXISTS(${placedSql(10)}) AS topTen,
   (EXISTS(SELECT 1 FROM game_shares WHERE address=?1) OR EXISTS(SELECT 1 FROM duel_challenges WHERE address=?1)) AS shared,
   EXISTS(SELECT 1 FROM challenge_invites WHERE from_address=?1) AS challenged,
   EXISTS(SELECT 1 FROM games g JOIN duel_challenges c ON c.code=g.challenge
@@ -239,13 +271,13 @@ export function profile(db, address, now) {
   const user = db.prepare('SELECT * FROM profiles WHERE address=?').get(address);
   if (!user) throw notFound();
   const extra = {dailyDays:db.prepare(dailyDaysSql).all(address).map(r => r.day),
-    podium:!!db.prepare(podiumSql).get(address), rival:!!db.prepare(rivalSql).get(address,address),
-    facts:db.prepare(badgeFactsSql).get(address)};
+    podium:!!db.prepare(podiumSql).get(address,openDaysFrom(now)), rival:!!db.prepare(rivalSql).get(address,address),
+    facts:db.prepare(badgeFactsSql).get(address,openDaysFrom(now))};
   return profileResponse(address,publicName(db,address,now),user,db.prepare(statsSql).get(address),now,extra);
 }
 
 function visibleToken(coin) {
-  const {cap, price, change24h, rank, sol, ...publicFields} = coin;
+  const {cap, price, change24h, rank, volume, sol, ...publicFields} = coin;
   return publicFields;
 }
 const statsOf = coin => ({price:coin.price ?? null, change24h:coin.change24h ?? null, rank:coin.rank ?? null});
@@ -327,8 +359,16 @@ function ownGame(db,id,address) {
   return game;
 }
 
-function active(db,address) {
-  return db.prepare("SELECT * FROM games WHERE address=? AND phase<>'result' ORDER BY started DESC, rowid DESC LIMIT 1").get(address);
+// A Daily Duel left unfinished past its deadline is closed the first time it is touched.
+function settled(db,game,now) {
+  if (!game || !staleDaily(game,now)) return game;
+  db.prepare(closeDailySql).run(...closedDaily(game));
+  return db.prepare('SELECT * FROM games WHERE id=?').get(game.id);
+}
+
+function active(db,address,now) {
+  const game=db.prepare("SELECT * FROM games WHERE address=? AND phase<>'result' ORDER BY started DESC, rowid DESC LIMIT 1").get(address);
+  return game && staleDaily(game,now) ? (settled(db,game,now), null) : game;
 }
 
 // Same extras as the hosted API: the challenge rival, and on the result the game's challenge code and badges.
@@ -369,10 +409,10 @@ export function gameResponse(game, date, coins, standing, now, extra = {}) {
     answers:detailedAnswers(game,coins),weekly:standing};
 }
 
-export const getGame = (db,id,address,now) => viewGame(db,ownGame(db,id,address),now);
+export const getGame = (db,id,address,now) => viewGame(db,settled(db,ownGame(db,id,address),now),now);
 
 export function home(db,address,now) {
-  const current=active(db,address);
+  const current=active(db,address,now);
   const key=snapshotKey(now);
   const daily=db.prepare(dailyGameSql).get(address,key);
   const own=profile(db,address,now);
@@ -401,7 +441,7 @@ export function validKind(kind, mode) {
 }
 /** The day's pairs for a new free game of this kind, or null when the pool is too small. */
 export function dealFor(kind, coins) {
-  return makePairs(kind==='meme' ? memePool(coins) : coins);
+  return makePairs(kind==='meme' ? memePool(coins) : coins, Math.random, kind);
 }
 
 export async function startGame(db,markets,address,requestId,clock,requestedMode,requestedKind) {
@@ -414,8 +454,8 @@ export async function startGame(db,markets,address,requestId,clock,requestedMode
   // A request replays its game; an unfinished game resumes; today's Daily Duel is played once.
   function existing() {
     const earlier=priorRequest();
-    if (earlier) return ownGame(db,earlier.game_id,address);
-    const open=active(db,address) ?? (mode==='daily' ? db.prepare(dailyGameSql).get(address,snapshotKey(clock())) : null);
+    if (earlier) return settled(db,ownGame(db,earlier.game_id,address),clock());
+    const open=active(db,address,clock()) ?? (mode==='daily' ? db.prepare(dailyGameSql).get(address,snapshotKey(clock())) : null);
     if (open) {
       db.prepare('INSERT INTO game_requests VALUES(?,?,?)').run(address,requestId,open.id);
       return open;
@@ -463,7 +503,7 @@ export function answerGame(db,id,address,{index,tokenId},now) {
   validIndex(index);
   validChoice(tokenId);
   return transaction(db,()=>{
-    const game=ownGame(db,id,address);
+    const game=settled(db,ownGame(db,id,address),now);
     const answers=JSON.parse(game.answers);
     if (index<=answers.length) return viewGame(db,game,now);
     if (game.phase!=='question' || game.position!==index) throw new ApiError(409,'unexpected_question','Refresh the current question.');
@@ -493,7 +533,7 @@ export function advance(game, coins, now) {
 export function nextQuestion(db,id,address,index,now) {
   validIndex(index);
   return transaction(db,()=>{
-    const game=ownGame(db,id,address);
+    const game=settled(db,ownGame(db,id,address),now);
     if (index<game.position || game.phase==='result') return viewGame(db,game,now);
     if (game.position!==index || game.phase!=='reveal') throw new ApiError(409,'unexpected_question','Answer the current question first.');
     const {pairs,finished}=advance(game,()=>[...snapshotCoins(db,game).coins.values()],now);
@@ -511,21 +551,23 @@ export function history(db,address,viewer,now,{offset,limit}) {
   if (!db.prepare('SELECT 1 FROM profiles WHERE address=?').get(address)) throw notFound();
   const own=address===viewer;
   const unlocked=own || canSeeToday(db,viewer,now);
+  const dailyDone={has:day=>!!db.prepare(finishedDailySql).get(viewer,day)};
   const where=' WHERE g.address=?' + (own ? '' : ' AND g.finished IS NOT NULL');
   const total=db.prepare('SELECT COUNT(*) AS n FROM games g'+where).get(address).n;
   const snapshots=new Map();
   const coinsOf=day=>snapshots.get(day) ?? snapshots.set(day,snapshotCoins(db,{day}).coins).get(day);
   const games=db.prepare('SELECT g.*,s.taken FROM games g JOIN snapshots s ON g.day=s.day'+where+' ORDER BY g.started DESC,g.rowid DESC LIMIT ? OFFSET ?')
     .all(address,limit,offset).map(g=>({id:g.id,mode:g.mode,kind:g.kind,challenge:g.challenge,rounds:g.kind==='endless'?null:5,status:g.finished?'completed':'active',startedAt:g.started,finishedAt:g.finished,score:g.score,points:g.points,
-      answered:JSON.parse(g.answers).length,marks:answerMarks(g,coinsOf(g.day)),snapshotAt:g.taken,canReview:!!g.finished && (unlocked || dayOf(g.finished)<dayOf(now))}));
+      answered:JSON.parse(g.answers).length,marks:answerMarks(g,coinsOf(g.day)),snapshotAt:g.taken,canReview:canReview(g,own,unlocked,dailyDone,now)}));
   return {games,total,nextOffset:nextOffset(offset,limit,total)};
 }
 
 export function review(db,id,viewer,now) {
   const game=db.prepare('SELECT * FROM games WHERE id=? AND finished IS NOT NULL').get(id);
   if (!game) throw notFound();
-  if (game.address!==viewer && dayOf(game.finished)===dayOf(now) && !canSeeToday(db,viewer,now)) {
-    throw new ApiError(403,'review_locked','Finish a game today to unlock this review.');
+  if (game.address!==viewer) {
+    if (game.mode==='daily') { if (dailyOpen(game,now) && !db.prepare(finishedDailySql).get(viewer,game.day)) throw dailyLocked(game,now); }
+    else if (dayOf(game.finished)===dayOf(now) && !canSeeToday(db,viewer,now)) throw freeLocked();
   }
   const {date,coins}=snapshotCoins(db,game);
   return {id:game.id,address:game.address,mode:game.mode,kind:game.kind ?? 'classic',score:game.score,points:game.points,startedAt:game.started,finishedAt:game.finished,snapshotAt:date,answers:detailedAnswers(game,coins)};
