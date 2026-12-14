@@ -9,6 +9,7 @@ import * as hosted from '../worker/game.mjs';
 import { cardImage, dailyNumber, jpegSize, sharePage, shareGame, CARD_MAX_BYTES, CARD_REPLACE_MS, CARDS_KEPT } from '../worker/shares.mjs';
 import { challengePage } from '../worker/challenges.mjs';
 import { landingPage, privacyPage } from '../worker/site.mjs';
+import { SHOTS, SHOT_WIDTH, SHOT_HEIGHT } from '../worker/shots.mjs';
 import { OG_JPG } from '../worker/og.mjs';
 import { d1 } from './d1-fixture.mjs';
 
@@ -226,4 +227,17 @@ test('the privacy policy names everything the server keeps about a player', () =
   // What the phone does on its own, and what a stranger with a link sees.
   assert.match(privacyPage, /about once an hour/);
   assert.match(privacyPage, /Anyone who opens a link/);
+});
+
+test('the landing page shows the game in three captures the Worker can serve', () => {
+  const html = landingPage('0.9.6', origin);
+  for (const name of ['question', 'reveal', 'result']) {
+    assert.match(html, new RegExp(`<img src="/shots/${name}\\.webp" width="${SHOT_WIDTH}" height="${SHOT_HEIGHT}"[^>]* alt="[^"]{20,}"`), name);
+    const bytes = Buffer.from(SHOTS[name], 'base64');
+    assert.equal(bytes.toString('latin1', 0, 4) + bytes.toString('latin1', 8, 12), 'RIFFWEBP', name);
+    assert.ok(bytes.length < 60_000, `${name} stays light: ${bytes.length} bytes`);
+  }
+  assert.match(html, /Download APK v0\.9\.6/);
+  assert.match(html, /24 badges/);
+  assert.match(html, /github\.com\/0xCoope\/cap-duel/);
 });

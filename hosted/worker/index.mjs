@@ -1,5 +1,6 @@
 import {landingPage,privacyPage,termsPage,iconResponse} from './site.mjs';
 import {OG_JPG} from './og.mjs';
+import {SHOTS} from './shots.mjs';
 import {ApiError, pagination} from '../../server/util.mjs';
 import {authenticate, session, newChallenge, visit, logout, updateName, refreshNames, refreshGenesis} from './identity.mjs';
 import {closeStaleDailies, demo, home, getGame, startGame, nextQuestion, answerGame, review, profile, ownProfile, leaderboard, history} from './game.mjs';
@@ -149,6 +150,9 @@ export default {
         return new Response(request.method === 'HEAD' ? null : image,{headers:{'content-type':'image/jpeg',
           'cache-control':'public, max-age=3600','x-content-type-options':'nosniff'}});
       }
+      const shot = read && url.pathname.match(/^\/shots\/(question|reveal|result)\.webp$/);
+      if (shot) return new Response(request.method === 'HEAD' ? null : Uint8Array.from(atob(SHOTS[shot[1]]), c => c.charCodeAt(0)),
+        {headers:{'content-type':'image/webp','cache-control':'public, max-age=86400'}});
       if (read && url.pathname === '/og.jpg') return new Response(request.method === 'HEAD' ? null : Uint8Array.from(atob(OG_JPG), c => c.charCodeAt(0)),
         {headers:{'content-type':'image/jpeg','cache-control':'public, max-age=86400'}});
       if (read && /^\/s\/[^/]+$/.test(url.pathname)) {
