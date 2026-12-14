@@ -3,7 +3,6 @@ package com.cooper.seekermarketcap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -56,27 +55,22 @@ import java.time.Instant
         rows.isEmpty() -> BodyText("Challenges you send show up here, with who played and who won.")
         else -> rows.forEach { row ->
             val open = { controller.openChallenge(row.challenge.code) }
-            if (row.rival != null) SentRow(row.challenge, row.rival, enabled, open) else LinkRow(row.challenge, enabled, open)
+            SentRow(row.challenge, row.rival, enabled, open)
         }
     }
 }
 
-private class SentItem(val challenge: Challenge, val rival: SentInvite?)
+private class SentItem(val challenge: Challenge, val rival: SentInvite)
 
 /**
- * One row per rival, named (0.9.4, Dima: "say who it's against"): everyone a challenge went to by
- * name, then everyone who took it from its link. A link no one has played yet has no rival to name,
- * so it stays one "Shared link" row while it lasts; an expired one with no players is dropped.
+ * One row per rival, always named (0.9.4, Dima: "say who it's against"): everyone a challenge went to
+ * by name, then everyone who took it from its link. A link no one has played has no rival yet and is
+ * left out (Dima chose to hide them: most are results shared with "Share"); it shows up, named, once
+ * someone plays it.
  */
 private fun sentRows(sent: List<Challenge>): List<SentItem> = sent.flatMap { c ->
-    val named = c.invites.map { SentItem(c, it) }
-    val fromLink = c.plays.filter { play -> c.invites.none { it.address == play.address } }
+    c.invites.map { SentItem(c, it) } + c.plays.filter { play -> c.invites.none { it.address == play.address } }
         .map { SentItem(c, SentInvite(it.address, it.displayName, "played", it.score, it.points, viaLink = true)) }
-    when {
-        named.isNotEmpty() || fromLink.isNotEmpty() -> named + fromLink
-        c.expired -> emptyList()
-        else -> listOf(SentItem(c, null))
-    }
 }
 
 @Composable private fun Heading(text: String, count: Int?) {
@@ -169,23 +163,6 @@ private fun verdict(challenge: Challenge, invite: SentInvite): Verdict {
             Text(v.detail, style = MaterialTheme.typography.bodySmall, color = Ink.inkSoft, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Tag(v.label, v.background, v.ink)
-        CapIcon(CapGlyph.Chevron, Modifier.size(15.dp), Ink.inkSoft)
-    }
-}
-
-/** A challenge shared as a link that no one has played yet: no rival to name until someone does. */
-@Composable private fun LinkRow(challenge: Challenge, enabled: Boolean, open: () -> Unit) {
-    SentLine(enabled, open) {
-        Box(Modifier.size(36.dp).clip(CircleShape).background(Ink.paperShade), contentAlignment = Alignment.Center) {
-            CapIcon(CapGlyph.Share, Modifier.size(18.dp), Ink.ink)
-        }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(if (challenge.kind == "meme") "Shared Meme only link" else "Shared link", style = MaterialTheme.typography.titleSmall,
-                color = Ink.ink, maxLines = 1)
-            Text(listOfNotNull("No one played it yet", timeLeft(challenge.expiresAt)).joinToString(" · "),
-                style = MaterialTheme.typography.bodySmall, color = Ink.inkSoft, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        Tag("Open", Ink.paperShade, Ink.ink)
         CapIcon(CapGlyph.Chevron, Modifier.size(15.dp), Ink.inkSoft)
     }
 }
