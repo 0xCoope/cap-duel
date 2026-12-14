@@ -52,7 +52,8 @@ internal fun Modifier.mat() = drawBehind {
             when {
                 showIntro -> {
                     BackHandler { closeIntro() }
-                    Onboarding(closeIntro)
+                    // Signed in, "How to play" goes on from the trial duel to the rules; a newcomer goes to the sign-in screen.
+                    Onboarding(rules = address != null && token != null, done = closeIntro)
                 }
                 // The saved session is read from the Keystore first: the bare mat for that moment, where the
                 // sign-in screen used to flash at every launch.

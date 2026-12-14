@@ -67,6 +67,24 @@ internal data class Challenge(
     val invites: List<SentInvite> = emptyList(), val expiresAt: String? = null,
 )
 internal data class ModeRecord(val best: Int?, val accuracy: Double?)
+/** The trial duel played before sign-in: one real matchup that comes with its answer, judged on the phone. */
+internal data class TrialDuel(val pair: Pairing, val leftCap: Double, val rightCap: Double, val leftStats: TokenStats?, val rightStats: TokenStats?,
+    val winner: String, val difference: Double, val snapshot: String) {
+    /** The round as the cards print it once [selected] is tapped. */
+    fun played(selected: String) = Pick(1, pair, leftCap, rightCap, selected, winner, selected == winner, difference, leftStats, rightStats)
+
+    companion object {
+        /**
+         * Printed with the app for a phone that cannot reach the server on first launch: two tokens every Seeker
+         * owner knows, 4.5× apart, with the figures of the day in [snapshot] (the reveal prints that date).
+         */
+        val bundled = TrialDuel(
+            Pairing(Coin("solana", "Solana", "SOL", "https://coin-images.coingecko.com/coins/images/4128/large/solana.png?1718769756", "Solana", "L1"),
+                Coin("dogecoin", "Dogecoin", "DOGE", "https://coin-images.coingecko.com/coins/images/5/large/dogecoin.png?1696501409", null, "Meme")),
+            34_153_522_009.0, 7_527_559_306.0, TokenStats(57.46, 0.69, 7), TokenStats(0.04790256, 0.74, 13), "solana", 353.7,
+            "2026-12-14T00:05:50.892Z")
+    }
+}
 internal data class Match(
     val id: String, val phase: String, val index: Int, val score: Int, val snapshot: String,
     val question: Pairing?, val answers: List<Pick>, val weekly: Standing?,
@@ -165,6 +183,8 @@ private fun JSONObject.picks() = getJSONArray("answers").objects().map {
         it.stats("leftStats"), it.stats("rightStats"), it.optionalLong("elapsedMs"), it.optBoolean("timedOut", false),
         it.optionalInt("points") ?: if (it.getBoolean("correct")) 100 else 0, it.optionalDouble("multiplier") ?: 1.0)
 }
+private fun JSONObject.trial() = TrialDuel(pairing(), getDouble("leftCap"), getDouble("rightCap"), stats("leftStats"), stats("rightStats"),
+    getString("winnerId"), getDouble("differencePct"), getString("snapshotAt"))
 private fun JSONObject.match(): Match {
     val question = optJSONObject("question")
     return Match(getString("id"), getString("phase"), getInt("index"), getInt("score"),
@@ -183,6 +203,24 @@ private fun JSONObject.inbox() = Inbox(optJSONArray("incoming")?.objects()?.map 
     } ?: emptyList())
 private fun JSONObject.daily() = DailyInfo(getString("status"), optionalString("gameId"), optionalInt("score"),
     optionalInt("points"), optionalInt("rank"), optionalInt("players"), optionalString("day"))
+
+/** Today's trial duel. Open to everyone, so no session goes with it; null when the server does not answer in a few seconds. */
+internal suspend fun fetchTrial(): TrialDuel? = withContext(Dispatchers.IO) {
+    runCatching {
+        val connection = URL(BuildConfig.API_BASE_URL.trimEnd('/') + "/v1/demo").openConnection() as HttpURLConnection
+        try {
+            connection.connectTimeout = 3_000
+            connection.readTimeout = 3_000
+            connection.instanceFollowRedirects = false
+            connection.setRequestProperty("Accept", "application/json")
+            connection.setRequestProperty("x-cap-duel-client", BuildConfig.VERSION_CODE.toString())
+            if (connection.responseCode !in 200..299) null
+            else JSONObject(connection.inputStream.bufferedReader().use { it.readText() }).trial()
+        } finally {
+            connection.disconnect()
+        }
+    }.getOrNull()
+}
 
 internal class MarketApi(private val session: String) {
     /** [quick]: a request on the clock (an answer, the next card) gives up on a dead connection early, so there is time to send it again. */

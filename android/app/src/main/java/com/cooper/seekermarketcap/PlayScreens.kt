@@ -37,7 +37,8 @@ import androidx.compose.animation.core.LinearEasing
     TopBar()
     FannedHand(starterHand, Modifier.padding(top = 6.dp))
     Title("Which cap is bigger?")
-    BodyText("Two real tokens, ten seconds, five rounds. Pick the one with the bigger market cap and climb the board.",
+    // Since 0.9.6 a newcomer gets here from the trial duel, so the screen says what the game adds to that one tap.
+    BodyText("A new Daily Duel every day: the same five duels for every player, ten seconds a round. Sign in to play today’s and climb the board.",
         Ink.onMat)
     // The sign-in button sits low, where the thumb rests.
     Spacer(Modifier.weight(1f))
