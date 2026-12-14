@@ -197,11 +197,16 @@ export const shareCardsSql = `
 CREATE INDEX share_cards_owner ON share_cards(address, created);
 `;
 
+// Same step as hosted/drizzle/0015_badge_rarity.sql: the hourly count of who holds which badge, in one row.
+export const badgeRaritySql = `
+CREATE TABLE badge_rarity (id INTEGER PRIMARY KEY CHECK (id = 1), at INTEGER NOT NULL, value TEXT NOT NULL);
+`;
+
 function migrate(db) {
   const columns = () => new Set([...db.prepare('PRAGMA table_info(games)').all(), ...db.prepare('PRAGMA table_info(profiles)').all(),
     ...db.prepare('PRAGMA table_info(challenge_invites)').all()].map(column => column.name));
   const tables = () => new Set(db.prepare("SELECT name FROM sqlite_master WHERE type IN ('table','index')").all().map(row => row.name));
-  for (const [column, sql] of [['mode', upgradeSql], ['kind', stageTwoSql], ['challenge_invites', invitesSql], ['badges', badgesSql], ['seeker_id', seekerIdSql], ['game_shares', sharesSql], ['declined', declinedSql], ['avatar', avatarSql], ['daily_points', readBudgetSql], ['daily_rank', dailyRankSql], ['week_points', weekTotalsSql], ['void_days', marketGapsSql], ['share_cards_owner', shareCardsSql]]) {
+  for (const [column, sql] of [['mode', upgradeSql], ['kind', stageTwoSql], ['challenge_invites', invitesSql], ['badges', badgesSql], ['seeker_id', seekerIdSql], ['game_shares', sharesSql], ['declined', declinedSql], ['avatar', avatarSql], ['daily_points', readBudgetSql], ['daily_rank', dailyRankSql], ['week_points', weekTotalsSql], ['void_days', marketGapsSql], ['share_cards_owner', shareCardsSql], ['badge_rarity', badgeRaritySql]]) {
     if (columns().has(column) || tables().has(column)) continue;
     db.exec('BEGIN');
     try { db.exec(sql); db.exec('COMMIT'); }

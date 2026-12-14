@@ -20,19 +20,32 @@ export async function setAvatar(db, address, body, heldBadges) {
   await db.prepare('UPDATE profiles SET avatar=? WHERE address=?').bind(`${emblem}:${plate}`, address).run();
 }
 
-// The share of players holding each badge, in whole percent: worked out from the badges saved with
-// every profile, at most every five minutes per server instance.
+// The share of players holding each badge, in whole percent, worked out from the badges saved with every
+// profile. The count reads every profile and every badge in it, and every answer with a profile carries
+// the result, so it is taken once an hour and kept in one row (badge_rarity): an answer costs one row
+// read, and nothing while this instance remembers the row (five minutes). Until the final round each
+// server instance counted for itself every five minutes: 1,600 rows a time with 120 players, 73,000 rows
+// in the first hour of testing.
 const RARITY_TTL = 5 * 60 * 1000;
+export const RARITY_STALE = 60 * 60 * 1000;
 let rarityCache = {at:0, value:null};
-export async function badgeRarity(db) {
-  if (rarityCache.value && Date.now() - rarityCache.at < RARITY_TTL) return rarityCache.value;
-  const [rows, total] = await Promise.all([
-    db.prepare("SELECT j.value AS id, COUNT(*) AS n FROM profiles p, json_each(p.badges) j WHERE p.badges IS NOT NULL AND p.badges<>'[]' GROUP BY j.value").all(),
-    db.prepare("SELECT COUNT(*) AS n FROM profiles WHERE badges IS NOT NULL AND badges<>'[]'").first(),
-  ]);
-  const players = Math.max(1, total?.n ?? 0);
-  const value = Object.fromEntries(rows.results.map(r => [r.id, Math.min(100, Math.max(1, Math.round(100 * r.n / players)))]));
-  rarityCache = {at:Date.now(), value};
+const remembered = now => rarityCache.value && now >= rarityCache.at && now - rarityCache.at < RARITY_TTL;
+const parsed = text => { try { const value = JSON.parse(text); return value && typeof value === 'object' ? value : null; } catch { return null; } };
+export async function badgeRarity(db, now = Date.now()) {
+  if (remembered(now)) return rarityCache.value;
+  const stored = await db.prepare('SELECT at, value FROM badge_rarity WHERE id=1').first();
+  let value = stored && now >= stored.at && now - stored.at < RARITY_STALE ? parsed(stored.value) : null;
+  if (!value) {
+    const [rows, total] = await Promise.all([
+      db.prepare("SELECT j.value AS id, COUNT(*) AS n FROM profiles p, json_each(p.badges) j WHERE p.badges IS NOT NULL AND p.badges<>'[]' GROUP BY j.value").all(),
+      db.prepare("SELECT COUNT(*) AS n FROM profiles WHERE badges IS NOT NULL AND badges<>'[]'").first(),
+    ]);
+    const players = Math.max(1, total?.n ?? 0);
+    value = Object.fromEntries(rows.results.map(r => [r.id, Math.min(100, Math.max(1, Math.round(100 * r.n / players)))]));
+    await db.prepare('INSERT INTO badge_rarity(id,at,value) VALUES(1,?,?) ON CONFLICT(id) DO UPDATE SET at=excluded.at, value=excluded.value')
+      .bind(now, JSON.stringify(value)).run();
+  }
+  rarityCache = {at:now, value};
   return value;
 }
 

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { openDB, marketGapsSql, shareCardsSql } from '../../server/database.mjs';
+import { openDB, marketGapsSql, shareCardsSql, badgeRaritySql } from '../../server/database.mjs';
 import { visit } from '../../server/auth.mjs';
 import { chainLists, excludedCategories, marketData, memePool, snapshotKey, tagLists } from '../../server/markets.mjs';
 import * as local from '../../server/game.mjs';
@@ -59,7 +59,7 @@ const minute = 60_000;
 
 test('the migrations that go to D1 are the ones these tests run', () => {
   const sql = text => text.split('\n').filter(line => !line.startsWith('--')).join('\n').trim();
-  for (const [file, mirror] of [['0013_market_gaps.sql', marketGapsSql], ['0014_share_cards.sql', shareCardsSql]]) {
+  for (const [file, mirror] of [['0013_market_gaps.sql', marketGapsSql], ['0014_share_cards.sql', shareCardsSql], ['0015_badge_rarity.sql', badgeRaritySql]]) {
     assert.equal(sql(readFileSync(new URL('../drizzle/' + file, import.meta.url), 'utf8')), sql(mirror), file);
   }
 });
@@ -363,4 +363,37 @@ test('the worker itself: the 15-minute cron takes a missing snapshot, and a game
   assert.ok(background.length >= 1);
   await Promise.all(background);
   assert.equal(today().find(c => c.id === 'coin-5').tag, 'Meme');
+});
+
+test('badge rarity is counted once an hour and read from one stored row in between', async t => {
+  const { badgeRarity, RARITY_STALE } = await import('../worker/avatars.mjs');
+  const sqlite = openDB(':memory:');
+  t.after(() => sqlite.close());
+  const hold = (address, badges) => sqlite.prepare('INSERT INTO profiles(address,last_day,streak,best_streak,badges) VALUES(?,?,0,0,?)')
+    .run(address, '2026-12-14', JSON.stringify(badges));
+  hold('wallet-A', ['first', 'perfect']); hold('wallet-B', ['first']); hold('wallet-C', []);
+  const base = d1(sqlite), asked = [];
+  const db = {...base, prepare:sql => { asked.push(sql); return base.prepare(sql); }};
+  const counts = () => asked.filter(sql => sql.includes('json_each')).length;
+  // Each call is more than five minutes after the last one, as a fresh server instance would see it.
+  const start = Date.parse('2026-12-20T10:00:00.000Z'), minute = 60_000;
+
+  assert.deepEqual(await badgeRarity(db, start), {first:100, perfect:50});
+  assert.equal(counts(), 1);
+  assert.deepEqual(await badgeRarity(db, start + minute), {first:100, perfect:50});
+  assert.equal(asked.length, 4, 'within five minutes this instance asks the database nothing');
+
+  hold('wallet-D', ['first', 'perfect']);                                // 3 of 3 holders have "first", 2 have "perfect"
+  assert.deepEqual(await badgeRarity(db, start + 10 * minute), {first:100, perfect:50}, 'the stored count serves the hour');
+  assert.deepEqual(await badgeRarity(db, start + 50 * minute), {first:100, perfect:50});
+  assert.equal(counts(), 1, 'no second count within the hour');
+
+  assert.deepEqual(await badgeRarity(db, start + RARITY_STALE + minute), {first:100, perfect:67});
+  assert.equal(counts(), 2);
+  assert.deepEqual(sqlite.prepare('SELECT id, at FROM badge_rarity').all().map(row => ({...row})), [{id:1, at:start + RARITY_STALE + minute}]);
+
+  // A row that cannot be read is counted afresh, not served and not fatal.
+  sqlite.prepare("UPDATE badge_rarity SET value='{broken', at=?").run(start + 3 * RARITY_STALE);
+  assert.deepEqual(await badgeRarity(db, start + 3 * RARITY_STALE + minute), {first:100, perfect:67});
+  assert.equal(counts(), 3);
 });
