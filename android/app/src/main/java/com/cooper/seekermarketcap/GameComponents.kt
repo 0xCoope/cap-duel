@@ -39,6 +39,9 @@ import androidx.compose.ui.unit.sp
 
 internal val LocalFeel = staticCompositionLocalOf<GameFeel?> { null }
 
+/** Opens a web page. A phone with no browser does nothing, where openUri throws and took the app down. */
+internal fun androidx.compose.ui.platform.UriHandler.openSafely(url: String) { runCatching { openUri(url) } }
+
 /** Printed card stock: paper face, foil edge, a soft offset shadow onto the mat. */
 internal fun Modifier.paper(shape: Shape = RoundedCornerShape(18.dp), elevation: Dp = 8.dp, edge: Color = Ink.foil) =
     this.shadow(elevation, shape, ambientColor = Ink.shadow, spotColor = Ink.shadow)
@@ -85,7 +88,7 @@ private const val COINGECKO_URL = "https://www.coingecko.com/?utm_source=cap-due
     FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center,
         verticalArrangement = Arrangement.Center) {
         Row(Modifier.heightIn(min = 40.dp).clip(RoundedCornerShape(10.dp))
-            .clickable(onClickLabel = "Open CoinGecko") { uri.openUri(COINGECKO_URL) }
+            .clickable(onClickLabel = "Open CoinGecko") { uri.openSafely(COINGECKO_URL) }
             .padding(horizontal = 8.dp)
             .semantics(mergeDescendants = true) { contentDescription = "Data powered by CoinGecko" },
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {

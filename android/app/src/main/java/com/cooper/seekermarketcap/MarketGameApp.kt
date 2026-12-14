@@ -30,7 +30,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.flow.first
 
-/** The play mat: royal blue, lit from the middle, darker toward the edges. */
+/** The play mat: graphite, lit from the middle, darker toward the edges. */
 private fun Modifier.mat() = drawBehind {
     drawRect(Brush.radialGradient(listOf(Ink.mat, Ink.matDeep),
         center = Offset(size.width / 2, size.height * .38f), radius = size.maxDimension * .72f))
@@ -54,6 +54,9 @@ private fun Modifier.mat() = drawBehind {
                     BackHandler { closeIntro() }
                     Onboarding(closeIntro)
                 }
+                // The saved session is read from the Keystore first: the bare mat for that moment, where the
+                // sign-in screen used to flash at every launch.
+                account.restoring -> Unit
                 address == null || token == null ->
                     FillPage(Modifier.safeDrawingPadding()) { Welcome(account, auth::connect) { showIntro = true } }
                 else -> key(address, token) {
@@ -66,7 +69,11 @@ private fun Modifier.mat() = drawBehind {
                         onDispose { lifecycle.removeObserver(observer) }
                     }
                     LaunchedEffect(game.home) { game.home?.let { PlayerSnapshot.save(context, it) } }
-                    LaunchedEffect(game) { ChallengeAlerts.schedule(context.applicationContext) }
+                    // Both alarms are armed again at every launch: a force stop drops them until the next reboot.
+                    LaunchedEffect(game) {
+                        ChallengeAlerts.schedule(context.applicationContext)
+                        Reminders.schedule(context.applicationContext)
+                    }
                     // The Seeker ID the wallet shared at sign-in becomes the player's name.
                     val seekerName by auth.seekerName.collectAsState()
                     LaunchedEffect(seekerName, game) {
@@ -74,11 +81,13 @@ private fun Modifier.mat() = drawBehind {
                         game.adoptSeekerName(label)
                         auth.seekerName.value = null
                     }
-                    // A challenge link opens its challenge once the first visit has loaded.
+                    // A challenge link opens its challenge once the first visit has loaded, and never over a
+                    // question: a tap on "X challenged you" mid-game used to swap the screen and burn the round.
+                    // It waits for the result (or for the player to leave the game).
                     val link by DeepLinks.challenge.collectAsState()
                     LaunchedEffect(link, game) {
                         val code = link ?: return@LaunchedEffect
-                        snapshotFlow { game.busy || game.home == null }.first { !it }
+                        snapshotFlow { game.busy || game.home == null || game.midGame }.first { !it }
                         game.openChallenge(code)
                         DeepLinks.challenge.value = null
                     }
@@ -103,7 +112,8 @@ private fun Modifier.mat() = drawBehind {
                     .semantics { liveRegion = LiveRegionMode.Polite },
                     verticalAlignment = Alignment.CenterVertically) {
                     Text(problem, Modifier.weight(1f), color = Ink.ink, style = MaterialTheme.typography.bodyMedium)
-                    TextButton(c::retry, modifier = Modifier.heightIn(min = 48.dp)) { Text("Try again", color = Ink.redInk) }
+                    // Only when there is something to repeat: a refusal ("This challenge has expired") has nothing.
+                    if (c.canRetry) TextButton(c::retry, modifier = Modifier.heightIn(min = 48.dp)) { Text("Try again", color = Ink.redInk) }
                 }
             }
             Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -120,8 +130,7 @@ private fun Modifier.mat() = drawBehind {
             }
         }
         // Mid-game the tabs are hidden: switching away during a question used to burn the round.
-        val midGame = c.view == View.Play && c.game?.phase.let { it == "question" || it == "reveal" }
-        if (midGame) Spacer(Modifier.fillMaxWidth().background(Ink.matShade)
+        if (c.midGame) Spacer(Modifier.fillMaxWidth().background(Ink.matShade)
             .windowInsetsBottomHeight(WindowInsets.safeDrawing))
         else GameNavigation(c)
     }

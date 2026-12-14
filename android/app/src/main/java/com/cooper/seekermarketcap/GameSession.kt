@@ -6,6 +6,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.util.UUID
@@ -22,6 +23,10 @@ internal class GameSession(
     var busy by mutableStateOf(false); private set
     var issue by mutableStateOf<String?>(null); private set
     var pendingChoice by mutableStateOf<String?>(null); private set
+    /** The pick could not be sent yet and is going out again (the question screen says so instead of "Locking in"). */
+    var resending by mutableStateOf(false); private set
+    /** A question or its reveal is on screen: the tabs are hidden, and a challenge link waits for the result. */
+    val midGame get() = view == View.Play && game?.phase.let { it == "question" || it == "reveal" }
     var period by mutableStateOf(Period.Day); private set
     var standings by mutableStateOf<Rankings?>(null); private set
     var player by mutableStateOf<Player?>(null); private set
@@ -29,7 +34,6 @@ internal class GameSession(
     var nameError by mutableStateOf<String?>(null); private set
     var history by mutableStateOf<HistoryPage?>(null); private set
     var review by mutableStateOf<Review?>(null); private set
-    var genesisOnly by mutableStateOf(false); private set
     /** The challenge opened from a link or a list, and the Challenges tab (0.9.4): every open one sent to you, and the ones you sent. */
     var challenge by mutableStateOf<Challenge?>(null); private set
     var challengeInbox by mutableStateOf<List<IncomingChallenge>?>(null); private set
@@ -40,8 +44,9 @@ internal class GameSession(
     var freshBadges by mutableStateOf<List<String>>(emptyList()); private set
     /** Badges already shown on a result this session, so Home doesn't announce them again (0.9.5). */
     val celebrated = mutableSetOf<String>()
-    /** The coin picker is open on the own profile (0.9.5). */
+    /** The coin picker is open on the own profile (0.9.5); [avatarError] is why the coin was not saved, shown inside it. */
     var pickingAvatar by mutableStateOf(false); private set
+    var avatarError by mutableStateOf<String?>(null); private set
     /** A note under the "Use my Seeker ID name" button: why the wallet's name couldn't be used. */
     var seekerNote by mutableStateOf<String?>(null); private set
     /** The finished game being sent to a friend by name, the error to show, and who got it. */
@@ -68,31 +73,41 @@ internal class GameSession(
             else -> View.Home
         }
 
-    private var actionToRetry: (suspend () -> Unit)? = null
+    private var actionToRetry: (() -> Unit)? = null
+    /** The banner's "Try again" has something to repeat (an action that ended with its own message has not). */
+    var canRetry by mutableStateOf(false); private set
     private val startKeys = mutableMapOf<String, String>()
-    private var answering = false
+    /** This round's answer is on its way, or failed to get there: the cards stay as played until it lands. */
+    var answering by mutableStateOf(false); private set
     private var lastVisitDay = -1L
+    private fun newDay() = home != null && lastVisitDay != System.currentTimeMillis() / 86_400_000
 
     private suspend fun recordVisit() {
         val info = api.visit()
         home = info
         lastVisitDay = System.currentTimeMillis() / 86_400_000
     }
-    private fun run(action: suspend () -> Unit) {
+    /**
+     * One request at a time. On a new UTC day the visit is recorded first, so the server's day and the screen agree;
+     * an answer on the clock ([visitFirst] false) goes out at once and the visit follows it.
+     */
+    private fun run(visitFirst: Boolean = true, action: suspend () -> Unit) {
         if (busy) return
         busy = true
         issue = null
-        actionToRetry = action
+        actionToRetry = { run(visitFirst, action) }
         scope.launch {
             try {
-                if (home != null && lastVisitDay != System.currentTimeMillis() / 86_400_000) recordVisit()
+                if (visitFirst && newDay()) recordVisit()
                 action()
                 actionToRetry = null
+                if (!visitFirst && newDay()) try { recordVisit() } catch (e: java.io.IOException) { }
             } catch (e: CancellationException) { throw e
             } catch (e: MarketFailure) {
-                issue = when(e.status) {
-                    401 -> { onExpired(); null }
-                    403 -> "Finish a game today to unlock this review."
+                // The server says what is wrong in the player's words ("Earn the badge to unlock this emblem.").
+                if (e.status == 401) onExpired()
+                else issue = e.explanation?.takeIf { e.status in 400..499 || e.status == 503 } ?: when (e.status) {
+                    403 -> "That isn’t available yet."
                     503 -> "Market data is updating. Try again in a minute."
                     else -> "The server couldn’t confirm your request. Try again."
                 }
@@ -102,10 +117,13 @@ internal class GameSession(
                 } else "Can’t reach the game server. Check your connection and try again."
             } catch (e: org.json.JSONException) {
                 issue = "Couldn’t read the server response. Try again."
-            } finally { busy = false; if (issue != null) answering = false }
+            } catch (e: Exception) {
+                // Anything unforeseen ends as a message, not as a crash.
+                issue = "Something went wrong. Try again."
+            } finally { busy = false; canRetry = actionToRetry != null }
         }
     }
-    fun retry() { actionToRetry?.let(::run) }
+    fun retry() { actionToRetry?.invoke() }
     fun foreground() {
         if (busy || (issue != null && home != null)) return
         run {
@@ -133,6 +151,7 @@ internal class GameSession(
         next.badges?.let { badges -> home = home?.let { it.copy(player = it.player.copy(badges = badges)) } }
         game = next
         pendingChoice = null
+        resending = false
         answering = false
         view = View.Play
         home = home?.let { it.copy(active = next.takeUnless { g -> g.phase == "result" }, weekly = next.weekly ?: it.weekly) }
@@ -193,7 +212,6 @@ internal class GameSession(
         rivalTarget = friend
         play("free", "classic")
     }
-    fun forgetRival() { rivalTarget = null }
     /** "Challenge a friend" before playing: type their .skr, play five duels, then send them the score to beat. */
     fun openFriendFinder() { if (!busy) { findingFriend = true; findError = null; friendMissing = false } }
     fun closeFriendFinder() { if (!busy) { findingFriend = false; findError = null; friendMissing = false } }
@@ -281,21 +299,72 @@ internal class GameSession(
     /** A null coin means the ten seconds ran out. */
     fun choose(coinId: String?) {
         val match = game ?: return
-        if (busy || answering || match.phase != "question") return
+        if (match.phase != "question") return
+        if (answering) {
+            // The fuse ran out with a pick that never got through (the banner is up): send that pick, not a
+            // timeout. The server knows when the round began and decides whether the pick was in time.
+            if (coinId == null && !busy) sendAnswer(match, pendingChoice)
+            return
+        }
+        if (busy) return
         answering = true
         pendingChoice = coinId
-        run {
-            val next = try { api.answer(match.id, match.index, coinId) }
+        sendAnswer(match, coinId)
+    }
+    /**
+     * No network for a moment (a lift, a tunnel): the same pick goes again for as long as the round can still take
+     * it. Until 0.9.6 the first failure left the pick unsent and the fuse then sent a timeout over it.
+     */
+    private fun sendAnswer(match: Match, coinId: String?) = run(visitFirst = false) {
+        showGame(resend({ tries -> match.msPastDeadline()?.let { it <= ANSWER_GRACE_MS } ?: (tries <= 3) }) {
+            try { api.answer(match.id, match.index, coinId) }
             catch (e: MarketFailure) { if (e.status == 409) api.getGame(match.id) else throw e }
-            showGame(next)
+        })
+    }
+    /**
+     * One request of a round, sent again while the network is away, for as long as [worth] says it still matters
+     * (it is told how many tries have failed). The server's clock does not wait for the "Try again" banner.
+     */
+    private suspend fun <T> resend(worth: (Int) -> Boolean, call: suspend () -> T): T {
+        var wait = 400L
+        var failures = 0
+        while (true) {
+            try { return call() }
+            catch (e: MarketFailure) { throw e }
+            catch (e: java.io.IOException) {
+                if (!worth(++failures)) throw e
+                resending = true
+                delay(wait)
+                wait = (wait * 2).coerceAtMost(1600)
+            }
+        }
+    }
+    /**
+     * Endless, a miss on the very first question: a new run straight from the verdict, with no result screen for
+     * a run of zero. A badge the finished game earned shows on Home, as badges earned off the result screen do.
+     */
+    fun dealAgain() {
+        val match = game ?: return
+        if (match.phase != "reveal" || !match.endless) return
+        run(visitFirst = false) {
+            val done = resend({ it <= 4 }) {
+                try { api.advance(match.id, match.index) }
+                catch (e: MarketFailure) { if (e.status == 409) api.getGame(match.id) else throw e }
+            }
+            if (done.phase != "result") { showGame(done); return@run }
+            home = home?.let { h -> h.copy(active = null, player = done.badges?.let { h.player.copy(badges = it) } ?: h.player) }
+            startGame("free", "endless")
         }
     }
     fun next() {
         val match = game ?: return
         if (match.phase != "reveal") return
-        run {
-            val next = try { api.advance(match.id, match.index) }
-            catch (e: MarketFailure) { if (e.status == 409) api.getGame(match.id) else throw e }
+        run(visitFirst = false) {
+            // The next card's ten seconds start on the server when it is dealt: a lost reply is asked for again at once.
+            val next = resend({ it <= 4 }) {
+                try { api.advance(match.id, match.index) }
+                catch (e: MarketFailure) { if (e.status == 409) api.getGame(match.id) else throw e }
+            }
             showGame(next)
             // The daily result shows today's rank among all players, so fetch it fresh.
             // An Endless result shows the best run, which lives on the profile.
@@ -330,17 +399,17 @@ internal class GameSession(
     fun dayTurned() { if (view == View.Home) run { recordVisit() } }
     /** Sound, vibration, reminder and sign out, opened from your own profile. */
     fun settings() { if (!busy && player?.address == address) view = View.Settings }
-    fun board(next: Period = period, genesis: Boolean = genesisOnly) {
+    fun board(next: Period = period) {
         if (busy) return
-        if (view != View.Board || period != next || genesis != genesisOnly) standings = null
-        period = next; genesisOnly = genesis; view = View.Board
-        run { standings = api.standings(next, 0, genesis) }
+        if (view != View.Board || period != next) standings = null
+        period = next; view = View.Board
+        run { standings = api.standings(next, 0) }
     }
     fun moreRankings() {
         val old = standings ?: return
         val offset = old.next ?: return
         run {
-            val page = api.standings(period, offset, genesisOnly)
+            val page = api.standings(period, offset)
             standings = page.copy(rows = (old.rows + page.rows).distinctBy { it.address })
         }
     }
@@ -377,14 +446,23 @@ internal class GameSession(
     }
     fun pickAvatar(open: Boolean) {
         if (open && (busy || player?.address != address)) return
+        avatarError = null
         pickingAvatar = open
     }
-    /** Saves the coin: an emblem and a plate, or null for the wallet's own. */
+    /** Saves the coin: an emblem and a plate, or null for the wallet's own. A failure is told inside the picker. */
     fun saveAvatar(emblem: String?, plate: String?) {
         if (busy || player?.address != address) return
+        avatarError = null
         run {
-            applyName(api.setAvatar(emblem, plate))
-            pickingAvatar = false
+            try {
+                applyName(api.setAvatar(emblem, plate))
+                pickingAvatar = false
+            } catch (e: MarketFailure) {
+                if (e.status == 401) throw e
+                avatarError = e.explanation ?: "Couldn’t save your coin. Try again."
+            } catch (e: java.io.IOException) {
+                avatarError = "Couldn’t reach the game server. Your coin wasn’t saved."
+            }
         }
     }
     private fun applyName(updated: Player) {
@@ -443,6 +521,9 @@ internal class GameSession(
         run { review = api.review(id) }
     }
     fun back() {
+        // On a question the back gesture does nothing: leaving does not stop the clock, and a stray swipe from the
+        // edge used to cost the round (the tabs are hidden for the same reason). After the reveal it is safe.
+        if (view == View.Play && game?.phase == "question") return
         if (busy) return
         when(view) {
             View.Review -> { issue = null; view = reviewFrom }

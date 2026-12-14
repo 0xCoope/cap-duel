@@ -276,13 +276,19 @@ private fun standingStat(row: Standing, period: Period): String? = when {
     val right = entry.marks.count { it }
     val endless = entry.kind == "endless"
     val label = kindLabel(entry.mode, entry.kind, entry.challenge != null)
+    // Someone else's game of today stays shut until you have played yours: said in the row, not only to TalkBack.
+    val locked = when {
+        !entry.finished || entry.canReview -> null
+        entry.mode == "daily" -> "Play today’s Daily Duel to unlock"
+        else -> "Finish a game today to unlock"
+    }
     val spoken = buildString {
         append("$label, ")
         append(when {
             endless && entry.finished -> whenText(entry.whenPlayed) + ", ${entry.score} in a row"
             entry.finished -> whenText(entry.whenPlayed) + ", ${entry.score} of 5, ${entry.points} points"
             else -> "in progress, ${entry.answered} played, $right right" })
-        if (entry.finished && !entry.canReview) append(". Finish a game today to unlock the review")
+        if (locked != null) append(". $locked")
     }
     Row(Modifier.fillMaxWidth().paper(RoundedCornerShape(14.dp), 4.dp)
         .clickable(enabled = !busy && openable, role = Role.Button, onClick = open).heightIn(min = 64.dp)
@@ -297,6 +303,10 @@ private fun standingStat(row: Standing, period: Period): String? = when {
                     style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             if (!endless) RoundMarks(entry.marks)
+            if (locked != null) Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                CapIcon(CapGlyph.Lock, Modifier.size(12.dp), Ink.inkSoft)
+                Text(locked, style = MaterialTheme.typography.labelSmall, color = Ink.inkSoft)
+            }
         }
         Column(horizontalAlignment = Alignment.End) {
             Text(when { endless -> "${entry.score}"; entry.finished -> "${entry.score}/5"; else -> "${entry.answered}/5" },
@@ -407,7 +417,6 @@ private fun standingStat(row: Standing, period: Period): String? = when {
     }
 }
 
-/** Sound, vibration, the daily reminder, How to play and Sign out: everything that used to crowd the profile. */
 @Composable private fun ChallengeAlertSettings() {
     val context = androidx.compose.ui.platform.LocalContext.current
     var on by remember { mutableStateOf(ChallengeAlerts.enabled(context) && ChallengeAlerts.allowed(context)) }
@@ -433,6 +442,7 @@ private fun standingStat(row: Standing, period: Period): String? = when {
     }
 }
 
+/** Sound, vibration, the daily reminder, How to play and Sign out: everything that used to crowd the profile. */
 @Composable internal fun SettingsScreen(controller: GameSession, logout: () -> Unit, howTo: () -> Unit) {
     val feel = LocalFeel.current
     TopBar()
@@ -483,7 +493,7 @@ private fun coinGeckoPage(id: String) = "https://www.coingecko.com/en/coins/$id?
                 listOf(Triple(a.pair.left, a.leftCap, a.leftStats), Triple(a.pair.right, a.rightCap, a.rightStats)).forEach { (coin, cap, stats) ->
                     // Each token opens its CoinGecko page.
                     Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(10.dp))
-                        .clickable(onClickLabel = "Open ${coin.symbol} on CoinGecko", role = Role.Button) { uri.openUri(coinGeckoPage(coin.id)) },
+                        .clickable(onClickLabel = "Open ${coin.symbol} on CoinGecko", role = Role.Button) { uri.openSafely(coinGeckoPage(coin.id)) },
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         TokenLogo(coin.id, 34.dp, coin.image, coin.symbol, CircleShape)
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
@@ -702,6 +712,11 @@ private fun coinGeckoPage(id: String) = "https://www.coingecko.com/en/coins/$id?
                         CoinPreview("none", id, 38)
                     }
                 }
+            }
+            // Why the coin was not saved, here above the button: the banner behind the sheet can't be seen.
+            controller.avatarError?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = Ink.redInk,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
             }
             PrimaryAction(if (controller.busy) "Saving…" else "Save coin", !controller.busy) { controller.saveAvatar(emblem, plate) }
             if (player.avatar != null) CenteredChip("Use my wallet’s coin", CapGlyph.Undo, !controller.busy, onPaper = true) {

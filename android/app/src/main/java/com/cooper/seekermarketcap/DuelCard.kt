@@ -107,10 +107,13 @@ private fun easeOut(t: Float) = 1f - (1f - t) * (1f - t) * (1f - t)
             HintChips(coin)
             val countUp = easeOut(reveal.segment(0f, .55f))
             StatRow("MARKET CAP", cap?.let { compactDollars(it * (.35 + .65 * countUp)) }, reveal.segment(0f, .3f), big = true)
-            StatRow("PRICE", stats?.price?.let(::priceText), reveal.segment(.1f, .4f))
-            StatRow("24H", stats?.change24h?.let(::changeText), reveal.segment(.18f, .48f),
+            // Once the card is turned, a stat the snapshot doesn't have (JLP has no rank) prints a dash:
+            // left face down it read as a card that never opened.
+            val none = "—".takeIf { cap != null }
+            StatRow("PRICE", stats?.price?.let(::priceText) ?: none, reveal.segment(.1f, .4f))
+            StatRow("24H", stats?.change24h?.let(::changeText) ?: none, reveal.segment(.18f, .48f),
                 tone = if (isDown(stats?.change24h)) Ink.redInk else Ink.ink)
-            StatRow("RANK", stats?.rank?.let { "#$it" }, reveal.segment(.26f, .56f))
+            StatRow("RANK", stats?.rank?.let { "#$it" } ?: none, reveal.segment(.26f, .56f))
         }
         if (picked) {
             Tag("Your pick", if (missed) Ink.redInk else Ink.signal, if (missed) Ink.onMat else Ink.ink,
@@ -216,7 +219,7 @@ private fun easeOut(t: Float) = 1f - (1f - t) * (1f - t) * (1f - t)
     }
 }
 
-/** The back of a Cap Duel card: blue lattice, foil edge, yellow monogram. */
+/** The back of a Cap Duel card: graphite lattice, foil edge, yellow monogram. */
 @Composable internal fun CardBack(modifier: Modifier = Modifier, monogram: TextUnit = 18.sp, corner: Dp = 10.dp, frame: Color = Ink.signal) {
     val shape = RoundedCornerShape(corner)
     Box(modifier.clip(shape).background(Ink.matDeep).border(1.5.dp, Ink.foil, shape).drawBehind {
@@ -248,6 +251,9 @@ private fun easeOut(t: Float) = 1f - (1f - t) * (1f - t) * (1f - t)
 }
 
 /** The ten-second fuse: drains left to right, turns red for the last three seconds. */
+/** The running fuse. It reads the clock itself, so a frame of the countdown redraws this bar and not the whole question. */
+@Composable internal fun LiveFuse(limitMs: Long, left: () -> Long) = FuseBar(left(), limitMs)
+
 @Composable internal fun FuseBar(leftMs: Long, limitMs: Long, modifier: Modifier = Modifier, frozen: Boolean = false) {
     val fraction = (leftMs.toFloat() / limitMs).coerceIn(0f, 1f)
     val seconds = ((leftMs + 999) / 1000).toInt()

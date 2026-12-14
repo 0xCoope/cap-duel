@@ -75,7 +75,7 @@ internal object ChallengeAlerts {
         // Keep only what the server still lists: everything else can't come back.
         prefs.edit().putStringSet("incoming", inbox.incoming.map { it.code }.toSet())
             .putStringSet("results", inbox.results.map(key).toSet()).apply()
-        android.util.Log.i("CapDuel", "Challenge check: ${fresh.size} new, ${scores.size} scores")
+        if (BuildConfig.DEBUG) android.util.Log.i("CapDuel", "Challenge check: ${fresh.size} new, ${scores.size} scores")
         if (!enabled(context) || !allowed(context) || (fresh.isEmpty() && scores.isEmpty())) return
         val manager = context.getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(NotificationChannel(CHANNEL, "Challenges", NotificationManager.IMPORTANCE_DEFAULT)
@@ -91,7 +91,11 @@ internal object ChallengeAlerts {
             val score = "${result.friend.points} pts vs your ${result.ownPoints}."
             post(context, manager, result.code, key(result).hashCode(),
                 if (result.beat) "$friend beat your score" else "$friend played your challenge",
-                if (result.beat) "$score Win it back with a new challenge." else "$score You win this one.")
+                when {
+                    result.beat -> "$score Win it back with a new challenge."
+                    result.friend.points == result.ownPoints -> "$score It’s a tie."
+                    else -> "$score You win this one."
+                })
         }
     }
 
@@ -118,9 +122,10 @@ class ChallengeReceiver : BroadcastReceiver() {
         val pending = goAsync()
         val app = context.applicationContext
         CoroutineScope(Dispatchers.IO).launch {
-            // Offline, signed out or an expired session: try again at the next check.
-            try { ChallengeAlerts.check(app) }
-            catch (e: Exception) { android.util.Log.i("CapDuel", "Challenge check skipped: ${e.javaClass.simpleName}") }
+            // Offline, signed out or an expired session: try again at the next check. A receiver gets about
+            // ten seconds, so a slow network is given up on before Android steps in.
+            try { kotlinx.coroutines.withTimeoutOrNull(8_000) { ChallengeAlerts.check(app) } }
+            catch (e: Exception) { if (BuildConfig.DEBUG) android.util.Log.i("CapDuel", "Challenge check skipped: ${e.javaClass.simpleName}") }
             finally { pending.finish() }
         }
     }

@@ -31,6 +31,8 @@ data class WalletAuthState(
     val token: String? = null,
     val busy: Boolean = false,
     val error: String? = null,
+    /** The saved session is still being read at launch: nothing to show yet, not even the sign-in screen. */
+    val restoring: Boolean = false,
 )
 
 interface WalletAuthController {
@@ -56,7 +58,7 @@ internal class AndroidWalletAuth(private val host: ComponentActivity) : WalletAu
     val dialogs = SeekerConnectDialogState()
     private val store = SessionStore(host)
     private val scope = host.lifecycleScope
-    private val mutable = MutableStateFlow(WalletAuthState(busy = true))
+    private val mutable = MutableStateFlow(WalletAuthState(busy = true, restoring = true))
     override val state = mutable.asStateFlow()
     override val seekerName = MutableStateFlow<String?>(null)
 
@@ -110,12 +112,13 @@ internal class AndroidWalletAuth(private val host: ComponentActivity) : WalletAu
                 client.disconnect()
                 mutable.value = WalletAuthState(error = when (e) {
                     is SeekerConnectException -> when (e.code) {
-                        SeekerConnectException.Code.NO_WALLET_FOUND -> "Install a wallet that supports Solana Mobile Wallet Adapter, then try again."
+                        SeekerConnectException.Code.NO_WALLET_FOUND -> "No Seeker wallet found on this phone. Install a Solana wallet, then try again."
                         SeekerConnectException.Code.CANCELLED, SeekerConnectException.Code.REQUEST_DECLINED,
                         SeekerConnectException.Code.AUTHORIZATION_DECLINED -> "Sign-in canceled. You can try again."
                         else -> "Your wallet couldn’t complete sign-in. Open it and try again."
                     }
-                    is AuthFailure -> "The server couldn’t verify your signature. Sign in again."
+                    is AuthFailure -> if (e.status >= 500 || e.status == 429) "The game server is having trouble. Try again in a minute."
+                        else "The server couldn’t verify your signature. Sign in again."
                     is SSLException -> "Couldn’t verify the secure connection to the game server."
                     is IOException -> if (BuildConfig.LOCAL_GATEWAY) {
                         "Can’t reach the game server. Connect to the same Wi-Fi as your Mac and sign in again."
@@ -143,15 +146,16 @@ internal class AndroidWalletAuth(private val host: ComponentActivity) : WalletAu
     }
 
     override fun disconnect() = clearSession(revoke = true)
-    override fun invalidate() = clearSession(revoke = false)
+    /** The server no longer knows this session (they last a month): back to sign-in, saying why. */
+    override fun invalidate() = clearSession(revoke = false, note = "Your session expired. Sign in again to continue.")
 
-    private fun clearSession(revoke: Boolean) {
+    private fun clearSession(revoke: Boolean, note: String? = null) {
         val token = mutable.value.token ?: return
         mutable.value = WalletAuthState(busy = true)
         scope.launch {
             withContext(Dispatchers.IO) { store.clear() }
             client.disconnect()
-            mutable.value = WalletAuthState()
+            mutable.value = WalletAuthState(error = note)
             if (revoke) {
                 try { post("logout", JSONObject(), token) }
                 catch (e: IOException) { /* Local sign-out must also work offline. */ }
@@ -159,7 +163,7 @@ internal class AndroidWalletAuth(private val host: ComponentActivity) : WalletAu
         }
     }
 
-    private class AuthFailure(status: Int) : IOException("Authentication request failed: $status")
+    private class AuthFailure(val status: Int) : IOException("Authentication request failed: $status")
 
     private suspend fun post(path: String, body: JSONObject, token: String? = null) = withContext(Dispatchers.IO) {
         val conn = URL("${BuildConfig.API_BASE_URL}/v1/auth/$path").openConnection() as HttpURLConnection

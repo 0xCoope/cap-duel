@@ -46,7 +46,7 @@ internal data class ChallengeLink(val code: String, val url: String)
 /** A player to send a challenge to by name: picked on the leaderboard or typed as name.skr. */
 internal data class Friend(val address: String, val displayName: String?)
 /** A challenge a friend sent to you by name, still open: the score to beat and your game if you started it. */
-internal data class IncomingChallenge(val code: String, val kind: String, val from: ChallengePlay, val gameId: String?, val sentAt: String,
+internal data class IncomingChallenge(val code: String, val kind: String, val from: ChallengePlay, val gameId: String?,
     val expiresAt: String? = null)
 /**
  * One friend a challenge went to by name (0.9.4) and where it stands: "waiting", "playing", "played"
@@ -71,7 +71,7 @@ internal data class Match(
     val question: Pairing?, val answers: List<Pick>, val weekly: Standing?,
     val mode: String = "free", val points: Int = 0, val timeLimitMs: Long? = null, val remainingMs: Long? = null,
     /** "classic", "meme" (Meme only) or "endless" (until the first miss). */
-    val kind: String = "classic", val completed: Boolean = false, val combo: Boolean = false,
+    val kind: String = "classic", val completed: Boolean = false,
     val rival: Rival? = null, val challengeCode: String? = null,
     /** Every badge the player holds, sent with the result so the app can spot a new one. */
     val badges: List<String>? = null,
@@ -86,7 +86,11 @@ internal data class Match(
     /** Time left on the current question right now, or null when the question is untimed. */
     fun timeLeftMs(now: Long = android.os.SystemClock.elapsedRealtime()): Long? =
         remainingMs?.let { (it - (now - receivedAt)).coerceAtLeast(0) }
+    /** How long ago the question's time ran out (negative while it is still running), or null when untimed. */
+    fun msPastDeadline(now: Long = android.os.SystemClock.elapsedRealtime()): Long? = remainingMs?.let { now - receivedAt - it }
 }
+/** The server takes an answer up to two seconds after the fuse burns out; the app stops resending a little earlier. */
+internal const val ANSWER_GRACE_MS = 1500L
 /** [players]: wallets that have finished today's Daily Duel so far. */
 internal data class DailyInfo(val status: String, val gameId: String?, val score: Int?, val points: Int?, val rank: Int?,
     val players: Int? = null, val day: String? = null) {
@@ -164,11 +168,11 @@ private fun JSONObject.match(): Match {
         getString("snapshotAt"), question?.pairing(), picks(), optJSONObject("weekly")?.standing(),
         optString("mode", "free"), optionalInt("points") ?: 0,
         question?.optionalLong("timeLimitMs"), question?.optionalLong("remainingMs"),
-        optString("kind", "classic"), optString("status") == "completed", optBoolean("combo", false),
+        optString("kind", "classic"), optString("status") == "completed",
         rival(), optionalString("challengeCode"), strings("badges"))
 }
 private fun JSONObject.incoming() = IncomingChallenge(getString("code"), optString("kind", "classic"),
-    getJSONObject("from").play(), optionalString("gameId"), optString("sentAt"), optionalString("expiresAt"))
+    getJSONObject("from").play(), optionalString("gameId"), optionalString("expiresAt"))
 private fun JSONObject.inbox() = Inbox(optJSONArray("incoming")?.objects()?.map { it.incoming() } ?: emptyList(),
     optJSONArray("results")?.objects()?.map {
         ChallengeResult(it.getString("code"), it.play(), it.getString("finishedAt"), it.optInt("ownPoints"), it.optBoolean("beat", false))
@@ -177,12 +181,13 @@ private fun JSONObject.daily() = DailyInfo(getString("status"), optionalString("
     optionalInt("points"), optionalInt("rank"), optionalInt("players"), optionalString("day"))
 
 internal class MarketApi(private val session: String) {
-    private suspend fun request(path: String, body: JSONObject? = null): JSONObject = withContext(Dispatchers.IO) {
+    /** [quick]: a request on the clock (an answer, the next card) gives up on a dead connection early, so there is time to send it again. */
+    private suspend fun request(path: String, body: JSONObject? = null, quick: Boolean = false): JSONObject = withContext(Dispatchers.IO) {
         val url = URL(BuildConfig.API_BASE_URL.trimEnd('/') + "/v1" + path)
         val connection = url.openConnection() as HttpURLConnection
         try {
-            connection.connectTimeout = 10_000
-            connection.readTimeout = 15_000
+            connection.connectTimeout = if (quick) 3_000 else 10_000
+            connection.readTimeout = if (quick) 5_000 else 15_000
             connection.instanceFollowRedirects = false
             connection.setRequestProperty("Accept", "application/json")
             connection.setRequestProperty(BuildConfig.SESSION_HEADER, "Bearer " + session)
@@ -199,7 +204,7 @@ internal class MarketApi(private val session: String) {
                 val raw = connection.errorStream?.bufferedReader()?.use { it.readText() }
                 val error = runCatching { JSONObject(raw ?: "").optJSONObject("error") }.getOrNull()
                 val code = error?.optString("code")
-                throw MarketFailure(status, code ?: "http_error", error?.optString("message"))
+                throw MarketFailure(status, code?.takeIf { it.isNotBlank() } ?: "http_error", error?.optString("message")?.takeIf { it.isNotBlank() })
             }
             JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
         } finally {
@@ -262,10 +267,10 @@ internal class MarketApi(private val session: String) {
     suspend fun getGame(id: String) = request("/games/" + id).match()
     /** A null coin reports that the question's time ran out. */
     suspend fun answer(id: String, index: Int, coin: String?) =
-        request("/games/" + id + "/answer", JSONObject().put("index", index).put("tokenId", coin ?: JSONObject.NULL)).match()
-    suspend fun advance(id: String, index: Int) = request("/games/" + id + "/next", JSONObject().put("index", index)).match()
-    suspend fun standings(period: Period, offset: Int, genesisOnly: Boolean = false): Rankings {
-        val json = request("/leaderboard?period=" + period.key + "&offset=" + offset + "&limit=25" + if (genesisOnly) "&genesis=1" else "")
+        request("/games/" + id + "/answer", JSONObject().put("index", index).put("tokenId", coin ?: JSONObject.NULL), quick = true).match()
+    suspend fun advance(id: String, index: Int) = request("/games/" + id + "/next", JSONObject().put("index", index), quick = true).match()
+    suspend fun standings(period: Period, offset: Int): Rankings {
+        val json = request("/leaderboard?period=" + period.key + "&offset=" + offset + "&limit=25")
         return Rankings(json.getJSONArray("rows").objects().map { it.standing() }, json.getJSONObject("own").standing(),
             json.optionalInt("nextOffset"), json.optionalInt("total") ?: 0)
     }

@@ -53,11 +53,12 @@ import androidx.compose.animation.core.LinearEasing
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     val turned by rememberUpdatedState(onNewDay)
     LaunchedEffect(Unit) {
-        val day = utcDay(now)
+        var day = utcDay(now)
         while (isActive) {
             delay(60_000 - System.currentTimeMillis() % 60_000 + 50)
             now = System.currentTimeMillis()
-            if (utcDay(now) != day) { turned(); break }
+            // Keeps counting to the next deal after the day turns (it used to stop here and freeze the line).
+            if (utcDay(now) != day) { day = utcDay(now); turned() }
         }
     }
     return nextDuelText(now)
@@ -279,7 +280,7 @@ internal fun yesterdayLine(y: Yesterday?): String? {
         }
     }
     val waiting = controller.pendingChoice
-    val enabled = pick == null && waiting == null && !controller.busy
+    val enabled = pick == null && !controller.answering && !controller.busy
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val viewport = maxHeight
         val cardWidth = (maxWidth - 44.dp) / 2
@@ -302,8 +303,8 @@ internal fun yesterdayLine(y: Yesterday?): String? {
                 }
                 if (limit != null) {
                     // After the reveal the fuse stays put, frozen at the time the card was played.
-                    val shown = if (pick == null) leftMs else (limit - (pick.elapsedMs ?: limit)).coerceAtLeast(0L)
-                    FuseBar(shown, limit, frozen = pick != null)
+                    if (pick == null) LiveFuse(limit) { leftMs }
+                    else FuseBar((limit - (pick.elapsedMs ?: limit)).coerceAtLeast(0L), limit, frozen = true)
                 }
                 // Round five is the knife-edge: say so, so a miss there reads as expected and a hit as a brag.
                 val finalDuel = !match.endless && match.index == 5
@@ -337,6 +338,9 @@ internal fun yesterdayLine(y: Yesterday?): String? {
             // The footer keeps the reveal's height from the start, so the cards never resize mid-flip.
             // Before the pick the hint sits right under the cards and the attribution stays at the bottom.
             val hint = when {
+                // The pick is kept and sent again while the round can still take it (GameSession.sendAnswer).
+                controller.resending && controller.busy -> "Couldn’t send your pick. Retrying…"
+                controller.resending -> "Your pick hasn’t been sent yet."
                 waiting != null -> "Locking in your pick…"
                 !match.endless && match.index == 5 -> "The closest call of the five."
                 match.index == 1 -> "Tap the card you think is bigger."
@@ -353,7 +357,9 @@ internal fun yesterdayLine(y: Yesterday?): String? {
                 verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.Bottom)) {
                 if (pick != null) {
                     Verdict(pick, match.endless)
-                    PrimaryAction(if (match.completed) "See result" else "Next round", !controller.busy, onClick = controller::next)
+                    // Endless that ends on its first question has nothing to show on a result: deal a new run from here.
+                    if (match.endless && match.completed && match.index == 1) PrimaryAction("Deal again", !controller.busy, onClick = controller::dealAgain)
+                    else PrimaryAction(if (match.completed) "See result" else "Next round", !controller.busy, onClick = controller::next)
                 } else {
                     Text(hint, style = MaterialTheme.typography.titleMedium, color = Ink.onMat,
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.fillMaxWidth())

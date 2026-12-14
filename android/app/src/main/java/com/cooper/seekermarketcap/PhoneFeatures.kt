@@ -42,16 +42,28 @@ internal fun nextDuelText(now: Long = System.currentTimeMillis(), hoursOnly: Boo
 internal object PlayerSnapshot {
     private fun prefs(context: Context) = context.getSharedPreferences("cap_duel_snapshot", Context.MODE_PRIVATE)
 
+    /**
+     * Called on every change of the home data, which is every answer of a game: the widget is redrawn
+     * (four text bitmaps and a system call) only when something it shows has changed.
+     */
     fun save(context: Context, home: HomeInfo) {
-        val daily = home.daily
-        prefs(context).edit()
-            .putLong("day", utcDay())
-            .putInt("streak", home.player.streak)
-            .putString("daily", daily?.status ?: "available")
-            .putInt("score", daily?.score ?: 0)
-            .putInt("points", daily?.points ?: 0)
-            .apply()
         ChallengeAlerts.markSeen(context, home.incoming)
+        val daily = home.daily
+        val prefs = prefs(context)
+        val day = utcDay()
+        val status = daily?.status ?: "available"
+        val score = daily?.score ?: 0
+        val points = daily?.points ?: 0
+        if (prefs.getLong("day", -1) == day && prefs.getInt("streak", -1) == home.player.streak &&
+            prefs.getString("daily", null) == status && prefs.getInt("score", -1) == score &&
+            prefs.getInt("points", -1) == points) return
+        prefs.edit()
+            .putLong("day", day)
+            .putInt("streak", home.player.streak)
+            .putString("daily", status)
+            .putInt("score", score)
+            .putInt("points", points)
+            .apply()
         DuelWidget.refresh(context)
     }
 

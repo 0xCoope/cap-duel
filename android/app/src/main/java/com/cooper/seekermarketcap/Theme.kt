@@ -19,7 +19,7 @@ import java.util.TimeZone
 import kotlin.math.abs
 
 /**
- * Stat Card Showdown: a royal-blue play mat, printed paper cards with a foil edge,
+ * Stat Card Showdown: a graphite play mat, printed paper cards with a foil edge,
  * signal yellow for the one thing to do next. See DESIGN.md.
  */
 internal object Ink {

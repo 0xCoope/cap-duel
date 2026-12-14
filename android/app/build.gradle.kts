@@ -5,7 +5,13 @@ plugins {
     alias(libs.plugins.compose.compiler)
 }
 
-val apiBaseUrl = providers.gradleProperty("apiBaseUrl").getOrElse("https://192.168.1.126:9443").trimEnd('/')
+val apiBaseProperty = providers.gradleProperty("apiBaseUrl").orNull
+// A release with no server address used to build quietly as a home-network (LAN) build. It now stops:
+// scripts/build-apk.sh always passes the address; from Android Studio add -PapiBaseUrl=https://… to the build.
+if (apiBaseProperty == null && gradle.startParameter.taskNames.any { it.contains("Release", ignoreCase = true) }) {
+    error("A release build needs the game server's address: pass -PapiBaseUrl=https://… (scripts/build-apk.sh does).")
+}
+val apiBaseUrl = (apiBaseProperty ?: "https://192.168.1.126:9443").trimEnd('/')
 val authOrigin = providers.gradleProperty("authOrigin").getOrElse(apiBaseUrl).trimEnd('/')
 val apiHost = URI(apiBaseUrl).host ?: error("Invalid apiBaseUrl")
 val privateIpv4 = Regex("""(?:10\.\d{1,3}|127\.\d{1,3}|192\.168|172\.(?:1[6-9]|2[0-9]|3[01]))\.\d{1,3}\.\d{1,3}""")
@@ -21,8 +27,8 @@ android {
         applicationId = "com.cooper.capduel"
         minSdk = 26
         targetSdk = 37
-        versionCode = 17
-        versionName = "0.9.5"
+        versionCode = 18
+        versionName = "0.9.6"
         buildConfigField("String", "API_BASE_URL", javaString(apiBaseUrl))
         buildConfigField("String", "AUTH_ORIGIN", javaString(authOrigin))
         buildConfigField("boolean", "LOCAL_GATEWAY", localGateway.toString())
@@ -68,11 +74,9 @@ dependencies {
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.ui.graphics)
-    implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.runtime.ktx)
-    implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation("androidx.compose.foundation:foundation")
     implementation(libs.seeker.connect)
     implementation(libs.seeker.connect.compose)
