@@ -61,8 +61,11 @@ const nameJoinSql = 'LEFT JOIN player_names n ON n.address=r.address AND (n.vali
 const namedRows = rows => ` SELECT r.*, n.label AS displayName, coalesce(p.genesis,0) AS genesis FROM (${rows}) r
   ${nameJoinSql} LEFT JOIN profiles p ON p.address=r.address`;
 // The rank is one more than the wallets with more points, the same as RANK() over the whole board.
-const standingOf = (filter, score = 'SUM(points)', group = 'address') => `SELECT r.address, r.points, r.correct, r.games,
-  1 + (SELECT COUNT(*) FROM (SELECT 1 FROM games WHERE ${filter} GROUP BY ${group} HAVING ${score} > r.points)) AS rank,
+// single: a period where a wallet has at most one game (a day's Daily Duel, by the unique index one_daily),
+// so the wallets ahead are simply the games with more points and the index daily_rank counts only those.
+const standingOf = (filter, score = 'SUM(points)', group = 'address', single = false) => `SELECT r.address, r.points, r.correct, r.games,
+  1 + (${single ? `SELECT COUNT(*) FROM games WHERE ${filter} AND points > r.points`
+    : `SELECT COUNT(*) FROM (SELECT 1 FROM games WHERE ${filter} GROUP BY ${group} HAVING ${score} > r.points)`}) AS rank,
   n.label AS displayName, coalesce(p.genesis,0) AS genesis
   FROM (SELECT address, ${score} AS points, SUM(score) AS correct, COUNT(*) AS games FROM games WHERE ${filter} AND address=?) r
   ${nameJoinSql} LEFT JOIN profiles p ON p.address=r.address WHERE r.games > 0`;
@@ -79,14 +82,16 @@ export const boardSql = sql => sql + namedRows('SELECT * FROM ranks ORDER BY poi
 // Points from every game finished before it stay on the boards, so no one already ranked drops.
 export const DAILY_BOARDS_FROM = '2026-12-14';
 const pointsGames = `kind<>'endless' AND (mode='daily' OR finished < '${DAILY_BOARDS_FROM}')`;
+// One finished Daily Duel a wallet on the day's board; written the same everywhere so the index daily_rank applies.
+const dailyOf = "mode='daily' AND day=? AND finished IS NOT NULL";
 const periodFilters = {
   // A week that starts on or after DAILY_BOARDS_FROM holds only Daily Duels (always classic games), so its
   // filter names them outright and the small index daily_points answers it without reading every game.
   // The "+" keeps the grouping from choosing an index sorted by wallet over the one that holds only this week.
   week: [now => weekStart(now) >= DAILY_BOARDS_FROM ? "finished >= ? AND mode='daily'" : "finished >= ? AND " + pointsGames, weekStart, undefined, '+address'],
   all: ["finished >= ? AND " + pointsGames, () => ''],
-  day: ["mode='daily' AND day=? AND finished IS NOT NULL", snapshotKey],
-  yesterday: ["mode='daily' AND day=? AND finished IS NOT NULL", now => yesterdayKey(now)],
+  day: [dailyOf, snapshotKey, undefined, undefined, true],
+  yesterday: [dailyOf, now => yesterdayKey(now), undefined, undefined, true],
   'endless-week': ["finished >= ? AND kind='endless'", weekStart, 'MAX(score)'],
   'endless-all': ["finished >= ? AND kind='endless'", () => '', 'MAX(score)'],
   'meme-all': ["finished >= ? AND kind='meme'", () => '', 'MAX(points)'],
@@ -99,7 +104,7 @@ export function period(name, now, genesisOnly = false) {
   if (!entry) throw new ApiError(400,'invalid_period','Unknown leaderboard period.');
   const filter = (typeof entry[0] === 'function' ? entry[0](now) : entry[0]) + (genesisOnly ? genesisOnlySql : '');
   // standing: one wallet's row on the board. Binds: the period's start twice, the address, then the time in ms.
-  return {sql:rankedSql(filter, entry[2], entry[3]), standing:standingOf(filter, entry[2], entry[3]), filter, start:entry[1](now)};
+  return {sql:rankedSql(filter, entry[2], entry[3]), standing:standingOf(filter, entry[2], entry[3], entry[4]), filter, start:entry[1](now)};
 }
 export const emptyStanding = (address, displayName) => ({address,displayName,genesis:0,rank:null,points:0,correct:0,games:0});
 
@@ -291,12 +296,12 @@ export const dailyGameSql = "SELECT * FROM games WHERE address=? AND mode='daily
 /** Yesterday's Daily Duel (UTC), for the "Yesterday" line on the home screen. */
 export const yesterdayKey = now => snapshotKey(new Date(Date.parse(now) - 86_400_000).toISOString());
 /** The winner of a day's board (first by points, then address, like the board), with the field size. */
-export const dailyLeaderSql = (key, now) => {
-  const {sql} = period('yesterday', now);
-  return [sql + ` SELECT r.address, n.label AS displayName, r.correct, r.players FROM (
-    SELECT address, correct, COUNT(*) OVER() AS players FROM totals ORDER BY points DESC, address LIMIT 1) r ${nameJoinSql}`,
-    key, Date.parse(now)];
-};
+// A wallet plays a day's Daily Duel once, so the board needs no totals: the index daily_rank is already in
+// board order, and the winner is its first row.
+export const dailyLeaderSql = (key, now) => [`SELECT g.address, n.label AS displayName, g.score AS correct,
+    (SELECT COUNT(*) FROM games WHERE mode='daily' AND day=?1 AND finished IS NOT NULL) AS players
+  FROM (SELECT address, score FROM games WHERE mode='daily' AND day=?1 AND finished IS NOT NULL ORDER BY points DESC, address LIMIT 1) g
+  LEFT JOIN player_names n ON n.address=g.address AND (n.valid_until IS NULL OR n.valid_until>?2)`, key, Date.parse(now)];
 /** Null when nobody finished yesterday's duel; rank and score are null when this player skipped it. */
 export function yesterdaySummary(key, standing, leader) {
   if (!leader?.players) return null;
