@@ -189,7 +189,7 @@ END;
 // Same steps as hosted/drizzle/0013_market_gaps.sql: days without a market, and card hints still missing a list.
 export const marketGapsSql = `
 CREATE TABLE void_days (day TEXT PRIMARY KEY) WITHOUT ROWID;
-CREATE TABLE hint_refresh (day TEXT PRIMARY KEY, tries INTEGER NOT NULL, loaded INTEGER NOT NULL, retry_after INTEGER NOT NULL) WITHOUT ROWID;
+CREATE TABLE hint_refresh (day TEXT PRIMARY KEY, tries INTEGER NOT NULL, loaded INTEGER NOT NULL, retry_after INTEGER NOT NULL, lists TEXT) WITHOUT ROWID;
 `;
 
 // Same step as hosted/drizzle/0014_share_cards.sql: a wallet's share pictures in order.

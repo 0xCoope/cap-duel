@@ -166,15 +166,19 @@ export const tagLists = [['meme-token','Meme'],['artificial-intelligence','AI'],
   ['real-world-assets-rwa','RWA'],['decentralized-finance-defi','DeFi'],['exchange-based-tokens','Exchange'],
   ['layer-2','L2'],['layer-1','L1']];
 
-/** Builds id -> {chain, tag} from market lists fetched in chainLists and tagLists order (a failed list is null). */
+/**
+ * Builds id -> {chain, tag} from market lists in chainLists and tagLists order. A list is its rows or just
+ * its token ids; one that failed is null.
+ */
 export function hintsFrom(chainRows, tagRows, nativeIds = []) {
   const hints = new Map();
   const mark = (rows, key, value) => {
     for (const c of Array.isArray(rows) ? rows : []) {
-      if (typeof c?.id !== 'string') continue;
-      const hint = hints.get(c.id) ?? {};
+      const id = typeof c === 'string' ? c : c?.id;
+      if (typeof id !== 'string') continue;
+      const hint = hints.get(id) ?? {};
       hint[key] ??= value;
-      hints.set(c.id, hint);
+      hints.set(id, hint);
     }
   };
   chainLists.forEach(([,label], i) => mark(chainRows[i], 'chain', label));
@@ -248,18 +252,25 @@ const gone = error => error.message === 'CoinGecko HTTP 404';
 
 /**
  * Fetches the hint lists. A list that fails is skipped, so hints never block a snapshot.
- * Returns {hints, loaded, total}: the hints are complete only when loaded equals total. Until 0.9.6 any
+ * Returns {hints, lists, loaded, total}: the hints are complete only when loaded equals total. Until 0.9.6 any
  * answer counted as done, so a day whose Meme list failed had no Meme only mode at all.
+ *
+ * lists has one entry per list, in chainLists and tagLists order and then the chains' own coins: the list's
+ * token ids, or null while it has not loaded. Given back as `have` on the next attempt, the lists in it are
+ * not asked for again and the hints are built from everything loaded so far. (Before this the second attempt
+ * replaced the first: one that loaded other lists, without the Meme list, emptied the Meme only pool.)
  */
-export async function fetchHints(options) {
+export async function fetchHints(options, have = []) {
   const loadMarkets = marketsLoader(options);
-  const soft = promise => promise.catch(error => gone(error) ? [] : null);
-  const load = ([category]) => soft(loadMarkets({category, order:'market_cap_desc', per_page:'250', page:'1'}));
-  const [chains, tags, platforms] = await Promise.all([Promise.all(chainLists.map(load)), Promise.all(tagLists.map(load)),
-    soft(marketsLoader(options, 'asset_platforms')({}))]);
-  const lists = [...chains, ...tags, platforms];
-  return {hints:hintsFrom(chains, tags, (platforms ?? []).map(p => p?.native_coin_id)),
-    loaded:lists.filter(Boolean).length, total:lists.length};
+  const ids = (promise, key) => promise.then(rows => rows.map(row => row?.[key]).filter(id => typeof id === 'string'),
+    error => gone(error) ? [] : null);
+  const categories = [...chainLists, ...tagLists].map(([category]) => category);
+  const lists = await Promise.all([
+    ...categories.map((category, i) => have[i] ?? ids(loadMarkets({category, order:'market_cap_desc', per_page:'250', page:'1'}), 'id')),
+    have[categories.length] ?? ids(marketsLoader(options, 'asset_platforms')({}), 'native_coin_id'),
+  ]);
+  return {hints:hintsFrom(lists.slice(0, chainLists.length), lists.slice(chainLists.length, categories.length), lists[categories.length] ?? []),
+    lists, loaded:lists.filter(Boolean).length, total:lists.length};
 }
 
 /**

@@ -90,25 +90,30 @@ export function marketSource(db, env, clock = () => new Date().toISOString(), fe
 // 30, an hour, each wait twice the last. That is seven attempts in a day at most (CoinGecko's free key allows
 // 10,000 calls a month and one attempt is 13).
 // What loaded is shown at once; the hints are whole when every list has loaded, and then hint_refresh has no row.
+// Until then the row keeps the lists that did load, so a later attempt asks only for the rest and adds to them.
 export const HINT_RETRY_MS = 15 * 60_000;
 // Returns {day, added, complete}; day is null before the day's snapshot exists.
 export async function enrichSnapshot(db, env, clock = () => new Date().toISOString(), fetchImpl = fetch) {
   const now = Date.parse(clock()), day = snapshotKey(clock());
   const [row, state] = await Promise.all([db.prepare('SELECT coins FROM snapshots WHERE day=?').bind(day).first(),
-    db.prepare('SELECT tries,loaded,retry_after FROM hint_refresh WHERE day=?').bind(day).first()]);
+    db.prepare('SELECT tries,loaded,retry_after,lists FROM hint_refresh WHERE day=?').bind(day).first()]);
   if (!row) return {day:null, added:false};
   const coins = JSON.parse(row.coins);
   // No row in hint_refresh and hints on the cards: every list loaded.
   if (!state && coins.some(c => c.tag !== undefined)) return {day, added:false, complete:true};
   if (state && state.retry_after > now) return {day, added:false, complete:false};
-  const {hints, loaded, total} = await fetchHints(keys(env,fetchImpl));
+  const {hints, lists, loaded, total} = await fetchHints(keys(env,fetchImpl), state?.lists ? JSON.parse(state.lists) : []);
   const tries = (state?.tries ?? 0) + 1, added = loaded > (state?.loaded ?? 0);
+  // Only the pool's tokens are kept from each list: nothing else can get a hint.
+  const pool = new Set(coins.map(c => c.id));
+  const kept = JSON.stringify(lists.map(list => list && list.filter(id => pool.has(id))));
   await db.batch([
     ...(added ? [db.prepare('UPDATE snapshots SET coins=? WHERE day=?').bind(JSON.stringify(withHints(coins,hints)),day)] : []),
     loaded === total ? db.prepare('DELETE FROM hint_refresh WHERE day<=?').bind(day)
-      : db.prepare(`INSERT INTO hint_refresh(day,tries,loaded,retry_after) VALUES(?,?,?,?) ON CONFLICT(day) DO UPDATE
-          SET tries=excluded.tries, loaded=max(loaded,excluded.loaded), retry_after=excluded.retry_after`)
-        .bind(day,tries,loaded,now + HINT_RETRY_MS * 2 ** (tries - 1) - 60_000),
+      : db.prepare(`INSERT INTO hint_refresh(day,tries,loaded,retry_after,lists) VALUES(?,?,?,?,?) ON CONFLICT(day) DO UPDATE
+          SET tries=excluded.tries, retry_after=excluded.retry_after,
+            lists=CASE WHEN excluded.loaded>=loaded THEN excluded.lists ELSE lists END, loaded=max(loaded,excluded.loaded)`)
+        .bind(day,tries,loaded,now + HINT_RETRY_MS * 2 ** (tries - 1) - 60_000,kept),
     db.prepare('DELETE FROM hint_refresh WHERE day<?').bind(day),
   ]);
   if (!loaded) throw new Error('CoinGecko hint lists unavailable');

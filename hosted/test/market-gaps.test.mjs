@@ -152,7 +152,7 @@ test('card hints come with the snapshot; a missing list is asked for again, at m
   s.cg.fail.set('meme-token', 500);
   await s.source().ensure();
   assert.deepEqual([coin('coin-1').tag, coin('coin-5').tag, memePool(s.stored()).length], ['DeFi', null, 0]);
-  assert.deepEqual({...s.sqlite.prepare('SELECT * FROM hint_refresh').get()},
+  assert.deepEqual({...s.sqlite.prepare('SELECT day,tries,loaded,retry_after FROM hint_refresh').get()},
     {day:'2026-12-21/pool-v2', tries:1, loaded:HINT_LISTS - 1, retry_after:Date.parse(s.clock()) + 14 * minute});
   assert.equal((await s.source().playable('meme')).day, '2026-12-20/pool-v2');
   assert.equal((await s.source().playable('classic')).day, '2026-12-21/pool-v2');
@@ -165,7 +165,7 @@ test('card hints come with the snapshot; a missing list is asked for again, at m
   s.state.now = '2026-12-21T00:15:00.000Z';
   s.cg.fail.clear();
   assert.deepEqual(await keepMarket(s.db, {}, s.clock, s.cg.fetchImpl), {day:'2026-12-21/pool-v2', added:true, complete:true});
-  assert.equal(s.cg.calls.length, asked + HINT_LISTS);
+  assert.deepEqual(s.cg.calls.slice(asked), ['meme-token']);              // only the list that was missing
   assert.equal(coin('coin-5').tag, 'Meme');
   assert.equal(s.sqlite.prepare('SELECT COUNT(*) AS n FROM hint_refresh').get().n, 0);
   assert.equal((await s.source().playable('meme')).day, '2026-12-21/pool-v2');
@@ -183,7 +183,7 @@ test('card hints come with the snapshot; a missing list is asked for again, at m
     if (s.cg.calls.length > before) attempts.push(s.clock().slice(11, 16));
   }
   assert.deepEqual(attempts, ['00:15', '00:45', '01:45', '03:45', '07:45', '15:45']);
-  assert.equal(s.cg.calls.length, asked + attempts.length * HINT_LISTS);
+  assert.deepEqual(s.cg.calls.slice(asked), attempts.map(() => 'gaming'));
   assert.equal(coin('coin-5').tag, 'Meme');                               // the lists that load are on the cards all day
   // Hints that did not load at all leave the snapshot as it is and are asked for again.
   // (After the strict window: one of the hint lists, Solana memes, is also a list of the pool.)
@@ -193,6 +193,57 @@ test('card hints come with the snapshot; a missing list is asked for again, at m
   assert.equal(s.stored()[0].tag, undefined);
   assert.equal(s.sqlite.prepare('SELECT loaded FROM hint_refresh').get().loaded, 0);
   assert.equal(s.sqlite.prepare('SELECT COUNT(*) AS n FROM hint_refresh').get().n, 1);   // older days are cleared
+});
+
+test('a later attempt at the card hints adds to the lists that loaded before and never takes a hint away', async t => {
+  const s = setup(t, '2026-12-21T00:20:05.000Z');
+  const coin = id => s.stored().find(c => c.id === id);
+  const state = () => ({...s.sqlite.prepare('SELECT tries,loaded,lists FROM hint_refresh').get()});
+  // coin-2 is in two category lists (Gaming wins over DeFi), coin-3 in two chain lists (Ethereum wins over Base).
+  s.cg.lists.gaming = [{id:'coin-2'}, {id:'coin-9'}];
+  s.cg.lists['base-ecosystem'] = [{id:'coin-3'}, {id:'coin-4'}];
+  // First attempt: the Meme and DeFi lists and Base load with the chains' own coins, everything else fails.
+  const all = [...chainLists, ...tagLists].map(([category]) => category);
+  const first = ['solana-meme-coins', 'base-ecosystem', 'meme-token', 'decentralized-finance-defi'];
+  for (const key of all.filter(key => !first.includes(key))) s.cg.fail.set(key, 500);
+  await s.source().ensure();
+  assert.equal(state().loaded, first.length + 1);
+  assert.deepEqual([memePool(s.stored()).length, coin('coin-5').tag, coin('coin-2').tag, coin('coin-3').chain, coin('coin-1').tag, coin('coin-0').tag],
+    [13, 'Meme', 'DeFi', 'Base', 'DeFi', 'L1']);
+  // Second attempt: CoinGecko now fails the lists it gave before and gives two others. Nobody asks for the
+  // lists already here; Meme only keeps its pool, and the new lists take their place in the order of the hints.
+  for (const key of first.concat('platforms')) s.cg.fail.set(key, 500);
+  for (const key of ['gaming', 'ethereum-ecosystem']) s.cg.fail.delete(key);
+  let asked = s.cg.calls.length;
+  s.after(15 * minute);
+  assert.deepEqual(await enrichSnapshot(s.db, {}, s.clock, s.cg.fetchImpl), {day:'2026-12-21/pool-v2', added:true, complete:false});
+  assert.deepEqual(s.cg.calls.slice(asked).sort(), all.filter(key => !first.includes(key)).sort());
+  assert.equal(state().loaded, first.length + 3);
+  assert.deepEqual([memePool(s.stored()).length, coin('coin-5').tag, coin('coin-2').tag, coin('coin-9').tag, coin('coin-3').chain, coin('coin-4').chain,
+    coin('coin-1').chain, coin('coin-1').tag, coin('coin-0').tag], [13, 'Meme', 'Gaming', 'Gaming', 'Ethereum', 'Base', 'Ethereum', 'DeFi', 'L1']);
+  // The row keeps the pool's tokens of each list that loaded, and nothing of a list that has not.
+  const lists = JSON.parse(state().lists);
+  assert.deepEqual([lists[all.indexOf('gaming')], lists[all.indexOf('ethereum-ecosystem')], lists[all.indexOf('layer-1')], lists[all.length]],
+    [['coin-2', 'coin-9'], ['coin-1', 'coin-3'], null, ['coin-0']]);
+  // An attempt that loads nothing new changes nothing; the last one completes the hints and clears the row.
+  for (const key of all) s.cg.fail.set(key, 500);
+  const before = JSON.stringify(s.stored());
+  s.after(30 * minute);
+  assert.deepEqual(await enrichSnapshot(s.db, {}, s.clock, s.cg.fetchImpl), {day:'2026-12-21/pool-v2', added:false, complete:false});
+  assert.equal(JSON.stringify(s.stored()), before);
+  assert.deepEqual([state().tries, state().loaded], [3, first.length + 3]);
+  s.cg.fail.clear();
+  asked = s.cg.calls.length;
+  s.after(60 * minute);
+  assert.deepEqual(await enrichSnapshot(s.db, {}, s.clock, s.cg.fetchImpl), {day:'2026-12-21/pool-v2', added:true, complete:true});
+  assert.equal(s.cg.calls.length, asked + all.length - first.length - 2);
+  assert.equal(s.sqlite.prepare('SELECT COUNT(*) AS n FROM hint_refresh').get().n, 0);
+  // The cards read as if every list had loaded at once.
+  const whole = setup(t, '2026-12-21T00:20:05.000Z');
+  whole.cg.lists.gaming = s.cg.lists.gaming;
+  whole.cg.lists['base-ecosystem'] = s.cg.lists['base-ecosystem'];
+  await whole.source().ensure();
+  assert.deepEqual(s.stored().map(c => [c.id, c.chain, c.tag]), whole.stored().map(c => [c.id, c.chain, c.tag]));
 });
 
 test('the 15-minute cron takes the snapshot when the day has none, and records the days that had no market', async t => {
