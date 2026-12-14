@@ -21,20 +21,32 @@ export const CARDS_KEPT = 20;
 /** A game's picture can be sent again (a second tap on Share) for ten minutes after the first one. */
 export const CARD_REPLACE_MS = 10 * 60_000;
 
-/** {width, height} from a JPEG's frame header, or null when the bytes are not a JPEG with one. */
+/**
+ * {width, height} from a JPEG's frame header, or null when the bytes are not a JPEG laid out as an encoder
+ * writes one: the start marker, segments with a length, one frame header, then the picture data up to the end
+ * marker. The first check read only as far as the frame header, so a 1200x630 header with anything after it
+ * passed, and so did a file whose made-up segment (FF 00 with a length, which no decoder skips) hid a
+ * picture of another size.
+ */
 export function jpegSize(bytes) {
-  if (bytes[0] !== 0xFF || bytes[1] !== 0xD8) return null;
-  for (let i = 2; i + 8 < bytes.length;) {
+  const end = bytes.length;
+  if (end < 4 || bytes[0] !== 0xFF || bytes[1] !== 0xD8 || bytes[end - 2] !== 0xFF || bytes[end - 1] !== 0xD9) return null;
+  let size = null;
+  for (let i = 2; i + 8 < end;) {
     if (bytes[i] !== 0xFF) return null;
     const marker = bytes[i + 1];
     if (marker === 0xFF) { i++; continue; }                                         // padding before a marker
-    if (marker === 0x01 || (marker >= 0xD0 && marker <= 0xD8)) { i += 2; continue; } // markers without a length
+    // Before the picture data every marker is C0 or above and has a length. FF 00 is a stuffed data byte,
+    // 01-BF are reserved, D0-D9 (restart, start, end) do not belong here.
+    if (marker < 0xC0 || (marker >= 0xD0 && marker <= 0xD9)) return null;
     const length = bytes[i + 2] << 8 | bytes[i + 3];
+    if (length < 2) return null;
+    if (marker === 0xDA) return size;                                               // picture data: there must be a frame before it
     // SOF0-SOF15 carry the size; C4, C8 and CC in that range are tables, not frames.
-    if (marker >= 0xC0 && marker <= 0xCF && marker !== 0xC4 && marker !== 0xC8 && marker !== 0xCC) {
-      return {height:bytes[i + 5] << 8 | bytes[i + 6], width:bytes[i + 7] << 8 | bytes[i + 8]};
+    if (marker <= 0xCF && marker !== 0xC4 && marker !== 0xC8 && marker !== 0xCC) {
+      if (size) return null;                                                        // one frame only
+      size = {height:bytes[i + 5] << 8 | bytes[i + 6], width:bytes[i + 7] << 8 | bytes[i + 8]};
     }
-    if (length < 2 || marker === 0xDA || marker === 0xD9) return null;               // picture data before any frame
     i += 2 + length;
   }
   return null;

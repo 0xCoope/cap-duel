@@ -13,14 +13,17 @@ import { OG_JPG } from '../worker/og.mjs';
 import { d1 } from './d1-fixture.mjs';
 
 const origin = 'https://cap-duel.example';
-// The start of a JPEG as Android writes it: the JFIF header, a quantization table, then the frame header with the
-// picture's size. The server reads no further. tint makes two pictures differ.
+// A JPEG laid out as Android writes it: the JFIF header, a quantization table, the frame header with the
+// picture's size, the scan header, picture data and the end marker. The server reads the segments up to the
+// scan and the end marker. tint makes two pictures differ.
 const jpegBytes = (size = 4000, width = 1200, height = 630, tint = 0) => {
   const b = new Uint8Array(size);
   b.set([0xFF,0xD8, 0xFF,0xE0,0x00,0x10,0x4A,0x46,0x49,0x46,0x00,0x01,0x01,0x00,0x00,0x01,0x00,0x01,0x00,0x00,
     0xFF,0xDB,0x00,0x43,0x00, ...new Array(64).fill(1),
-    0xFF,0xC0,0x00,0x11,0x08, height >> 8, height & 255, width >> 8, width & 255, 0x03,0x01,0x22,0x00,0x02,0x11,0x01,0x03,0x11,0x01]);
-  b[size - 1] = tint;
+    0xFF,0xC0,0x00,0x11,0x08, height >> 8, height & 255, width >> 8, width & 255, 0x03,0x01,0x22,0x00,0x02,0x11,0x01,0x03,0x11,0x01,
+    0xFF,0xDA,0x00,0x0C,0x03,0x01,0x00,0x02,0x11,0x03,0x11,0x00,0x3F,0x00]);
+  b[size - 3] = tint;
+  b.set([0xFF,0xD9], size - 2);
   return b;
 };
 const jpeg = (...args) => Buffer.from(jpegBytes(...args)).toString('base64');
@@ -129,12 +132,21 @@ test('the size of a JPEG is read from its frame header', () => {
   // A progressive JPEG (SOF2), padding before a marker, and a table that only looks like a frame (DHT, C4).
   const progressive = jpegBytes(); progressive[90] = 0xC2;
   assert.deepEqual(jpegSize(progressive), {width:1200, height:630});
-  const table = new Uint8Array(400); table.set([0xFF,0xD8, 0xFF,0xC4,0x00,0x05,1,2,3, 0xFF,0xFF,0xFF,0xC0,0x00,0x0B,0x08,0x02,0x76,0x04,0xB0,0x01,0x01,0x11,0x00]);
-  assert.deepEqual(jpegSize(table), {width:1200, height:630});
+  const frame = [0xFF,0xC0,0x00,0x0B,0x08,0x02,0x76,0x04,0xB0,0x01,0x01,0x11,0x00], scan = [0xFF,0xDA,0x00,0x08,0x01,0x01,0x00,0x00,0x3F,0x00];
+  const file = (...parts) => { const b = new Uint8Array(400); b.set([0xFF,0xD8, ...parts.flat()]); b.set([0xFF,0xD9], 398); return b; };
+  assert.deepEqual(jpegSize(file([0xFF,0xC4,0x00,0x05,1,2,3], [0xFF,0xFF], frame, scan)), {width:1200, height:630});
+  // A small frame inside a comment segment is not the picture's frame.
+  assert.deepEqual(jpegSize(file([0xFF,0xFE,0x00,0x0F, ...frame.map((x, i) => i === 6 ? 0x10 : x)], frame, scan)), {width:1200, height:630});
+  const cut = jpegBytes().slice(0, 3998), noScan = file(frame), twoFrames = file(frame, frame, scan);
+  // Not a JPEG at all; a header with nothing after it; picture data before any frame; no end marker; no picture
+  // data; two frames; and a made-up segment (FF 00 with a length) that would hide whatever follows it.
   for (const bad of [new Uint8Array(4000), Uint8Array.from([0xFF,0xD8,0xFF,0xE0]), Uint8Array.from([0x89,0x50,0x4E,0x47, ...new Array(100).fill(0)]),
-    Uint8Array.from([0xFF,0xD8, 0xFF,0xDA,0x00,0x08,1,2,3,4,5,6, 0xFF,0xC0,0x00,0x0B,0x08,0x02,0x76,0x04,0xB0,0x01,0x01,0x11,0x00])]) {
+    file(scan, frame), cut, noScan, twoFrames, file([0xFF,0x00,0x00,0x04,9,9], frame, scan), file([0xFF,0x01], frame, scan), file([0xFF,0xD0], frame, scan)]) {
     assert.equal(jpegSize(bad), null);
   }
+  // The header alone, as the check before 0.9.6 accepted it: the right size and then zeros.
+  const headerOnly = jpegBytes(); headerOnly.fill(0, 110);
+  assert.equal(jpegSize(headerOnly), null);
 });
 
 test('a share picture can be replaced for ten minutes, and a wallet keeps the pictures of its last 20 games', async t => {
@@ -142,7 +154,7 @@ test('a share picture can be replaced for ten minutes, and a wallet keeps the pi
   const game = await s.finish('wallet-A', 'daily', 'classic', [true, true, true, true, true]);
   const at = ms => new Date(Date.parse(s.start) + ms).toISOString();
   const link = await shareGame(s.db, game.id, 'wallet-A', {card:jpeg(4000, 1200, 630, 1)}, s.start, origin);
-  const tint = async () => (await cardImage(s.db, 's', link.code)).at(-1);
+  const tint = async () => (await cardImage(s.db, 's', link.code)).at(-3);
   assert.equal(await tint(), 1);
   // A second tap on Share nine minutes later sends the picture again: it replaces the first.
   await shareGame(s.db, game.id, 'wallet-A', {card:jpeg(4000, 1200, 630, 2)}, at(CARD_REPLACE_MS - 1000), origin);
