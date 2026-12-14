@@ -2,15 +2,15 @@ import { dayOf, nextOffset, ApiError } from '../../server/util.mjs';
 import { makePairs, seededRandom, snapshotKey, unavailable } from '../../server/markets.mjs';
 import { advance, answerMarks, dailyDaysSql, dailyGameSql, dailyPlayersSql, dailyLeaderSql, dailySummary, yesterdayKey, yesterdaySummary, dealFor, detailedAnswers, emptyStanding,
   finishesGame, gameResponse, gameRules, judge, period, podiumSql, profileResponse, rivalSql, badgeFactsSql, showcaseFrom, showcaseSql, statsSql,
-  validChoice, validIndex, validKind, validMode } from '../../server/game.mjs';
+  standingDue, boardSql, validChoice, validIndex, validKind, validMode } from '../../server/game.mjs';
 import { challengeCode, incomingChallenges, rivalOf } from './challenges.mjs';
 
 const notFound = () => new ApiError(404, 'not_found', 'Not found.');
 const activeSql = "SELECT * FROM games WHERE address=? AND phase<>'result' ORDER BY started DESC, rowid DESC LIMIT 1";
 
 export async function weekly(db, address, now, name='week', genesisOnly=false) {
-  const {sql,start} = period(name,now,genesisOnly);
-  const result = await db.prepare(sql + ' SELECT * FROM ranks WHERE address=?').bind(start, Date.parse(now), address).first();
+  const {standing,start} = period(name,now,genesisOnly);
+  const result = await db.prepare(standing).bind(start, start, address, Date.parse(now)).first();
   if (result) return result;
   const named = await db.prepare('SELECT label FROM player_names WHERE address=? AND (valid_until IS NULL OR valid_until>?)')
     .bind(address,Date.parse(now)).first();
@@ -20,8 +20,7 @@ export async function weekly(db, address, now, name='week', genesisOnly=false) {
 export async function leaderboard(db, address, name, now, {offset,limit}, genesisOnly=false) {
   const {sql,filter,start} = period(name,now,genesisOnly);
   const [page, count, own] = await Promise.all([
-    db.prepare(sql + ' SELECT * FROM ranks ORDER BY points DESC, address LIMIT ? OFFSET ?')
-      .bind(start,Date.parse(now),limit,offset).all(),
+    db.prepare(boardSql(sql)).bind(start,limit,offset,Date.parse(now)).all(),
     db.prepare('SELECT COUNT(DISTINCT address) AS n FROM games WHERE ' + filter).bind(start).first(),
     weekly(db,address,now,name,genesisOnly)
   ]);
@@ -89,8 +88,11 @@ async function extrasFor(db, game, now) {
   return extra;
 }
 
+// The weekly standing comes only with a finished game (see viewGame in server/game.mjs): it reads the week's
+// games, and on every response of every game it was most of the database's daily read budget.
 export async function viewGame(db, game, now) {
-  const [snap,standing,extra] = await Promise.all([snapshot(db,game),weekly(db,game.address,now),extrasFor(db,game,now)]);
+  const [snap,standing,extra] = await Promise.all([snapshot(db,game),
+    standingDue(game) ? weekly(db,game.address,now) : undefined, extrasFor(db,game,now)]);
   return gameResponse(game,snap.taken,snap.coins,standing,now,extra);
 }
 

@@ -128,11 +128,14 @@ export const avatarSql = `
   ALTER TABLE profiles ADD COLUMN avatar TEXT;
 `;
 
+// Same step as hosted/drizzle/0010_read_budget.sql: the week's Daily Duels, enough to rank a wallet without reading every game.
+export const readBudgetSql = "CREATE INDEX daily_points ON games(finished, address, points, score) WHERE mode='daily';";
+
 function migrate(db) {
   const columns = () => new Set([...db.prepare('PRAGMA table_info(games)').all(), ...db.prepare('PRAGMA table_info(profiles)').all(),
     ...db.prepare('PRAGMA table_info(challenge_invites)').all()].map(column => column.name));
-  const tables = () => new Set(db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map(row => row.name));
-  for (const [column, sql] of [['mode', upgradeSql], ['kind', stageTwoSql], ['challenge_invites', invitesSql], ['badges', badgesSql], ['seeker_id', seekerIdSql], ['game_shares', sharesSql], ['declined', declinedSql], ['avatar', avatarSql]]) {
+  const tables = () => new Set(db.prepare("SELECT name FROM sqlite_master WHERE type IN ('table','index')").all().map(row => row.name));
+  for (const [column, sql] of [['mode', upgradeSql], ['kind', stageTwoSql], ['challenge_invites', invitesSql], ['badges', badgesSql], ['seeker_id', seekerIdSql], ['game_shares', sharesSql], ['declined', declinedSql], ['avatar', avatarSql], ['daily_points', readBudgetSql]]) {
     if (columns().has(column) || tables().has(column)) continue;
     db.exec('BEGIN');
     try { db.exec(sql); db.exec('COMMIT'); }
