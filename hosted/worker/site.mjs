@@ -4,7 +4,7 @@ const ICON_PNG = 'iVBORw0KGgoAAAANSUhEUgAAAMAAAADACAMAAABlApw1AAADAFBMVEX+/vX++t
 // App icon for wallets (Mobile Wallet Adapter identity) and browsers.
 export const iconResponse = head => new Response(head ? null : Uint8Array.from(atob(ICON_PNG), c => c.charCodeAt(0)),{headers:{'content-type':'image/png','cache-control':'public, max-age=86400'}});
 const CONTACT = 'smellmoneycrypto@gmail.com';
-const UPDATED = '10 December 2026';
+const PRIVACY_UPDATED = '14 December 2026', TERMS_UPDATED = '10 December 2026';
 const CG = 'https://www.coingecko.com/?utm_source=cap-duel&utm_medium=referral';
 
 const css = `*{box-sizing:border-box}html{background:#2C2D30}body{margin:0;color:#F2F2F0;font:17px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
@@ -67,28 +67,32 @@ export const landingPage = (release, origin) => page('Cap Duel — which token h
 `, 'Cap Duel: a market-cap guessing game for Solana Seeker with a Daily Duel and leaderboards.', {image:`${origin}/og.jpg`});
 
 export const privacyPage = page('Cap Duel — Privacy Policy', `<article class="doc">
-<h1>Privacy Policy</h1><p class="muted">Last updated: ${UPDATED}</p>
+<h1>Privacy Policy</h1><p class="muted">Last updated: ${PRIVACY_UPDATED}</p>
 <p>This policy explains what data the Cap Duel app and its game server collect and why. Cap Duel is made by an independent developer (0xCooper). Contact: <a href="mailto:${CONTACT}">${CONTACT}</a>.</p>
 <h2>What we collect</h2><ul>
 <li><b>Wallet address.</b> When you sign in, your wallet signs a message that proves you own the address. We store the public address. We never receive your private keys or seed phrase, and the app never asks you to approve a transaction.</li>
 <li><b>Display name.</b> Optional. You can set a nickname or use a .skr name that your wallet owns. You can hide your .skr behind a nickname at any time: other players then see only the nickname and can’t find you by your .skr.</li>
-<li><b>Game results.</b> The pairs you were shown, your answers, answer times, score, points and when you played. They power the leaderboards, your streak and your game history.</li>
+<li><b>Coin.</b> The emblem and color you pick for the coin next to your name.</li>
+<li><b>Game results.</b> The pairs you were shown, your answers, answer times, score, points, the badges you earn and when you played. They power the leaderboards, your streak and your game history.</li>
+<li><b>Challenges.</b> When you challenge a player or play a challenge, we store who challenged whom, both scores and whether the challenge was declined.</li>
+<li><b>Result pictures.</b> When you share a result, the app draws a picture of your score card and uploads it so that your link can show it. We keep the pictures of your 20 most recently shared games.</li>
 <li><b>Sign-in session.</b> A random session token so you stay signed in. Signing out ends it.</li>
 <li><b>Public blockchain data.</b> We look up whether your wallet holds a Seeker Genesis Token and which .skr name it owns. This data is already public on Solana.</li></ul>
 <h2>What we do not collect</h2><p>No email address, phone number, contacts, location, photos or advertising ID. The app has no ads and no third-party analytics or tracking SDKs.</p>
-<h2>What stays on your phone</h2><p>Sound, vibration and reminder settings are stored only on your device. The daily reminder is scheduled by your phone; we do not send push messages.</p>
-<h2>What other people can see</h2><p>Leaderboards are public: they show your display name (or a shortened wallet address), your Seeker Genesis badge and your points. Sharing a result is your choice and goes through the apps you pick.</p>
+<h2>What stays on your phone</h2><p>Sound, vibration, reminder and alert settings are stored only on your device. The daily reminder is scheduled by your phone. While challenge alerts are on (Settings, Challenge alerts), the app asks our server about once an hour whether a new challenge or a friend’s result is waiting for your wallet, and your phone shows the notification itself. We do not send push messages.</p>
+<p>The one duel you can play before signing in is anonymous: we store nothing about it.</p>
+<h2>What other people can see</h2><p>Leaderboards are public: they show your display name (or a shortened wallet address), your coin, up to three of your badges, your Seeker Genesis badge and your points. A player you challenge sees your name, coin and score, and you see theirs. Anyone who opens a link to a game you shared, or to your challenge, sees that game’s score card and your display name. Sharing a result is your choice and goes through the apps you pick.</p>
 <h2>Service providers</h2><ul>
 <li><b>Cloudflare</b> hosts the game server and database. Like any web host, it processes technical request data such as IP addresses to deliver and protect the service.</li>
 <li><b>CoinGecko</b> provides market data. Token logos load from CoinGecko's image servers, which see the request.</li>
 <li><b>Solana RPC providers</b> answer the public blockchain lookups above.</li></ul>
 <p>We do not sell or rent your data and do not use it for advertising.</p>
-<h2>Keeping and deleting data</h2><p>We keep game results while the game runs so that leaderboards and history work. To delete the game history and name linked to your wallet, email <a href="mailto:${CONTACT}">${CONTACT}</a> from any address and say which wallet; we may ask you to prove you control it.</p>
+<h2>Keeping and deleting data</h2><p>We keep game results while the game runs so that leaderboards and history work. To delete the game history, name, coin, challenges and result pictures linked to your wallet, email <a href="mailto:${CONTACT}">${CONTACT}</a> from any address and say which wallet; we may ask you to prove you control it.</p>
 <h2>Children</h2><p>Cap Duel is not directed at children under 13, and we do not knowingly collect data from them.</p>
 <h2>Changes</h2><p>If this policy changes, we update this page and its date.</p></article>`, 'Cap Duel privacy policy.');
 
 export const termsPage = page('Cap Duel — Terms of Use', `<article class="doc">
-<h1>Terms of Use</h1><p class="muted">Last updated: ${UPDATED}</p>
+<h1>Terms of Use</h1><p class="muted">Last updated: ${TERMS_UPDATED}</p>
 <p>By using the Cap Duel app or this website you agree to these terms. Cap Duel is made by an independent developer (0xCooper). Contact: <a href="mailto:${CONTACT}">${CONTACT}</a>.</p>
 <h2>The game</h2><p>Cap Duel is a free game for entertainment. Points, streaks, ranks and badges have no monetary value and cannot be exchanged, transferred or redeemed. There are no purchases, wagers or prizes.</p>
 <h2>Not financial advice</h2><p>Market data comes from CoinGecko and may be delayed, incomplete or inaccurate. Nothing in Cap Duel is investment, financial or trading advice, and token appearances are not endorsements.</p>

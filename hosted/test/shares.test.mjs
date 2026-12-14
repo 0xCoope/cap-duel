@@ -8,7 +8,7 @@ import { visit } from '../../server/auth.mjs';
 import * as hosted from '../worker/game.mjs';
 import { cardImage, dailyNumber, jpegSize, sharePage, shareGame, CARD_MAX_BYTES, CARD_REPLACE_MS, CARDS_KEPT } from '../worker/shares.mjs';
 import { challengePage } from '../worker/challenges.mjs';
-import { landingPage } from '../worker/site.mjs';
+import { landingPage, privacyPage } from '../worker/site.mjs';
 import { OG_JPG } from '../worker/og.mjs';
 import { d1 } from './d1-fixture.mjs';
 
@@ -217,4 +217,13 @@ test('home shows yesterday\'s Daily Duel: your rank and score, the field and the
   assert.deepEqual(c.yesterday, {day:'2026-12-13/pool-v2', players:2, best:5, bestName:null, bestAddress:'wallet-B', rank:null, score:null});
   // Nobody played the day before: no line at all.
   assert.equal((await hosted.home(s.db, 'wallet-A', s.start)).yesterday, null);
+});
+
+test('the privacy policy names everything the server keeps about a player', () => {
+  for (const kept of ['Wallet address', 'Display name', 'Coin', 'Game results', 'Challenges', 'Result pictures', 'Sign-in session']) {
+    assert.match(privacyPage, new RegExp(`<li><b>${kept}\\.</b>`), kept);
+  }
+  // What the phone does on its own, and what a stranger with a link sees.
+  assert.match(privacyPage, /about once an hour/);
+  assert.match(privacyPage, /Anyone who opens a link/);
 });
