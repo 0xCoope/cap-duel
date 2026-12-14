@@ -11,6 +11,9 @@ export const KINDS = ['classic','meme','endless'];
 export const ENDLESS_MAX = 100;
 // Daily Duels score combos from this UTC day on, so a day already under way stays fair.
 export const COMBO_DAILY_FROM = '2026-12-11';
+export const LONG_TAIL_RANK = 100;
+// No rank (null) counts as outside the top 100; a bare null <= 100 would be true in JavaScript.
+const inTopHundred = coin => Number.isInteger(coin?.rank) && coin.rank <= LONG_TAIL_RANK;
 
 /** Combo: the third and fourth right answer in a row score x1.5, the fifth x2. */
 export const comboMultiplier = run => run >= 5 ? 2 : run >= 3 ? 1.5 : 1;
@@ -39,7 +42,9 @@ export function judge(game, coins, tokenId, now) {
   const multiplier = comboOn(game) ? comboMultiplier(run) : 1;
   const memeHit = correct && pair.every(id => coins.get(id)?.tag === 'Meme') ? 1 : 0;
   const quick = correct && elapsed !== null && elapsed < 2000 ? 1 : 0;
-  return {choice, elapsed, correct, run, multiplier, memeHit, quick,
+  // Long tail (0.9.5): a right answer where neither token is in CoinGecko's top 100.
+  const tailHit = correct && pair.every(id => !inTopHundred(coins.get(id))) ? 1 : 0;
+  return {choice, elapsed, correct, run, multiplier, memeHit, quick, tailHit,
     points:Math.round(answerPoints(correct, elapsed) * multiplier)};
 }
 
@@ -105,16 +110,31 @@ export const statsSql = `SELECT COUNT(*) FILTER(WHERE kind<>'endless') AS games,
   coalesce(SUM(score) FILTER(WHERE kind<>'endless'),0) AS correct, coalesce(SUM(points) FILTER(WHERE kind<>'endless'),0) AS points,
   COUNT(*) FILTER(WHERE score=5 AND kind<>'endless') AS perfectGames, MAX(score) FILTER(WHERE kind='endless') AS bestEndless,
   coalesce(MAX(best_run) FILTER(WHERE rules>=2 AND kind<>'endless'),0) AS bestCombo,
-  coalesce(SUM(meme_hits),0) AS memeHits, coalesce(SUM(quick),0) AS quick
+  coalesce(SUM(meme_hits),0) AS memeHits, coalesce(SUM(quick),0) AS quick,
+  coalesce(MAX(best_run),0) AS bestRun, COUNT(*) FILTER(WHERE kind='meme') AS memeGames,
+  coalesce(MAX(score) FILTER(WHERE kind<>'endless'),0) AS bestScore,
+  COUNT(*) FILTER(WHERE kind<>'endless' AND run>0) AS photoFinishes, coalesce(SUM(tail_hits),0) AS tailHits
   FROM games WHERE address=? AND finished IS NOT NULL`;
 
 // Badges are worked out from the games each time, so there is nothing to keep in sync.
-export const BADGES = ['first','perfect','on_fire','streak_3','streak_7','podium','meme_lord','quick_draw','endless_10','rival','genesis'];
+// 0.9.5 adds thirteen easier ones after the first eleven, so a saved list keeps its order.
+export const BADGES = ['first','perfect','on_fire','streak_3','streak_7','podium','meme_lord','quick_draw','endless_10','rival','genesis',
+  'regular','veteran','club_1k','club_10k','hat_trick','on_target','photo_finish','long_tail','top_ten','meme_fan','show_off','challenger','game_on'];
 export const dailyDaysSql = "SELECT day FROM games WHERE address=? AND mode='daily' AND finished IS NOT NULL ORDER BY day";
 // A Daily Duel podium counts once at least three players have finished that day.
 export const podiumSql = `SELECT 1 FROM games g WHERE g.address=? AND g.mode='daily' AND g.finished IS NOT NULL
   AND (SELECT COUNT(*) FROM games o WHERE o.mode='daily' AND o.day=g.day AND o.finished IS NOT NULL) >= 3
   AND (SELECT COUNT(*) FROM games o WHERE o.mode='daily' AND o.day=g.day AND o.finished IS NOT NULL AND o.points>g.points) < 3 LIMIT 1`;
+// The 0.9.5 badges that need other tables, in one query: a Daily Duel top ten (ten or more players),
+// anything shared, a challenge sent by name, and a challenge from someone else played.
+export const badgeFactsSql = `SELECT
+  EXISTS(SELECT 1 FROM games g WHERE g.address=?1 AND g.mode='daily' AND g.finished IS NOT NULL
+    AND (SELECT COUNT(*) FROM games o WHERE o.mode='daily' AND o.day=g.day AND o.finished IS NOT NULL) >= 10
+    AND (SELECT COUNT(*) FROM games o WHERE o.mode='daily' AND o.day=g.day AND o.finished IS NOT NULL AND o.points>g.points) < 10) AS topTen,
+  (EXISTS(SELECT 1 FROM game_shares WHERE address=?1) OR EXISTS(SELECT 1 FROM duel_challenges WHERE address=?1)) AS shared,
+  EXISTS(SELECT 1 FROM challenge_invites WHERE from_address=?1) AS challenged,
+  EXISTS(SELECT 1 FROM games g JOIN duel_challenges c ON c.code=g.challenge
+    WHERE g.address=?1 AND g.finished IS NOT NULL AND c.address<>?1) AS tookChallenge`;
 // Won a challenge: beat the friend who sent it, or a friend who took yours.
 export const rivalSql = `SELECT 1 FROM games f JOIN duel_challenges c ON f.challenge=c.code JOIN games o ON o.id=c.game_id
   WHERE f.finished IS NOT NULL AND ((f.address=? AND f.points>o.points) OR (o.address=? AND o.points>f.points)) LIMIT 1`;
@@ -129,13 +149,40 @@ export function longestDailyRun(days) {
   return best;
 }
 
-export function badgesFrom(user, stats, {dailyDays = [], podium = false, rival = false} = {}) {
+function earnedBadges(user, stats, {dailyDays = [], podium = false, rival = false, facts = {}} = {}) {
   const streak = longestDailyRun(dailyDays);
-  const earned = {first:stats.games > 0 || stats.bestEndless !== null, perfect:stats.perfectGames > 0,
+  return {first:stats.games > 0 || stats.bestEndless !== null, perfect:stats.perfectGames > 0,
     on_fire:stats.bestCombo >= 5, streak_3:streak >= 3, streak_7:streak >= 7, podium:!!podium,
     meme_lord:stats.memeHits >= 20, quick_draw:stats.quick > 0, endless_10:(stats.bestEndless ?? 0) >= 10,
-    rival:!!rival, genesis:user.genesis === 1};
-  return BADGES.filter(id => earned[id]);
+    rival:!!rival, genesis:user.genesis === 1,
+    regular:stats.games >= 5, veteran:stats.games >= 25, club_1k:stats.points >= 1000, club_10k:stats.points >= 10000,
+    hat_trick:(stats.bestRun ?? 0) >= 3, on_target:(stats.bestScore ?? 0) >= 4, photo_finish:(stats.photoFinishes ?? 0) > 0,
+    long_tail:(stats.tailHits ?? 0) > 0, top_ten:!!facts.topTen, meme_fan:(stats.memeGames ?? 0) > 0,
+    show_off:!!facts.shared, challenger:!!facts.challenged, game_on:!!facts.tookChallenge};
+}
+
+// Once earned, a badge stays (0.9.5): a Daily Duel podium or top ten can be overtaken later that day, and
+// nobody loses what the app already showed them. Seeker Genesis alone follows the wallet's current token.
+function savedBadges(user) {
+  try { return new Set(JSON.parse(user.badges ?? '[]')); } catch { return new Set(); }
+}
+
+export function badgesFrom(user, stats, extra = {}) {
+  const earned = earnedBadges(user, stats, extra);
+  const kept = savedBadges(user);
+  return BADGES.filter(id => earned[id] || (id !== 'genesis' && kept.has(id)));
+}
+
+/** How far a player is towards each counted badge they don't hold yet: {id: [have, need]}. */
+export function badgeProgress(held, stats, currentStreak) {
+  const progress = {};
+  const add = (id, have, need) => { if (!held.includes(id)) progress[id] = [Math.max(0, Math.min(have ?? 0, need)), need]; };
+  add('regular', stats.games, 5); add('veteran', stats.games, 25);
+  add('club_1k', stats.points, 1000); add('club_10k', stats.points, 10000);
+  add('hat_trick', stats.bestRun, 3); add('on_fire', stats.bestCombo, 5);
+  add('streak_3', currentStreak, 3); add('streak_7', currentStreak, 7);
+  add('meme_lord', stats.memeHits, 20); add('endless_10', stats.bestEndless, 10);
+  return progress;
 }
 
 /** Days in a row with a finished Daily Duel, ending today or yesterday; 0 once a day is missed. */
@@ -151,17 +198,23 @@ export function currentDailyRun(days, today) {
 // best_streak is kept, so no player's best goes down.
 export function profileResponse(address, displayName, user, stats, now, extra = {}) {
   const days = extra.dailyDays ?? [];
-  return {address, displayName, currentStreak:currentDailyRun(days, dayOf(now)),
+  const currentStreak = currentDailyRun(days, dayOf(now));
+  const badges = badgesFrom(user, stats, extra);
+  // The last seven UTC days, oldest first: whether a Daily Duel was finished that day (the profile's streak dots).
+  const played = new Set(days.map(d => d.slice(0,10)));
+  const week = Array.from({length:7}, (_, i) => played.has(new Date(Date.parse(dayOf(now)) - (6 - i) * 86400000).toISOString().slice(0,10)));
+  return {address, displayName, currentStreak,
     bestStreak:Math.max(user.best_streak ?? 0, longestDailyRun(days)), genesis:user.genesis===1, games:stats.games, points:stats.points,
     accuracy:stats.games ? stats.correct * 20 / stats.games : null, perfectGames:stats.perfectGames,
-    bestEndless:stats.bestEndless ?? null, badges:badgesFrom(user, stats, extra)};
+    bestEndless:stats.bestEndless ?? null, badges, progress:badgeProgress(badges, stats, currentStreak), week};
 }
 
 export function profile(db, address, now) {
   const user = db.prepare('SELECT * FROM profiles WHERE address=?').get(address);
   if (!user) throw notFound();
   const extra = {dailyDays:db.prepare(dailyDaysSql).all(address).map(r => r.day),
-    podium:!!db.prepare(podiumSql).get(address), rival:!!db.prepare(rivalSql).get(address,address)};
+    podium:!!db.prepare(podiumSql).get(address), rival:!!db.prepare(rivalSql).get(address,address),
+    facts:db.prepare(badgeFactsSql).get(address)};
   return profileResponse(address,publicName(db,address,now),user,db.prepare(statsSql).get(address),now,extra);
 }
 
@@ -385,9 +438,9 @@ export function answerGame(db,id,address,{index,tokenId},now) {
     answers.push(verdict.choice);
     const timings=[...JSON.parse(game.timings),verdict.elapsed];
     db.prepare(`UPDATE games SET phase='reveal',answers=?,timings=?,score=score+?,points=points+?,run=?,best_run=max(best_run,?),
-      meme_hits=meme_hits+?,quick=quick+?,finished=? WHERE id=?`)
+      meme_hits=meme_hits+?,quick=quick+?,tail_hits=tail_hits+?,finished=? WHERE id=?`)
       .run(JSON.stringify(answers),JSON.stringify(timings),verdict.correct?1:0,verdict.points,verdict.run,verdict.run,
-        verdict.memeHit,verdict.quick,finishesGame(game,index,verdict.correct)?now:null,id);
+        verdict.memeHit,verdict.quick,verdict.tailHit,finishesGame(game,index,verdict.correct)?now:null,id);
     return getGame(db,id,address,now);
   });
 }

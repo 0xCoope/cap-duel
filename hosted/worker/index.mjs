@@ -8,6 +8,7 @@ import {cutover} from './cutover.mjs';
 import {challengePage, challengeView, createChallenge, declineChallenge, friendFor, inbox, inviteFriend, myChallenges} from './challenges.mjs';
 import {readBody} from './request.mjs';
 import {cardImage, CARD_MAX_BYTES, sharePage, shareGame} from './shares.mjs';
+import {enrich, setAvatar} from './avatars.mjs';
 
 const release = '0.9.2';
 const HINTS_CRON = '*/15 * * * *';
@@ -58,6 +59,10 @@ async function api(request, env, ctx, url, db) {
   }
   if (path === '/v1/me/name' && method === 'POST') {
     await updateName(db,address,(await jsonBody(request)).displayName,now,env.SOLANA_RPC_URL);
+    return ownProfile(db,address,clock());
+  }
+  if (path === '/v1/me/avatar' && method === 'POST') {
+    await setAvatar(db,address,await jsonBody(request),async () => (await profile(db,address,now)).badges);
     return ownProfile(db,address,clock());
   }
   if (path === '/v1/me' && method === 'GET') return home(db,address,now);
@@ -156,7 +161,7 @@ export default {
       }
       const db = primary(env.DB);
       if (__CAP_DUEL_MAINTENANCE__ && url.pathname.startsWith('/_ops/')) return await cutover(request,env,db,url.pathname);
-      return json(await api(request,env,ctx,url,db));
+      return json(await enrich(db,await api(request,env,ctx,url,db),{client:Number(request.headers.get('x-cap-duel-client')) || 0}));
     } catch (error) {
       if (Number.isInteger(error.status) && error.status >= 400 && error.status < 600 && error.code) {
         return json({error:{code:error.code,message:error.message}},error.status);

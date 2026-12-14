@@ -1,7 +1,7 @@
 import { dayOf, nextOffset, ApiError } from '../../server/util.mjs';
 import { makePairs, seededRandom, snapshotKey, unavailable } from '../../server/markets.mjs';
 import { advance, answerMarks, dailyDaysSql, dailyGameSql, dailyPlayersSql, dailyLeaderSql, dailySummary, yesterdayKey, yesterdaySummary, dealFor, detailedAnswers, emptyStanding,
-  finishesGame, gameResponse, gameRules, judge, period, podiumSql, profileResponse, rivalSql, showcaseFrom, showcaseSql, statsSql,
+  finishesGame, gameResponse, gameRules, judge, period, podiumSql, profileResponse, rivalSql, badgeFactsSql, showcaseFrom, showcaseSql, statsSql,
   validChoice, validIndex, validKind, validMode } from '../../server/game.mjs';
 import { challengeCode, incomingChallenges, rivalOf } from './challenges.mjs';
 
@@ -41,17 +41,18 @@ async function withBadges(db, rows, now) {
 }
 
 export async function profile(db, address, now) {
-  const [user, named, stats, days, podium, rival] = await Promise.all([
+  const [user, named, stats, days, podium, rival, facts] = await Promise.all([
     db.prepare('SELECT * FROM profiles WHERE address=?').bind(address).first(),
     db.prepare('SELECT label FROM player_names WHERE address=? AND (valid_until IS NULL OR valid_until>?)').bind(address,Date.parse(now)).first(),
     db.prepare(statsSql).bind(address).first(),
     db.prepare(dailyDaysSql).bind(address).all(),
     db.prepare(podiumSql).bind(address).first(),
     db.prepare(rivalSql).bind(address,address).first(),
+    db.prepare(badgeFactsSql).bind(address).first(),
   ]);
   if (!user) throw notFound();
   const response = profileResponse(address,named?.label ?? null,user,stats,now,
-    {dailyDays:days.results.map(r=>r.day), podium:!!podium, rival:!!rival});
+    {dailyDays:days.results.map(r=>r.day), podium:!!podium, rival:!!rival, facts:facts ?? {}});
   const badges = JSON.stringify(response.badges);
   if (badges !== user.badges) await db.prepare('UPDATE profiles SET badges=? WHERE address=?').bind(badges,address).run();
   return response;
@@ -204,9 +205,9 @@ export async function answerGame(db,id,address,{index,tokenId},now) {
   // Only the first committed choice wins. A duplicate never increments score
   // or moves an already-advanced question back to its reveal.
   await db.prepare(`UPDATE games SET phase='reveal',answers=json_insert(answers,'$[#]',?),timings=json_insert(timings,'$[#]',?),
-      score=score+?,points=points+?,run=?,best_run=max(best_run,?),meme_hits=meme_hits+?,quick=quick+?,finished=?
+      score=score+?,points=points+?,run=?,best_run=max(best_run,?),meme_hits=meme_hits+?,quick=quick+?,tail_hits=tail_hits+?,finished=?
     WHERE id=? AND address=? AND phase='question' AND position=? AND json_array_length(answers)=?`)
-    .bind(verdict.choice,verdict.elapsed,verdict.correct?1:0,verdict.points,verdict.run,verdict.run,verdict.memeHit,verdict.quick,
+    .bind(verdict.choice,verdict.elapsed,verdict.correct?1:0,verdict.points,verdict.run,verdict.run,verdict.memeHit,verdict.quick,verdict.tailHit,
       finishesGame(game,index,verdict.correct)?now:null,id,address,index,index-1).run();
   return getGame(db,id,address,now);
 }

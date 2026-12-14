@@ -7,6 +7,7 @@ import * as local from '../../server/game.mjs';
 import * as hosted from '../worker/game.mjs';
 import { challengePage, challengeView, createChallenge, declineChallenge, friendFor, inbox, inviteFriend, myChallenges, INVITES_PER_DAY } from '../worker/challenges.mjs';
 import { updateName } from '../worker/identity.mjs';
+import { enrich, setAvatar } from '../worker/avatars.mjs';
 import { d1 } from './d1-fixture.mjs';
 
 const json = value => JSON.parse(JSON.stringify(value));
@@ -194,7 +195,8 @@ test('badges come from the games: first, perfect, quick draw, meme lord, streaks
     }
   }
   const me = await hosted.profile(s.db, 'wallet-A', s.clock());
-  assert.deepEqual(me.badges, ['first', 'perfect', 'on_fire', 'streak_3', 'podium', 'meme_lord', 'quick_draw', 'genesis']);
+  assert.deepEqual(me.badges, ['first', 'perfect', 'on_fire', 'streak_3', 'podium', 'meme_lord', 'quick_draw', 'genesis',
+    'regular', 'club_1k', 'hat_trick', 'on_target', 'photo_finish', 'long_tail', 'meme_fan']);
   same(me, local.profile(s.sqlite, 'wallet-A', s.clock()));
   assert.ok(!(await hosted.profile(s.db, 'wallet-D', s.clock())).badges.includes('first'));
   assert.equal(local.longestDailyRun(['2026-12-01/x', '2026-12-02/x', '2026-12-04/x', '2026-12-05/x', '2026-12-06/x']), 3);
@@ -420,4 +422,89 @@ test('challenge by .skr: mainnet lookup, players only, the board, errors and the
   assert.equal((await hosted.home(s.db, 'wallet-D', s.clock())).incoming.length, 2);
   s.state.now = '2026-12-20T10:00:01.000Z';
   assert.deepEqual((await hosted.home(s.db, 'wallet-D', s.clock())).incoming, []);
+});
+
+test('0.9.5: the thirteen easier badges, progress towards counted ones, the streak week, coin avatars and rarity', async t => {
+  const s = setup(t);
+  // Three right in a row, a miss, then the closest (fifth) round right: answered at once, so also a quick draw.
+  const g = await s.finish(await s.start('wallet-B'), 'wallet-B', [true, true, true, false, true]);
+  let me = await hosted.profile(s.db, 'wallet-B', s.clock());
+  assert.deepEqual(me.badges, ['first', 'quick_draw', 'hat_trick', 'on_target', 'photo_finish', 'long_tail']);
+  same(me, local.profile(s.sqlite, 'wallet-B', s.clock()));
+  assert.deepEqual(me.progress.regular, [1, 5]);
+  assert.deepEqual(me.progress.club_1k, [675, 1000]);
+  assert.deepEqual(me.progress.on_fire, [3, 5]);
+  assert.deepEqual(me.progress.streak_3, [0, 3]);
+  assert.deepEqual(me.progress.endless_10, [0, 10]);
+  assert.ok(!('hat_trick' in me.progress), 'a held badge has no progress');
+  assert.deepEqual(me.week, [false, false, false, false, false, false, false]);
+
+  // Sharing (any link), a challenge sent by name, and playing someone else's challenge.
+  const link = await createChallenge(s.db, g.id, 'wallet-B', s.clock(), origin);
+  await inviteFriend(s.db, g.id, 'wallet-B', {toAddress:'wallet-C'}, s.clock(), origin, null, async () => null);
+  me = await hosted.profile(s.db, 'wallet-B', s.clock());
+  assert.ok(me.badges.includes('show_off') && me.badges.includes('challenger') && !me.badges.includes('game_on'));
+  await s.finish(await s.start('wallet-C', {challenge:link.code}), 'wallet-C', [true, false, false, false, false]);
+  const friend = await hosted.profile(s.db, 'wallet-C', s.clock());
+  assert.ok(friend.badges.includes('game_on') && !friend.badges.includes('challenger') && !friend.badges.includes('show_off'));
+  same(friend, local.profile(s.sqlite, 'wallet-C', s.clock()));
+
+  // Top 10 of a Daily Duel needs ten players: tenth of eleven counts, eleventh doesn't.
+  const day = '2026-12-11/pool-v2';
+  s.sqlite.prepare('INSERT OR IGNORE INTO snapshots VALUES(?,?,?)').run(day, '2026-12-11T00:05:00.000Z', '[]');
+  const daily = (id, address, points) => (visit(s.sqlite, address, s.clock()), s.sqlite.prepare(`INSERT INTO games (id,address,day,started,finished,position,phase,pairs,answers,score,mode,points,kind)
+    VALUES(?,?,?,?,?,5,'result','[]','[]',3,'daily',?,'classic')`).run(id, address, day, '2026-12-11T08:00:00.000Z', '2026-12-11T08:01:00.000Z', points));
+  for (let i = 0; i < 9; i++) daily('top' + i, 'other-' + i, 600 + i * 50);
+  daily('mine', 'wallet-D', 500);
+  daily('last', 'other-last', 100);
+  let d = await hosted.profile(s.db, 'wallet-D', s.clock());
+  assert.ok(d.badges.includes('top_ten') && !d.badges.includes('podium'));
+  assert.deepEqual(d.week, [false, false, false, false, false, true, false]);
+  assert.deepEqual(d.progress.streak_3, [1, 3]);
+  // Overtaken later that day: the badge stays, as every badge does once earned (Genesis aside).
+  daily('above', 'other-above', 9999);
+  d = await hosted.profile(s.db, 'wallet-D', s.clock());
+  assert.ok(d.badges.includes('top_ten'));
+  same(d, local.profile(s.sqlite, 'wallet-D', s.clock()));
+  assert.ok(!(await hosted.profile(s.db, 'other-last', s.clock())).badges.includes('top_ten'));
+  s.sqlite.prepare("UPDATE profiles SET genesis=1 WHERE address='wallet-D'").run();
+  assert.ok((await hosted.profile(s.db, 'wallet-D', s.clock())).badges.includes('genesis'));
+  s.sqlite.prepare("UPDATE profiles SET genesis=0 WHERE address='wallet-D'").run();
+  assert.ok(!(await hosted.profile(s.db, 'wallet-D', s.clock())).badges.includes('genesis'));
+
+  // Long tail: neither token in the top 100 (no rank counts as outside it).
+  const coins = new Map([['a', {cap:10, rank:50}], ['b', {cap:5, rank:150}], ['c', {cap:3, rank:300}], ['d', {cap:1, rank:null}]]);
+  const round = pair => ({pairs:JSON.stringify([pair]), position:1, asked:null, run:0, rules:2, kind:'classic'});
+  assert.equal(local.judge(round(['b', 'c']), coins, 'b', s.clock()).tailHit, 1);
+  assert.equal(local.judge(round(['c', 'd']), coins, 'c', s.clock()).tailHit, 1);
+  assert.equal(local.judge(round(['a', 'b']), coins, 'a', s.clock()).tailHit, 0);
+  assert.equal(local.judge(round(['b', 'c']), coins, 'c', s.clock()).tailHit, 0);
+
+  // Coin avatars: free emblems for all, badge emblems once earned; null goes back to the wallet's own.
+  const avatar = () => s.sqlite.prepare('SELECT avatar FROM profiles WHERE address=?').get('wallet-D').avatar;
+  await setAvatar(s.db, 'wallet-D', {emblem:'rocket', plate:'teal'}, async () => []);
+  assert.equal(avatar(), 'rocket:teal');
+  await assert.rejects(setAvatar(s.db, 'wallet-D', {emblem:'crown', plate:'pink'}, async () => []), e => e.status === 403 && e.code === 'avatar_locked');
+  await setAvatar(s.db, 'wallet-D', {emblem:'crown', plate:'pink'}, async () => ['meme_lord']);
+  assert.equal(avatar(), 'crown:pink');
+  await assert.rejects(setAvatar(s.db, 'wallet-D', {emblem:'unicorn', plate:'pink'}, async () => []), e => e.code === 'invalid_avatar');
+  await assert.rejects(setAvatar(s.db, 'wallet-D', {emblem:'moon', plate:'gold'}, async () => []), e => e.code === 'invalid_avatar');
+  await setAvatar(s.db, 'wallet-D', {emblem:null}, async () => []);
+  assert.equal(avatar(), null);
+
+  // Every answer carries the coin of each player in it and, on a profile, how rare each badge is.
+  const wallet = '8niyLEGMfifTG58kjufgC34uxMDzv1hUsgayfFf1wxG4', other = 'FXxG7Le8e9BDHmpUvS38Un3eCvsXyNbzq6C2ZguX2yRe';
+  visit(s.sqlite, wallet, s.clock());
+  s.sqlite.prepare("UPDATE profiles SET avatar='moon:mat' WHERE address=?").run(wallet);
+  const answer = await enrich(s.db, {profile:{address:wallet, badges:['first'], progress:{}}, rows:[{address:other}, {address:wallet}]}, {client:17});
+  assert.equal(answer.profile.avatar, 'moon:mat');
+  assert.equal(answer.rows[0].avatar, null);
+  assert.equal(answer.rows[1].avatar, 'moon:mat');
+  assert.equal(answer.profile.rarity.first, 100);
+  assert.ok(answer.profile.rarity.challenger >= 1 && answer.profile.rarity.challenger < 100);
+  assert.ok(!('rarity' in answer.rows[0]));
+  // An app before 0.9.5 sends no version and sees only the eleven badges it knows.
+  const old = await enrich(s.db, {profile:{address:wallet, badges:['first', 'hat_trick', 'genesis'], progress:{}}, rows:[{address:other, badges:['regular']}]});
+  assert.deepEqual(old.profile.badges, ['first', 'genesis']);
+  assert.deepEqual(old.rows[0].badges, []);
 });
