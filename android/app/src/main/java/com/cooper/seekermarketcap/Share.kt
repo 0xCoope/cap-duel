@@ -414,12 +414,18 @@ internal fun drawProfileCard(context: Context, player: Player, name: String): Bi
         c.drawText("SEEKER GENESIS", face.right - 44 - tag.measureText("SEEKER GENESIS"), face.top + 60, tag)
     }
 
-    // The name, shrunk to fit, and the wallet under it.
-    val namePaint = card(120f, 0xFF14161A)
-    val room = face.width() - 100
+    // The player's coin (0.9.5), then the name, shrunk to fit, and the wallet under it.
+    val (emblem, plate) = AvatarArt.resolve(player.address, player.avatar)
+    c.save()
+    c.translate(face.left + 40, face.top + 118)
+    AvatarArt.draw(c, 180f, emblem, plate, player.genesis)
+    c.restore()
+    val nameX = face.left + 248
+    val namePaint = card(110f, 0xFF14161A)
+    val room = face.right - 50 - nameX
     if (namePaint.measureText(name) > room) namePaint.textSize *= room / namePaint.measureText(name)
-    c.drawText(name, face.left + 50, face.top + 230, namePaint)
-    if (player.displayName != null) c.drawText(shortWallet(player.address), face.left + 52, face.top + 280, label(30f, 0xFF4A505C, 600))
+    c.drawText(name, nameX, face.top + 222, namePaint)
+    if (player.displayName != null) c.drawText(shortWallet(player.address), nameX + 2, face.top + 272, label(30f, 0xFF4A505C, 600))
 
     // Six stats, printed like a token's.
     val stats = listOf(

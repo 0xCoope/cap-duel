@@ -6,6 +6,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
@@ -20,6 +22,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -36,26 +39,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 internal fun nameLabel(value: String) = if (value.endsWith(".skr")) value else "@$value"
-
-/** Avatar plates from the app palette: signal, the two launcher coins, foil, bronze and paper. */
-private val avatarFaces = listOf(Ink.signal, Ink.teal, Ink.pink, Ink.foil, Ink.bronze, Ink.paperShade)
-
-/** A 5x5 mirrored identicon printed in ink on a colored plate; both come from the wallet address. */
-@Composable internal fun WalletAvatar(address: String, size: Int = 52) {
-    val hash = address.hashCode()
-    val face = avatarFaces[(hash ushr 25) % avatarFaces.size]
-    val shape = RoundedCornerShape((size / 4).dp)
-    Box(Modifier.size(size.dp).clip(shape).background(face).border(1.dp, Ink.ink.copy(alpha = .35f), shape),
-        contentAlignment = Alignment.Center) {
-        Canvas(Modifier.size((size * .6f).dp)) {
-            val cell = this.size.minDimension / 5
-            for (x in 0..4) for (y in 0..4) {
-                val index = y * 3 + minOf(x, 4 - x)
-                if ((x == 2 && y == 2) || (hash ushr index) and 1 == 1) drawRect(Ink.ink, Offset(x * cell, y * cell), Size(cell, cell))
-            }
-        }
-    }
-}
 
 /** Gold, silver and bronze plates for the top three; everyone else gets plain paper. */
 private fun podiumPlate(rank: Int?): Brush? = when (rank) {
@@ -89,7 +72,7 @@ private fun standingStat(row: Standing, period: Period): String? = when {
             .padding(horizontal = 5.dp), contentAlignment = Alignment.Center) {
             Text(row.rank?.let { "#$it" } ?: "—", style = cardStyle.copy(fontSize = 20.sp, lineHeight = 22.sp), color = Ink.ink)
         }
-        WalletAvatar(row.address, 34)
+        WalletAvatar(row.address, 34, row.avatar, row.genesis)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             val name = row.displayName?.let(::nameLabel)
             val title = if (me) listOfNotNull("You", name).joinToString(" · ") else name ?: shortWallet(row.address)
@@ -379,6 +362,7 @@ private fun standingStat(row: Standing, period: Period): String? = when {
     val own = player?.address == controller.address
     val history = controller.history
     if (own && controller.editingName) EditDisplayName(controller, player)
+    if (own && controller.pickingAvatar) AvatarPicker(controller, player)
     LazyColumn(modifier.fillMaxWidth(), contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 18.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
@@ -391,68 +375,9 @@ private fun standingStat(row: Standing, period: Period): String? = when {
         item { Title(if (own || player == null) "Profile" else "Player") }
         if (player != null) {
             item {
-                PaperPanel {
-                    Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                        WalletAvatar(player.address, 64)
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(player.displayName?.let(::nameLabel) ?: shortWallet(player.address), color = Ink.ink,
-                                style = cardStyle.copy(fontSize = 32.sp, lineHeight = 34.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            if (player.displayName != null) Text(shortWallet(player.address), color = Ink.inkSoft,
-                                style = MaterialTheme.typography.labelMedium)
-                            if (player.genesis) GenesisBadge()
-                        }
-                        // A nickname is edited in place; a .skr is hidden with "Use a nickname instead" below.
-                        if (own && player.displayName != null && !player.displayName.endsWith(".skr")) IconButton({ controller.editName(true) }, enabled = !controller.busy,
-                            modifier = Modifier.size(48.dp)) {
-                            CapIcon(CapGlyph.Edit, Modifier.size(20.dp), Ink.inkSoft)
-                        }
-                    }
-                    // Privacy (0.9.1): a Seeker can show a nickname instead of their .skr, and switch back.
-                    if (own && player.displayName?.endsWith(".skr") == true) {
-                        CenteredChip("Use a nickname instead", CapGlyph.Edit, !controller.busy, onPaper = true) { controller.editName(true) }
-                    }
-                    if (own && player.displayName?.endsWith(".skr") != true) {
-                        if (player.skrHidden) Text("Your .skr is hidden from other players.", color = Ink.inkSoft,
-                            style = MaterialTheme.typography.bodySmall)
-                        // The Seeker ID from the wallet; typing a name stays as the fallback.
-                        val auth = LocalWalletAuth.current
-                        val useSeekerId = { controller.useSeekerId { auth.readSeekerName(controller.address) } }
-                        if (player.displayName == null) PrimaryAction("Use my Seeker ID name", !controller.busy, onClick = useSeekerId)
-                        else SecondaryAction("Use my Seeker ID name", !controller.busy, onPaper = true, onClick = useSeekerId)
-                        controller.seekerNote?.let {
-                            Text(it, style = MaterialTheme.typography.bodySmall, color = Ink.redInk,
-                                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-                        }
-                        if (player.displayName == null) CenteredChip("Type a name instead", CapGlyph.Edit, !controller.busy, onPaper = true) {
-                            controller.editName(true)
-                        }
-                    }
-                    if (!own) PrimaryAction("Challenge ${who(player.displayName, player.address)}", !controller.busy) {
-                        controller.challengePlayer(Friend(player.address, player.displayName))
-                    }
-                    HorizontalDivider(color = Ink.foil)
-                    Row(Modifier.fillMaxWidth()) {
-                        Stat("day streak", player.streak.toString(), Modifier.weight(1f))
-                        Stat("best streak", player.best.toString(), Modifier.weight(1f))
-                        Stat("points", player.points.toString(), Modifier.weight(1f))
-                    }
-                    Row(Modifier.fillMaxWidth()) {
-                        Stat("games", player.games.toString(), Modifier.weight(1f))
-                        Stat("accuracy", player.accuracy?.let(::percent) ?: "—", Modifier.weight(1f))
-                        Stat("perfect", player.perfect.toString(), Modifier.weight(1f))
-                    }
-                    Row(Modifier.fillMaxWidth()) {
-                        Stat("endless best", player.bestEndless?.toString() ?: "—", Modifier.weight(1f))
-                        Stat("badges", "${player.badges.size}/${badgeCatalog.size}", Modifier.weight(1f))
-                        Spacer(Modifier.weight(1f))
-                    }
-                    if (own) {
-                        val context = androidx.compose.ui.platform.LocalContext.current
-                        SecondaryAction("Share my profile", !controller.busy, onPaper = true) { shareProfile(context, player) }
-                    }
-                }
+                TokenCard(controller, player, own)
             }
-            item { BadgesPanel(player.badges) }
+            item { BadgesPanel(player) }
             if (own && controller.home?.active != null) item { PrimaryAction("Resume game", !controller.busy, onClick = { controller.play() }) }
             item { Text("Games", style = MaterialTheme.typography.headlineSmall, color = Ink.onMat) }
             if (history != null && history.games.isEmpty()) item {
@@ -581,4 +506,207 @@ private fun coinGeckoPage(id: String) = "https://www.coingecko.com/en/coins/$id?
         SourceLine(review.snapshot)
     }
     SecondaryAction("Back", !controller.busy, onClick = controller::back)
+}
+
+/**
+ * The profile as a token's card (0.9.5): the coin, the name and wallet, a showcase of the three rarest badges,
+ * the Daily streak with this week's seven days, then the stats printed label and value like a token's facts.
+ */
+@Composable private fun TokenCard(controller: GameSession, player: Player, own: Boolean) {
+    val weekly = controller.home?.weekly?.takeIf { own }
+    Column(Modifier.fillMaxWidth().paper(RoundedCornerShape(20.dp), 10.dp)) {
+        Row(Modifier.fillMaxWidth().background(Ink.mat).padding(horizontal = 16.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Text(if (own) "YOUR CARD" else "PLAYER CARD", style = tagStyle, color = Ink.onMat, modifier = Modifier.weight(1f))
+            weekly?.rank?.let { Text("#$it THIS WEEK", style = tagStyle, color = Ink.signal) }
+        }
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box {
+                    WalletAvatar(player.address, 88, player.avatar, player.genesis,
+                        Modifier.then(if (own) Modifier.clip(CircleShape)
+                            .clickable(enabled = !controller.busy, role = Role.Button, onClickLabel = "Change avatar") { controller.pickAvatar(true) }
+                            else Modifier))
+                    if (own) Box(Modifier.align(Alignment.BottomEnd).size(28.dp).clip(CircleShape).background(Ink.ink)
+                        .clearAndSetSemantics { }, contentAlignment = Alignment.Center) {
+                        CapIcon(CapGlyph.Edit, Modifier.size(14.dp), Ink.signal)
+                    }
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(player.displayName?.let(::nameLabel) ?: shortWallet(player.address), color = Ink.ink,
+                        style = cardStyle.copy(fontSize = 30.sp, lineHeight = 32.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    if (player.displayName != null) Text(shortWallet(player.address), color = Ink.inkSoft,
+                        style = MaterialTheme.typography.labelMedium)
+                    if (player.genesis) GenesisBadge()
+                }
+                // A nickname is edited in place; a .skr is hidden with "Use a nickname instead" below.
+                if (own && player.displayName != null && !player.displayName.endsWith(".skr")) IconButton({ controller.editName(true) },
+                    enabled = !controller.busy, modifier = Modifier.size(48.dp).semantics { contentDescription = "Edit nickname" }) {
+                    CapIcon(CapGlyph.Edit, Modifier.size(20.dp), Ink.inkSoft)
+                }
+            }
+            NameActions(controller, player, own)
+            Showcase(player)
+            StreakStrip(player, own)
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                CardStatRow("BEST STREAK", if (player.best == 1) "1 day" else "${player.best} days")
+                CardStatRow("POINTS", count(player.points))
+                weekly?.let { CardStatRow("POINTS THIS WEEK", count(it.points)) }
+                CardStatRow("GAMES", player.games.toString())
+                AccuracyRow(player.accuracy)
+                CardStatRow("PERFECT GAMES", player.perfect.toString())
+                CardStatRow("ENDLESS BEST", player.bestEndless?.toString() ?: "—")
+            }
+            if (!own) PrimaryAction("Challenge ${who(player.displayName, player.address)}", !controller.busy) {
+                controller.challengePlayer(Friend(player.address, player.displayName))
+            }
+            if (own) {
+                val context = androidx.compose.ui.platform.LocalContext.current
+                SecondaryAction("Share my profile", !controller.busy, onPaper = true) { shareProfile(context, player) }
+            }
+        }
+    }
+}
+
+/** Own profile: the name controls that were under the name before 0.9.5, unchanged. */
+@Composable private fun NameActions(controller: GameSession, player: Player, own: Boolean) {
+    if (!own) return
+    // Privacy (0.9.1): a Seeker can show a nickname instead of their .skr, and switch back.
+    if (player.displayName?.endsWith(".skr") == true) {
+        CenteredChip("Use a nickname instead", CapGlyph.Edit, !controller.busy, onPaper = true) { controller.editName(true) }
+        return
+    }
+    if (player.skrHidden) Text("Your .skr is hidden from other players.", color = Ink.inkSoft, style = MaterialTheme.typography.bodySmall)
+    // The Seeker ID from the wallet; typing a name stays as the fallback.
+    val auth = LocalWalletAuth.current
+    val useSeekerId = { controller.useSeekerId { auth.readSeekerName(controller.address) } }
+    if (player.displayName == null) PrimaryAction("Use my Seeker ID name", !controller.busy, onClick = useSeekerId)
+    else SecondaryAction("Use my Seeker ID name", !controller.busy, onPaper = true, onClick = useSeekerId)
+    controller.seekerNote?.let {
+        Text(it, style = MaterialTheme.typography.bodySmall, color = Ink.redInk, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+    }
+    if (player.displayName == null) CenteredChip("Type a name instead", CapGlyph.Edit, !controller.busy, onPaper = true) {
+        controller.editName(true)
+    }
+}
+
+/** The three rarest badges the player holds, pinned to the card with their names. */
+@Composable private fun Showcase(player: Player) {
+    val pins = boardBadges(player.badges)
+    if (pins.isEmpty()) return
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Ink.paperShade).padding(vertical = 10.dp, horizontal = 6.dp)
+        .semantics(mergeDescendants = true) { contentDescription = "Showcase: " + pins.joinToString(", ") { it.title } }) {
+        pins.forEach { info ->
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                BadgeIcon(info, true, 50.dp)
+                Text(info.title, style = MaterialTheme.typography.labelMedium, color = Ink.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                player.rarity[info.id]?.let { Text("$it% have it", style = MaterialTheme.typography.labelSmall, color = Ink.inkSoft) }
+            }
+        }
+        repeat(3 - pins.size) { Spacer(Modifier.weight(1f)) }
+    }
+}
+
+/** The Daily streak, highlighted, with the last seven days as dots: filled for a Daily played, today ringed. */
+@Composable private fun StreakStrip(player: Player, own: Boolean) {
+    val week = player.week.takeLast(7)
+    val playedToday = week.lastOrNull() == true
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Ink.ink).padding(horizontal = 14.dp, vertical = 12.dp)
+        .semantics(mergeDescendants = true) { }, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            CapIcon(CapGlyph.Flame, Modifier.size(18.dp), if (player.streak > 0) Ink.signal else Ink.onMatSoft)
+            Text("DAY STREAK", style = tagStyle, color = Ink.onMatSoft, modifier = Modifier.padding(start = 6.dp).weight(1f))
+            Text(if (player.streak == 1) "1 day" else "${player.streak} days", style = cardStyle.copy(fontSize = 24.sp, lineHeight = 26.sp),
+                color = Ink.signal)
+        }
+        if (week.size == 7) Row(Modifier.fillMaxWidth().semantics { contentDescription = "Daily played ${week.count { it }} of the last 7 days" },
+            horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            val days = (6 downTo 0).map { java.time.LocalDate.now(java.time.ZoneOffset.UTC).minusDays(it.toLong()) }
+            week.forEachIndexed { i, played ->
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Box(Modifier.size(20.dp).clip(CircleShape).background(if (played) Ink.signal else Ink.matLine)
+                        .then(if (i == 6) Modifier.border(2.dp, if (played) Ink.signal else Ink.onMat, CircleShape) else Modifier))
+                    Text(days[i].dayOfWeek.getDisplayName(java.time.format.TextStyle.NARROW, java.util.Locale.ENGLISH),
+                        style = tagStyle.copy(fontSize = 10.sp), color = if (i == 6) Ink.onMat else Ink.onMatSoft)
+                }
+            }
+        }
+        if (own && !playedToday) Text(if (player.streak > 0) "Play today’s Daily to keep it." else "Play today’s Daily to start one.",
+            style = MaterialTheme.typography.bodySmall, color = Ink.onMat)
+    }
+}
+
+/** Accuracy as a value and a thin bar under the label. */
+@Composable private fun AccuracyRow(accuracy: Double?) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp).semantics(mergeDescendants = true) {},
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("ACCURACY", style = tagStyle, color = Ink.inkSoft, maxLines = 1)
+        Box(Modifier.weight(1f).height(5.dp).clip(RoundedCornerShape(5.dp)).background(Ink.paperShade)) {
+            if (accuracy != null) Box(Modifier.fillMaxHeight().fillMaxWidth((accuracy / 100).toFloat().coerceIn(0f, 1f)).background(Ink.teal))
+        }
+        Text(accuracy?.let(::percent) ?: "—", style = cardStyle.copy(fontSize = 18.sp, lineHeight = 20.sp), color = Ink.ink, maxLines = 1)
+    }
+}
+
+/**
+ * Picks the coin (0.9.5): sixteen emblems, four of them earned with a badge, on one of six plates.
+ * Saved on the server, so other players see it on the boards and in challenges.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable private fun AvatarPicker(controller: GameSession, player: Player) {
+    val (startEmblem, startPlate) = AvatarArt.resolve(player.address, player.avatar)
+    var emblem by remember { mutableStateOf(startEmblem) }
+    var plate by remember { mutableStateOf(startPlate) }
+    var note by remember { mutableStateOf<String?>(null) }
+    ModalBottomSheet(onDismissRequest = { controller.pickAvatar(false) }, containerColor = Ink.paper, contentColor = Ink.ink) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                CoinPreview(emblem, plate, 84, player.genesis)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("Your coin", style = cardStyle.copy(fontSize = 28.sp, lineHeight = 30.sp), color = Ink.ink)
+                    Text("Shown on the boards, in challenges and on your card.", style = MaterialTheme.typography.bodySmall, color = Ink.inkSoft)
+                }
+            }
+            Text("Emblem", style = MaterialTheme.typography.titleSmall, color = Ink.inkSoft)
+            val emblems = AvatarArt.free + AvatarArt.earned.keys
+            emblems.chunked(4).forEach { row ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    row.forEach { id ->
+                        val unlock = AvatarArt.earned[id]
+                        val locked = unlock != null && unlock !in player.badges
+                        val chosen = id == emblem
+                        Box(Modifier.size(64.dp).clip(CircleShape)
+                            .then(if (chosen) Modifier.border(3.dp, Ink.ink, CircleShape) else Modifier)
+                            .clickable(role = Role.RadioButton, onClickLabel = if (locked) "Locked" else "Pick") {
+                                if (locked) note = "Earn ${unlock?.let { badgeTitle(it) }} to unlock this one." else { emblem = id; note = null }
+                            }
+                            .semantics { contentDescription = id + if (locked) ", locked" else if (chosen) ", picked" else "" },
+                            contentAlignment = Alignment.Center) {
+                            CoinPreview(id, plate, 54, modifier = Modifier.alpha(if (locked) .3f else 1f))
+                            if (locked) Box(Modifier.size(24.dp).clip(CircleShape).background(Ink.ink), contentAlignment = Alignment.Center) {
+                                CapIcon(CapGlyph.Lock, Modifier.size(13.dp), Ink.paper)
+                            }
+                        }
+                    }
+                }
+            }
+            note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Ink.ink, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
+            Text("Color", style = MaterialTheme.typography.titleSmall, color = Ink.inkSoft)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                AvatarArt.plates.forEach { id ->
+                    val chosen = id == plate
+                    Box(Modifier.size(48.dp).clip(CircleShape).then(if (chosen) Modifier.border(3.dp, Ink.ink, CircleShape) else Modifier)
+                        .clickable(role = Role.RadioButton) { plate = id }.semantics { contentDescription = id + if (chosen) ", picked" else "" },
+                        contentAlignment = Alignment.Center) {
+                        CoinPreview("none", id, 38)
+                    }
+                }
+            }
+            PrimaryAction(if (controller.busy) "Saving…" else "Save coin", !controller.busy) { controller.saveAvatar(emblem, plate) }
+            if (player.avatar != null) CenteredChip("Use my wallet’s coin", CapGlyph.Undo, !controller.busy, onPaper = true) {
+                controller.saveAvatar(null, null)
+            }
+        }
+    }
 }

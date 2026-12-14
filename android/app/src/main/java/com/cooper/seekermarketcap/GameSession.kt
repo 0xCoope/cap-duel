@@ -38,6 +38,10 @@ internal class GameSession(
     var challengeFrom by mutableStateOf(View.Home); private set
     /** Badges first earned in the game that just ended, shown once on its result. */
     var freshBadges by mutableStateOf<List<String>>(emptyList()); private set
+    /** Badges already shown on a result this session, so Home doesn't announce them again (0.9.5). */
+    val celebrated = mutableSetOf<String>()
+    /** The coin picker is open on the own profile (0.9.5). */
+    var pickingAvatar by mutableStateOf(false); private set
     /** A note under the "Use my Seeker ID name" button: why the wallet's name couldn't be used. */
     var seekerNote by mutableStateOf<String?>(null); private set
     /** The finished game being sent to a friend by name, the error to show, and who got it. */
@@ -123,6 +127,8 @@ internal class GameSession(
             finishedId = next.id
             val held = home?.player?.badges
             freshBadges = if (held != null && next.badges != null) next.badges - held.toSet() else emptyList()
+            celebrated += freshBadges
+            refreshOwnProgress()
         } else if (before?.id != next.id) freshBadges = emptyList()
         next.badges?.let { badges -> home = home?.let { it.copy(player = it.player.copy(badges = badges)) } }
         game = next
@@ -357,6 +363,28 @@ internal class GameSession(
             try { applyName(api.setDisplayName(label)) }
             catch (e: CancellationException) { throw e }
             catch (e: Exception) { /* Not a verified Seeker ID, or offline: keep the current name. */ }
+        }
+    }
+    /** After a game: the own profile again, for badge progress ("Next: Regular · 3/5 games"). Quiet on failure. */
+    private fun refreshOwnProgress() {
+        scope.launch {
+            try {
+                val fresh = api.profile(address)
+                home = home?.let { h -> h.copy(player = fresh.copy(skrHidden = h.player.skrHidden)) }
+                if (player?.address == address) player = fresh.copy(skrHidden = player?.skrHidden ?: false)
+            } catch (e: CancellationException) { throw e } catch (_: Exception) { }
+        }
+    }
+    fun pickAvatar(open: Boolean) {
+        if (open && (busy || player?.address != address)) return
+        pickingAvatar = open
+    }
+    /** Saves the coin: an emblem and a plate, or null for the wallet's own. */
+    fun saveAvatar(emblem: String?, plate: String?) {
+        if (busy || player?.address != address) return
+        run {
+            applyName(api.setAvatar(emblem, plate))
+            pickingAvatar = false
         }
     }
     private fun applyName(updated: Player) {

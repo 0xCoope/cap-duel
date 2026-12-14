@@ -30,7 +30,9 @@ internal enum class CapGlyph(val drawable: Int) {
     Help(R.drawable.glyph_help),
     Users(R.drawable.glyph_users),
     Bell(R.drawable.glyph_bell),
-    Share(R.drawable.glyph_share)
+    Share(R.drawable.glyph_share),
+    Lock(R.drawable.glyph_lock),
+    Undo(R.drawable.glyph_undo)
 }
 
 @Composable internal fun CapIcon(glyph: CapGlyph, modifier: Modifier = Modifier.size(24.dp), tint: Color = Ink.onMatSoft) {

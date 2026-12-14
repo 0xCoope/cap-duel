@@ -41,6 +41,8 @@ internal object BadgeArt {
     private const val MAT = 0xFF2C2D30.toInt()
     private const val RED = 0xFFE5322D.toInt()
     private const val WHITE = 0xFFFFFFFF.toInt()
+    private val NEWER = setOf("regular", "veteran", "club_1k", "club_10k", "hat_trick", "on_target", "photo_finish", "long_tail",
+        "top_ten", "meme_fan", "show_off", "challenger", "game_on")
 
     /** Draws badge [id] into a [size]-px square whose top-left is the canvas origin. */
     fun draw(canvas: Canvas, id: String, size: Float, earned: Boolean, face: Typeface?) {
@@ -83,7 +85,21 @@ internal object BadgeArt {
             "on_fire", "meme_lord" -> fill.color = PINK
             "streak_3" -> fill.color = BRONZE
             "podium", "endless_10" -> fill.color = MAT
-            "rival" -> fill.color = RED
+            "rival", "game_on" -> fill.color = RED
+            // 0.9.5
+            "regular", "on_target", "photo_finish" -> fill.color = WHITE
+            "club_1k" -> fill.color = TEAL
+            "hat_trick" -> fill.color = MAT
+            "meme_fan", "top_ten" -> fill.color = PINK
+            "show_off" -> fill.color = SIGNAL
+            "challenger" -> fill.color = BRONZE
+            "veteran" -> fill.shader = LinearGradient(10f, 10f, 90f, 90f,
+                intArrayOf(FOIL, WHITE, FOIL, 0xFFB8BEC8.toInt()), floatArrayOf(0f, .4f, .7f, 1f), Shader.TileMode.CLAMP)
+            // 10K club: a gold chip.
+            "club_10k" -> fill.shader = LinearGradient(10f, 10f, 90f, 90f,
+                intArrayOf(SIGNAL, 0xFFFFF3A6.toInt(), SIGNAL, BRONZE), floatArrayOf(0f, .35f, .6f, 1f), Shader.TileMode.CLAMP)
+            // Long tail: a teal comet; its head is a yellow disc (see the mark).
+            "long_tail" -> fill.color = TEAL
             "streak_7" -> fill.shader = LinearGradient(10f, 10f, 90f, 90f,
                 intArrayOf(FOIL, WHITE, FOIL, 0xFFB8BEC8.toInt()), floatArrayOf(0f, .4f, .7f, 1f), Shader.TileMode.CLAMP)
             // Seeker Genesis: holographic foil.
@@ -162,6 +178,7 @@ internal object BadgeArt {
                 line.color = SIGNAL; line.strokeWidth = 7.5f
                 canvas.drawPath(loop, line)
             }
+            in NEWER -> newerMark(canvas, id, face, ink, line)
             "genesis" -> {
                 // Facets of the cut gem.
                 line.strokeWidth = 2.4f; line.color = INK_SOFT
@@ -174,8 +191,205 @@ internal object BadgeArt {
     }
 
     private fun centerY(id: String) = when (id) {
-        "perfect" -> 57f; "streak_3", "streak_7" -> 46f; "genesis" -> 42f; "meme_lord" -> 60f; else -> 50f
+        "perfect" -> 57f; "streak_3", "streak_7" -> 46f; "genesis" -> 42f; "meme_lord" -> 60f
+        "hat_trick", "long_tail", "top_ten", "game_on" -> 40f; "photo_finish" -> 36f; "meme_fan" -> 46f; "on_target" -> 54f
+        else -> 50f
     }
+
+    // 0.9.5: the marks of the thirteen newer badges.
+    private fun newerMark(canvas: Canvas, id: String, face: Typeface?, ink: Paint, line: Paint) {
+        when (id) {
+            "regular" -> {
+                // A playing card: a big 5 and two teal pips.
+                canvas.save(); canvas.rotate(-8f, 50f, 50f)
+                numeral(canvas, "5", 50f, 51f, 46f, INK, face)
+                listOf(35f to 21f, 65f to 79f).forEach { (x, y) -> pip(canvas, x, y, 5f, TEAL, ink, line) }
+                canvas.restore()
+            }
+            "veteran" -> {
+                // The fan: the two back cards' edges, then the front card with 25.
+                line.strokeWidth = 3f
+                listOf(-18f, 18f).forEach { angle ->
+                    canvas.save(); canvas.rotate(angle, 50f, 90f)
+                    canvas.drawRoundRect(RectF(30f, 12f, 70f, 88f), 8f, 8f, line)
+                    canvas.restore()
+                }
+                ink.color = WHITE
+                canvas.drawRoundRect(RectF(30f, 12f, 70f, 88f), 8f, 8f, ink)
+                canvas.drawRoundRect(RectF(30f, 12f, 70f, 88f), 8f, 8f, line)
+                numeral(canvas, "25", 50f, 50f, 30f, INK, face)
+            }
+            "club_1k", "club_10k" -> {
+                // A chip: eight edge stripes around an inner disc.
+                val gold = id == "club_10k"
+                line.strokeWidth = 2f
+                for (i in 0 until 8) {
+                    canvas.save(); canvas.rotate(i * 45f, 50f, 49f)
+                    ink.color = if (gold) INK else WHITE
+                    canvas.drawRoundRect(RectF(45.5f, 7.5f, 54.5f, 17f), 2f, 2f, ink)
+                    if (!gold) canvas.drawRoundRect(RectF(45.5f, 7.5f, 54.5f, 17f), 2f, 2f, line)
+                    canvas.restore()
+                }
+                ink.color = if (gold) MAT else WHITE
+                canvas.drawCircle(50f, 49f, 27f, ink)
+                line.strokeWidth = 3f
+                canvas.drawCircle(50f, 49f, 27f, line)
+                numeral(canvas, if (gold) "10K" else "1K", 50f, 49f, if (gold) 22f else 27f, if (gold) SIGNAL else INK, face)
+            }
+            "hat_trick" -> {
+                // A top hat with a yellow band and a white 3.
+                ink.color = SIGNAL
+                canvas.drawRect(RectF(31.6f, 49f, 68.4f, 60f), ink)
+                line.strokeWidth = 2.5f
+                canvas.drawRect(RectF(31.6f, 49f, 68.4f, 60f), line)
+                numeral(canvas, "3", 50f, 28f, 34f, WHITE, face)
+            }
+            "on_target" -> {
+                // Red and white rings, and a dart in the middle.
+                listOf(32f to RED, 22f to WHITE, 12f to RED).forEach { (r, color) ->
+                    ink.color = color; canvas.drawCircle(46f, 54f, r, ink)
+                }
+                line.strokeWidth = 2f
+                canvas.drawCircle(46f, 54f, 32f, line)
+                line.strokeWidth = 5f
+                canvas.drawLine(46f, 54f, 82f, 18f, line)
+                pip(canvas, 85f, 15f, 7f, SIGNAL, ink, line.apply { strokeWidth = 2.5f })
+            }
+            "photo_finish" -> {
+                // A chequered flag on an ink pole.
+                val flag = flagPath()
+                canvas.save(); canvas.clipPath(flag)
+                ink.color = INK
+                for (row in 0 until 4) for (col in 0 until 6) if ((row + col) % 2 == 0) {
+                    val x = 21f + col * 11.4f; val y = 4f + row * 15f
+                    canvas.drawRect(x, y, x + 11.4f, y + 15f, ink)
+                }
+                canvas.restore()
+                line.strokeWidth = 2.5f
+                canvas.drawPath(flag, line)
+                ink.color = INK
+                canvas.drawRoundRect(RectF(14f, 8f, 22f, 94f), 3f, 3f, ink)
+                pip(canvas, 18f, 8f, 5f, SIGNAL, ink, line)
+            }
+            "long_tail" -> {
+                // Streaks down the tail, a yellow head and a sparkle in it.
+                line.color = WHITE; line.strokeWidth = 3.5f
+                canvas.drawLine(40f, 48f, 22f, 76f, line)
+                canvas.drawLine(52f, 60f, 36f, 82f, line)
+                line.color = INK; line.strokeWidth = 3f
+                ink.color = SIGNAL
+                canvas.drawCircle(64f, 34f, 18f, ink)
+                canvas.drawCircle(64f, 34f, 18f, line)
+                line.strokeWidth = 2.2f
+                val spark = Path().also { star(it, 64f, 33f, 13f, 4.5f, 4) }
+                ink.color = WHITE
+                canvas.drawPath(spark, ink)
+                canvas.drawPath(spark, line)
+            }
+            "top_ten" -> {
+                // Silver petals over pink ribbons, and a yellow 10 in the middle.
+                val petals = rosette()
+                ink.shader = LinearGradient(20f, 8f, 80f, 74f, intArrayOf(FOIL, WHITE, FOIL), null, Shader.TileMode.CLAMP)
+                canvas.drawPath(petals, ink)
+                ink.shader = null
+                line.strokeWidth = 3f
+                canvas.drawPath(petals, line)
+                ink.color = SIGNAL
+                canvas.drawCircle(50f, 40f, 23f, ink)
+                line.strokeWidth = 2.5f
+                canvas.drawCircle(50f, 40f, 23f, line)
+                numeral(canvas, "10", 50f, 40f, 26f, INK, face)
+            }
+            "meme_fan" -> {
+                // Teal fins, a round window and a yellow flame.
+                line.strokeWidth = 3f
+                listOf(rocketFin(false), rocketFin(true)).forEach { fin ->
+                    ink.color = TEAL; canvas.drawPath(fin, ink); canvas.drawPath(fin, line)
+                }
+                ink.color = WHITE; canvas.drawCircle(50f, 40f, 9.5f, ink); canvas.drawCircle(50f, 40f, 9.5f, line)
+                ink.color = TEAL; canvas.drawCircle(48f, 38f, 3.5f, ink)
+                val flame = Path().apply {
+                    moveTo(42f, 84f); cubicTo(42f, 91f, 47f, 94f, 50f, 99f); cubicTo(53f, 94f, 58f, 91f, 58f, 84f); close()
+                }
+                ink.color = SIGNAL; canvas.drawPath(flame, ink); canvas.drawPath(flame, line)
+            }
+            "show_off" -> {
+                // The bell's white mouth, an ink band and two sound waves.
+                ink.color = WHITE
+                canvas.drawOval(RectF(66f, 18f, 78f, 82f), ink)
+                line.strokeWidth = 3f
+                canvas.drawOval(RectF(66f, 18f, 78f, 82f), line)
+                ink.color = INK
+                canvas.drawRect(RectF(8f, 40f, 15f, 60f), ink)
+                line.strokeWidth = 4f
+                listOf(10f, 18f).forEach { r -> canvas.drawArc(RectF(80f - r, 50f - r * 1.6f, 80f + r, 50f + r * 1.6f), -38f, 76f, false, line) }
+            }
+            "challenger" -> {
+                // Crossed swords, white blades on ink.
+                sword(canvas, 27f, 75f, 76f, 26f)
+                sword(canvas, 73f, 75f, 24f, 26f)
+            }
+            "game_on" -> {
+                // The glove's white cuff, a lace and the thumb's crease.
+                ink.color = WHITE
+                canvas.drawRoundRect(RectF(30f, 64f, 76f, 94f), 6f, 6f, ink)
+                line.strokeWidth = 3f
+                canvas.drawRoundRect(RectF(30f, 64f, 76f, 94f), 6f, 6f, line)
+                ink.color = RED
+                canvas.drawRect(RectF(30f, 74f, 76f, 83f), ink)
+                line.strokeWidth = 2.5f
+                canvas.drawRect(RectF(30f, 74f, 76f, 83f), line)
+                val crease = Path().apply { moveTo(38f, 34f); quadTo(31f, 46f, 39f, 58f) }
+                line.strokeWidth = 3f
+                canvas.drawPath(crease, line)
+            }
+        }
+    }
+
+    private fun pip(canvas: Canvas, x: Float, y: Float, r: Float, color: Int, ink: Paint, line: Paint) {
+        val diamond = Path().apply { moveTo(x, y - r); lineTo(x + r, y); lineTo(x, y + r); lineTo(x - r, y); close() }
+        ink.color = color
+        canvas.drawPath(diamond, ink)
+        canvas.drawPath(diamond, line)
+    }
+
+    private fun sword(canvas: Canvas, x0: Float, y0: Float, x1: Float, y1: Float) {
+        val dx = x1 - x0; val dy = y1 - y0
+        val len = kotlin.math.sqrt(dx * dx + dy * dy)
+        val ux = dx / len; val uy = dy / len
+        val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
+        // Blade: ink edge under a white core, from the guard to the tip.
+        val gx = x0 + ux * 12f; val gy = y0 + uy * 12f
+        stroke.color = INK; stroke.strokeWidth = 9f; canvas.drawLine(gx, gy, x1, y1, stroke)
+        stroke.color = WHITE; stroke.strokeWidth = 4.5f; canvas.drawLine(gx, gy, x1 - ux * 2f, y1 - uy * 2f, stroke)
+        // Guard across the blade, grip and pommel.
+        stroke.color = INK; stroke.strokeWidth = 6f
+        canvas.drawLine(gx - uy * 11f, gy + ux * 11f, gx + uy * 11f, gy - ux * 11f, stroke)
+        canvas.drawLine(x0, y0, gx, gy, stroke)
+        val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = INK }
+        canvas.drawCircle(x0, y0, 4.5f, dot)
+    }
+
+    private fun flagPath() = Path().apply {
+        moveTo(20f, 12f); cubicTo(40f, 3f, 62f, 21f, 89f, 12f); lineTo(89f, 58f); cubicTo(62f, 67f, 40f, 49f, 20f, 58f); close()
+    }
+
+    private fun rosette() = Path().apply {
+        for (i in 0..120) {
+            val a = 2 * PI * i / 120
+            val r = 33 + 4 * cos(12 * a)
+            val x = (50 + r * cos(a)).toFloat(); val y = (40 + r * sin(a)).toFloat()
+            if (i == 0) moveTo(x, y) else lineTo(x, y)
+        }
+        close()
+    }
+
+    private fun rocketFin(right: Boolean) = Path().apply {
+        if (!right) { moveTo(36f, 64f); lineTo(20f, 84f); lineTo(21f, 90f); lineTo(38f, 84f); close() }
+        else { moveTo(64f, 64f); lineTo(80f, 84f); lineTo(79f, 90f); lineTo(62f, 84f); close() }
+    }
+
+    private fun union(vararg parts: Path) = Path(parts.first()).apply { parts.drop(1).forEach { op(it, Path.Op.UNION) } }
 
     private fun numeral(canvas: Canvas, text: String, x: Float, y: Float, size: Float, color: Int, face: Typeface?) {
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -226,6 +440,75 @@ internal object BadgeArt {
             }
             // A cut gem.
             "genesis" -> { moveTo(28f, 16f); lineTo(72f, 16f); lineTo(92f, 40f); lineTo(50f, 92f); lineTo(8f, 40f); close() }
+            // 0.9.5. A playing card, a little tilted.
+            "regular" -> {
+                addRoundRect(RectF(25f, 8f, 75f, 90f), 9f, 9f, Path.Direction.CW)
+                transform(Matrix().apply { setRotate(-8f, 50f, 50f) })
+            }
+            // Three cards fanned from the bottom.
+            "veteran" -> {
+                val card = { angle: Float -> Path().apply {
+                    addRoundRect(RectF(30f, 12f, 70f, 88f), 8f, 8f, Path.Direction.CW)
+                    transform(Matrix().apply { setRotate(angle, 50f, 90f) })
+                } }
+                set(union(card(-18f), card(18f), card(0f)))
+            }
+            // A chip.
+            "club_1k", "club_10k" -> addCircle(50f, 49f, 43f, Path.Direction.CW)
+            // A top hat.
+            "hat_trick" -> {
+                val crown = Path().apply { moveTo(29f, 6f); lineTo(71f, 6f); lineTo(68f, 64f); lineTo(32f, 64f); close() }
+                val brim = Path().apply { addOval(RectF(10f, 58f, 90f, 80f), Path.Direction.CW) }
+                set(union(crown, brim))
+            }
+            // A target.
+            "on_target" -> addCircle(46f, 54f, 40f, Path.Direction.CW)
+            // A flag on a pole.
+            "photo_finish" -> {
+                val pole = Path().apply { addRoundRect(RectF(13f, 8f, 23f, 95f), 3f, 3f, Path.Direction.CW) }
+                val knob = Path().apply { addCircle(18f, 8f, 6f, Path.Direction.CW) }
+                set(union(flagPath(), pole, knob))
+            }
+            // A comet: a round head and a tail tapering to the lower left.
+            "long_tail" -> {
+                val head = Path().apply { addCircle(64f, 34f, 24f, Path.Direction.CW) }
+                val tail = Path().apply { moveTo(46.4f, 17.7f); lineTo(8f, 93f); lineTo(81.6f, 50.3f); close() }
+                set(union(head, tail))
+            }
+            // A rosette with two ribbons.
+            "top_ten" -> {
+                val left = Path().apply { moveTo(38f, 60f); lineTo(24f, 95f); lineTo(33f, 89f); lineTo(41f, 96f); lineTo(50f, 66f); close() }
+                val right = Path().apply { moveTo(62f, 60f); lineTo(76f, 95f); lineTo(67f, 89f); lineTo(59f, 96f); lineTo(50f, 66f); close() }
+                set(union(rosette(), left, right))
+            }
+            // A rocket.
+            "meme_fan" -> {
+                moveTo(50f, 6f); cubicTo(64f, 18f, 68f, 34f, 66f, 58f); lineTo(64f, 72f); lineTo(80f, 84f); lineTo(79f, 90f)
+                lineTo(62f, 84f); lineTo(38f, 84f); lineTo(21f, 90f); lineTo(20f, 84f); lineTo(36f, 72f); lineTo(34f, 58f)
+                cubicTo(32f, 34f, 36f, 18f, 50f, 6f); close()
+            }
+            // A megaphone with a handle.
+            "show_off" -> {
+                val horn = Path().apply {
+                    moveTo(8f, 40f); lineTo(28f, 40f); lineTo(66f, 18f); lineTo(72f, 18f); lineTo(72f, 82f); lineTo(66f, 82f)
+                    lineTo(28f, 60f); lineTo(8f, 60f); close()
+                }
+                val bell = Path().apply { addOval(RectF(64f, 16f, 80f, 84f), Path.Direction.CW) }
+                val handle = Path().apply { addRoundRect(RectF(30f, 56f, 42f, 80f), 4f, 4f, Path.Direction.CW) }
+                set(union(horn, bell, handle))
+            }
+            // A diamond tile.
+            "challenger" -> {
+                addRoundRect(RectF(19f, 19f, 81f, 81f), 12f, 12f, Path.Direction.CW)
+                transform(Matrix().apply { setRotate(45f, 50f, 50f) })
+            }
+            // A boxing glove.
+            "game_on" -> {
+                val fist = Path().apply { addRoundRect(RectF(22f, 8f, 84f, 70f), 30f, 30f, Path.Direction.CW) }
+                val thumb = Path().apply { addOval(RectF(10f, 30f, 40f, 62f), Path.Direction.CW) }
+                val cuff = Path().apply { addRoundRect(RectF(30f, 62f, 76f, 94f), 6f, 6f, Path.Direction.CW) }
+                set(union(fist, thumb, cuff))
+            }
             else -> addCircle(50f, 49f, 42f, Path.Direction.CW)
         }
     }

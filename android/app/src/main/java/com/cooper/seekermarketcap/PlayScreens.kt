@@ -99,6 +99,8 @@ internal fun dailyStanding(daily: DailyInfo?): String? {
     if (home.incoming.size > 2) CenteredChip("All ${home.incoming.size} challenges", CapGlyph.Users, !controller.busy) {
         controller.challenges()
     }
+    // New badges this phone hasn't shown yet (0.9.5): once, with a way to the profile.
+    BadgeNewsPanel(controller, home.player) { controller.profile(controller.address, View.Home) }
     if (active != null) {
         PaperPanel {
             Tag(active.label())
@@ -124,7 +126,7 @@ internal fun dailyStanding(daily: DailyInfo?): String? {
     Column(Modifier.fillMaxWidth().graphicsLayer { rotationZ = .8f }.paper().then(modifier).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            WalletAvatar(player.address, 46)
+            WalletAvatar(player.address, 46, player.avatar, player.genesis)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(player.displayName?.let { if (it.endsWith(".skr")) it else "@$it" } ?: shortWallet(player.address),
                     style = MaterialTheme.typography.headlineSmall, color = Ink.ink, maxLines = 1,
@@ -415,6 +417,7 @@ private const val LOW_SCORE = 2
     InviteDialog(controller)
     RivalPanel(match)
     if (controller.game?.id == match.id) NewBadgePanel(controller.freshBadges)
+    if (controller.game?.id == match.id && controller.freshBadges.isEmpty()) NextBadgeLine(controller.home?.player)
     ScoreCard(match, controller.home?.player?.bestEndless, controller.home?.player?.streak?.takeIf { low })
     if (match.daily) {
         val daily = controller.home?.daily?.takeIf { it.gameId == match.id && it.completed }

@@ -70,7 +70,7 @@ private class SentItem(val challenge: Challenge, val rival: SentInvite)
  */
 private fun sentRows(sent: List<Challenge>): List<SentItem> = sent.flatMap { c ->
     c.invites.map { SentItem(c, it) } + c.plays.filter { play -> c.invites.none { it.address == play.address } }
-        .map { SentItem(c, SentInvite(it.address, it.displayName, "played", it.score, it.points, viaLink = true)) }
+        .map { SentItem(c, SentInvite(it.address, it.displayName, "played", it.score, it.points, viaLink = true, avatar = it.avatar)) }
 }
 
 @Composable private fun Heading(text: String, count: Int?) {
@@ -98,7 +98,7 @@ internal fun timeLeft(expiresAt: String?): String? {
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(Modifier.semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(11.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            WalletAvatar(item.from.address, 40)
+            WalletAvatar(item.from.address, 40, item.from.avatar)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text("$from challenged you", style = MaterialTheme.typography.titleMedium, color = Ink.ink,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -156,7 +156,7 @@ private fun verdict(challenge: Challenge, invite: SentInvite): Verdict {
 @Composable private fun SentRow(challenge: Challenge, invite: SentInvite, enabled: Boolean, open: () -> Unit) {
     val v = verdict(challenge, invite)
     SentLine(enabled, open) {
-        WalletAvatar(invite.address, 36)
+        WalletAvatar(invite.address, 36, invite.avatar)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(who(invite.displayName, invite.address), style = MaterialTheme.typography.titleSmall, color = Ink.ink,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)

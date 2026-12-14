@@ -39,62 +39,220 @@ internal fun kindLabel(mode: String, kind: String, challenge: Boolean = false) =
 }
 internal fun Match.label() = kindLabel(mode, kind, rival != null)
 
-internal data class BadgeInfo(val id: String, val title: String, val howTo: String)
+/** [group] sorts the profile's badge rows; [goal] is the short line under a locked badge (0.9.5). */
+internal data class BadgeInfo(val id: String, val title: String, val howTo: String, val group: String = "", val goal: String = "")
 
 /** Every badge, in the order the profile prints them. Their art is in BadgeArt. */
 internal val badgeCatalog = listOf(
-    BadgeInfo("first", "First duel", "Finish your first game."),
-    BadgeInfo("perfect", "Perfect 5", "Get all five right in one game."),
-    BadgeInfo("on_fire", "On fire", "Hit the ×2 combo: five right answers in a row."),
-    BadgeInfo("streak_3", "Streak 3", "Play the Daily Duel three days in a row."),
-    BadgeInfo("streak_7", "Streak 7", "Play the Daily Duel seven days in a row."),
-    BadgeInfo("podium", "Podium", "Finish a Daily Duel in the top three (with three or more players)."),
-    BadgeInfo("meme_lord", "Meme lord", "Get 20 meme-token duels right."),
-    BadgeInfo("quick_draw", "Quick draw", "Answer right in under two seconds."),
-    BadgeInfo("endless_10", "Endless 10", "Get ten in a row in Endless."),
-    BadgeInfo("rival", "Rival", "Win a challenge against a friend."),
-    BadgeInfo("genesis", "Seeker Genesis", "Hold the Seeker Genesis Token in this wallet."),
+    // In profile order: grouped, easiest first within each group.
+    BadgeInfo("streak_3", "Streak 3", "Play the Daily Duel three days in a row.", "Daily", "3 days running"),
+    BadgeInfo("streak_7", "Streak 7", "Play the Daily Duel seven days in a row.", "Daily", "7 days running"),
+    BadgeInfo("top_ten", "Top 10", "Finish a Daily Duel in the top ten (with ten or more players).", "Daily", "Daily top ten"),
+    BadgeInfo("podium", "Podium", "Finish a Daily Duel in the top three (with three or more players).", "Daily", "Daily top three"),
+    BadgeInfo("photo_finish", "Photo finish", "Get the fifth round right: the closest pair of the game.", "Skill", "Win round five"),
+    BadgeInfo("hat_trick", "Hat trick", "Get three right in a row.", "Skill", "3 in a row"),
+    BadgeInfo("on_target", "On target", "Get four of five right in one game.", "Skill", "4 of 5 right"),
+    BadgeInfo("quick_draw", "Quick draw", "Answer right in under two seconds.", "Skill", "Right in 2 s"),
+    BadgeInfo("on_fire", "On fire", "Hit the ×2 combo: five right answers in a row.", "Skill", "5 in a row"),
+    BadgeInfo("perfect", "Perfect 5", "Get all five right in one game.", "Skill", "5 of 5 right"),
+    BadgeInfo("first", "First duel", "Finish your first game.", "Games", "1 game"),
+    BadgeInfo("regular", "Regular", "Finish five games.", "Games", "5 games"),
+    BadgeInfo("club_1k", "1K club", "Score 1,000 points in all.", "Games", "1,000 points"),
+    BadgeInfo("veteran", "Veteran", "Finish 25 games.", "Games", "25 games"),
+    BadgeInfo("club_10k", "10K club", "Score 10,000 points in all.", "Games", "10,000 points"),
+    BadgeInfo("long_tail", "Long tail", "Get a duel right where neither token is in CoinGecko's top 100.", "Modes", "Two outside top 100"),
+    BadgeInfo("meme_fan", "Meme fan", "Finish a Meme only game.", "Modes", "Play Meme only"),
+    BadgeInfo("meme_lord", "Meme lord", "Get 20 meme-token duels right.", "Modes", "20 meme duels"),
+    BadgeInfo("endless_10", "Endless 10", "Get ten in a row in Endless.", "Modes", "10 in Endless"),
+    BadgeInfo("show_off", "Show-off", "Share a result or a challenge link.", "Friends", "Share a result"),
+    BadgeInfo("challenger", "Challenger", "Challenge a player by name.", "Friends", "Challenge someone"),
+    BadgeInfo("game_on", "Game on", "Play a challenge another player sent.", "Friends", "Take a challenge"),
+    BadgeInfo("rival", "Rival", "Win a challenge against another player.", "Friends", "Win a challenge"),
+    BadgeInfo("genesis", "Seeker Genesis", "Hold the Seeker Genesis Token in this wallet.", "Seeker", "Hold Genesis"),
 )
-private fun badge(id: String) = badgeCatalog.find { it.id == id }
+internal fun badge(id: String) = badgeCatalog.find { it.id == id }
+internal fun badgeTitle(id: String) = badge(id)?.title ?: id
+private val badgeGroups = listOf("Daily", "Skill", "Games", "Modes", "Friends", "Seeker")
 
-/** Leaderboard rows show three badges at most: Genesis, then the hardest to earn; First duel only when there is room. */
-private val boardOrder = listOf("genesis", "rival", "endless_10", "streak_7", "podium", "on_fire", "perfect", "meme_lord",
-    "streak_3", "quick_draw", "first")
+/**
+ * Leaderboard rows and the profile's showcase show three badges at most: Genesis, then the hardest to earn
+ * (roughly the rarest on the live board, 14 Dec); First duel only when there is room.
+ */
+private val boardOrder = listOf("genesis", "rival", "club_10k", "endless_10", "game_on", "veteran", "meme_lord", "challenger",
+    "streak_7", "streak_3", "podium", "regular", "show_off", "on_fire", "perfect", "top_ten", "meme_fan", "club_1k", "quick_draw",
+    "hat_trick", "on_target", "photo_finish", "long_tail", "first")
 internal fun boardBadges(held: List<String>): List<BadgeInfo> = boardOrder.filter { it in held }.take(3).mapNotNull(::badge)
 
 /** A badge small enough for a leaderboard row. */
 @Composable internal fun BadgeChip(info: BadgeInfo) = BadgeIcon(info, true, 24.dp)
 
-/** The profile's badge grid. Tap one to read how it is earned. */
-@Composable internal fun BadgesPanel(held: List<String>) {
+private val progressUnit = mapOf("regular" to "games", "veteran" to "games", "club_1k" to "points", "club_10k" to "points",
+    "hat_trick" to "in a row", "on_fire" to "in a row", "streak_3" to "days", "streak_7" to "days", "meme_lord" to "meme duels",
+    "endless_10" to "in Endless")
+/** The easier counted badges come first when two are equally close. */
+private val nextOrder = listOf("regular", "hat_trick", "club_1k", "streak_3", "on_fire", "meme_lord", "streak_7", "veteran",
+    "endless_10", "club_10k")
+internal fun count(n: Int) = "%,d".format(java.util.Locale.US, n)
+internal fun progressText(id: String, p: Pair<Int, Int>) = "${count(p.first)}/${count(p.second)} ${progressUnit[id] ?: ""}".trim()
+
+/** The counted badge the player is closest to: "Next: Regular · 3/5 games". */
+internal fun nextBadge(player: Player): Pair<BadgeInfo, Pair<Int, Int>>? = player.progress
+    .filter { (id, p) -> id !in player.badges && p.second > 0 && id in nextOrder }
+    .maxWithOrNull(compareBy<Map.Entry<String, Pair<Int, Int>>> { it.value.first.toDouble() / it.value.second }
+        .thenByDescending { nextOrder.indexOf(it.key) })
+    ?.let { (id, p) -> badge(id)?.let { it to p } }
+
+@Composable private fun ProgressTrack(fraction: Float, modifier: Modifier = Modifier, height: Int = 5) {
+    Box(modifier.height(height.dp).clip(RoundedCornerShape(height.dp)).background(Ink.paperShade)) {
+        Box(Modifier.fillMaxHeight().fillMaxWidth(fraction.coerceIn(0f, 1f)).clip(RoundedCornerShape(height.dp)).background(Ink.ink))
+    }
+}
+
+/**
+ * The profile's badges (0.9.5): grouped rows of four, each pin with its name and, under a locked one, how far
+ * along you are or what it takes; under an earned one, how many players have it. A tap opens the badge card.
+ */
+@Composable internal fun BadgesPanel(player: Player) {
+    val held = player.badges
     var selected by remember { mutableStateOf<String?>(null) }
+    selected?.let { id -> badge(id)?.let { BadgeSheet(it, player) { selected = null } } }
     PaperPanel {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Badges", style = MaterialTheme.typography.titleLarge, color = Ink.ink, modifier = Modifier.weight(1f))
-            Text("${held.size}/${badgeCatalog.size}", style = cardStyle.copy(fontSize = 22.sp), color = Ink.ink)
+            Text("${held.count { id -> badgeCatalog.any { it.id == id } }}/${badgeCatalog.size}", style = cardStyle.copy(fontSize = 22.sp), color = Ink.ink)
         }
-        badgeCatalog.chunked(4).forEach { row ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                row.forEach { info ->
-                    val earned = info.id in held
-                    Column(Modifier.weight(1f).clip(RoundedCornerShape(10.dp))
-                        .background(if (selected == info.id) Ink.paperShade else Color.Transparent)
-                        .clickable(role = Role.Button) { selected = info.id.takeUnless { it == selected } }
-                        .padding(vertical = 6.dp)
-                        .clearAndSetSemantics { contentDescription = info.title + (if (earned) ", earned. " else ", locked. ") + info.howTo },
-                        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        BadgeIcon(info, earned, 56.dp)
-                        Text(info.title, style = MaterialTheme.typography.labelSmall, color = if (earned) Ink.ink else Ink.inkSoft,
-                            textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    }
+        nextBadge(player)?.let { (info, p) ->
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Ink.paperShade)
+                .clickable(role = Role.Button, onClickLabel = "Open ${info.title}") { selected = info.id }.padding(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                BadgeIcon(info, false, 34.dp)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text("Next: ${info.title} · ${progressText(info.id, p)}", style = MaterialTheme.typography.titleSmall, color = Ink.ink,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    ProgressTrack(p.first.toFloat() / p.second, Modifier.fillMaxWidth())
                 }
-                repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
-        val info = selected?.let(::badge)
-        Text(info?.let { it.title + (if (it.id in held) " · earned. " else ": ") + it.howTo } ?: "Tap a badge to see how to earn it.",
-            style = MaterialTheme.typography.bodySmall, color = Ink.inkSoft,
-            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+        badgeGroups.forEach { group ->
+            val infos = badgeCatalog.filter { it.group == group }
+            Text(group, style = MaterialTheme.typography.titleSmall, color = Ink.inkSoft, modifier = Modifier.padding(top = 4.dp))
+            infos.chunked(4).forEach { row ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    row.forEach { info -> BadgeCell(info, player, Modifier.weight(1f)) { selected = info.id } }
+                    repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+        }
+    }
+}
+
+@Composable private fun BadgeCell(info: BadgeInfo, player: Player, modifier: Modifier, open: () -> Unit) {
+    val earned = info.id in player.badges
+    val progress = player.progress[info.id]?.takeIf { !earned }
+    val rarity = player.rarity[info.id]
+    val caption = when {
+        earned && rarity != null -> "$rarity% have it"
+        earned -> "Earned"
+        progress != null -> "${count(progress.first)}/${count(progress.second)}"
+        else -> info.goal
+    }
+    Column(modifier.clip(RoundedCornerShape(10.dp)).clickable(role = Role.Button, onClickLabel = "Open ${info.title}", onClick = open)
+        .padding(vertical = 6.dp, horizontal = 2.dp)
+        .clearAndSetSemantics { contentDescription = info.title + (if (earned) ", earned. " else ", locked. ") + info.howTo +
+            (progress?.let { " " + progressText(info.id, it) + "." } ?: "") },
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        BadgeIcon(info, earned, 54.dp)
+        Text(info.title, style = MaterialTheme.typography.labelMedium.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold),
+            color = if (earned) Ink.ink else Ink.inkSoft, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        if (progress != null) ProgressTrack(progress.first.toFloat() / progress.second, Modifier.width(46.dp), 4)
+        Text(caption, style = MaterialTheme.typography.labelSmall, color = Ink.inkSoft, textAlign = TextAlign.Center,
+            maxLines = 2, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** The emblem a badge unlocks for the coin avatar, if any. */
+private fun emblemFor(badgeId: String) = AvatarArt.earned.entries.firstOrNull { it.value == badgeId }?.key
+
+/** One badge up close: the pin, what it takes, how far along you are and how many players have it. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable internal fun BadgeSheet(info: BadgeInfo, player: Player, close: () -> Unit) {
+    val earned = info.id in player.badges
+    ModalBottomSheet(onDismissRequest = close, containerColor = Ink.paper, contentColor = Ink.ink) {
+        Column(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 28.dp),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            BadgeIcon(info, true, 120.dp, Modifier.alpha(if (earned) 1f else .38f))
+            Text(info.title, style = cardStyle.copy(fontSize = 32.sp, lineHeight = 34.sp), color = Ink.ink, textAlign = TextAlign.Center)
+            if (earned) Tag("Earned") else Tag("Locked", Ink.paperShade, Ink.inkSoft)
+            Text(info.howTo, style = MaterialTheme.typography.bodyLarge, color = Ink.ink, textAlign = TextAlign.Center)
+            player.progress[info.id]?.takeIf { !earned }?.let { p ->
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ProgressTrack(p.first.toFloat() / p.second, Modifier.fillMaxWidth(), 8)
+                    Text(progressText(info.id, p), style = MaterialTheme.typography.titleSmall, color = Ink.ink)
+                }
+            }
+            player.rarity[info.id]?.let {
+                Text(if (it >= 100) "Every player has it" else "Held by $it% of players", style = MaterialTheme.typography.bodyMedium, color = Ink.inkSoft)
+            }
+            emblemFor(info.id)?.let { emblem ->
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Ink.paperShade).padding(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    CoinPreview(emblem, AvatarArt.resolve(player.address, player.avatar).second, 40)
+                    Text(if (earned) "Unlocked a coin for your profile: the ${emblem}." else "Unlocks a coin for your profile: the ${emblem}.",
+                        style = MaterialTheme.typography.bodySmall, color = Ink.ink)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Home, once: badges the player holds that this phone hasn't shown yet. On the first run of 0.9.5 that is
+ * the thirteen newer ones earned from past games; later, ones that came without a result screen (a share,
+ * a challenge sent). Badges already celebrated on a result are left out.
+ */
+@Composable internal fun BadgeNewsPanel(controller: GameSession, player: Player, open: () -> Unit) {
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("cap_duel_badges", android.content.Context.MODE_PRIVATE) }
+    val key = "seen_" + player.address
+    var news by remember(player.address) { mutableStateOf<List<String>>(emptyList()) }
+    LaunchedEffect(player.address, player.badges) {
+        val seen = prefs.getStringSet(key, null)
+        val first = setOf("first", "perfect", "on_fire", "streak_3", "streak_7", "podium", "meme_lord", "quick_draw", "endless_10", "rival", "genesis")
+        val fresh = player.badges.filter { it !in (seen ?: first) && it !in controller.celebrated && badge(it) != null }
+        if (fresh.isNotEmpty()) news = (news + fresh).distinct()
+        prefs.edit().putStringSet(key, player.badges.toSet() + (seen ?: emptySet())).apply()
+    }
+    val infos = news.mapNotNull(::badge)
+    if (infos.isEmpty()) return
+    PaperPanel(Modifier.semantics { liveRegion = LiveRegionMode.Polite }, edge = Ink.signal) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Tag(if (infos.size == 1) "New badge" else "${infos.size} new badges")
+            Spacer(Modifier.weight(1f))
+            ChipAction("Dismiss", CapGlyph.Close, onPaper = true, compact = true) { news = emptyList() }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            infos.take(5).forEach { BadgeIcon(it, true, 48.dp) }
+            if (infos.size > 5) Text("+${infos.size - 5}", style = cardStyle.copy(fontSize = 22.sp), color = Ink.ink,
+                modifier = Modifier.align(Alignment.CenterVertically))
+        }
+        Text(infos.joinToString(" · ") { it.title }, style = MaterialTheme.typography.bodySmall, color = Ink.inkSoft)
+        SecondaryAction("See your badges", onPaper = true) { news = emptyList(); open() }
+    }
+}
+
+/** Under a result that earned nothing new: the closest counted badge. */
+@Composable internal fun NextBadgeLine(player: Player?) {
+    val (info, p) = player?.let(::nextBadge) ?: return
+    Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) { }, horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        BadgeIcon(info, false, 30.dp)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("Next badge: ${info.title} · ${progressText(info.id, p)}", style = MaterialTheme.typography.bodySmall, color = Ink.onMatSoft)
+            Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(4.dp)).background(Ink.matLine)) {
+                Box(Modifier.fillMaxHeight().fillMaxWidth((p.first.toFloat() / p.second).coerceIn(0f, 1f)).clip(RoundedCornerShape(4.dp))
+                    .background(Ink.signal))
+            }
+        }
     }
 }
 

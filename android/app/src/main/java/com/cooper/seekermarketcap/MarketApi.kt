@@ -24,13 +24,21 @@ internal data class Pick(
     val multiplier: Double = 1.0,
 )
 internal data class Standing(val address: String, val rank: Int?, val points: Int, val games: Int, val displayName: String?, val genesis: Boolean = false,
-    val badges: List<String> = emptyList(), val correct: Int = 0)
+    val badges: List<String> = emptyList(), val correct: Int = 0, val avatar: String? = null)
 internal data class Player(
     val address: String, val streak: Int, val best: Int, val games: Int, val accuracy: Double?, val perfect: Int,
     val displayName: String?, val points: Int = 0, val genesis: Boolean = false,
     val bestEndless: Int? = null, val badges: List<String> = emptyList(),
     /** Own profile only: the player shows a nickname (or the wallet) instead of their verified .skr. */
     val skrHidden: Boolean = false,
+    /** 0.9.5: [have, need] towards each counted badge not held yet. */
+    val progress: Map<String, Pair<Int, Int>> = emptyMap(),
+    /** The last seven UTC days, oldest first: a Daily Duel finished that day or not. */
+    val week: List<Boolean> = emptyList(),
+    /** Whole percent of players holding each badge. */
+    val rarity: Map<String, Int> = emptyMap(),
+    /** The picked coin, "emblem:plate", or null for the wallet's own. */
+    val avatar: String? = null,
 )
 /** The sender of the challenge being played, and the score to beat. */
 internal data class Rival(val code: String, val address: String, val displayName: String?, val score: Int, val points: Int)
@@ -46,11 +54,11 @@ internal data class IncomingChallenge(val code: String, val kind: String, val fr
  */
 internal data class SentInvite(val address: String, val displayName: String?, val status: String, val score: Int?, val points: Int?,
     /** Not sent to them by name: they opened your link and played it. */
-    val viaLink: Boolean = false)
+    val viaLink: Boolean = false, val avatar: String? = null)
 /** A friend's finished try of one of your challenges. */
 internal data class ChallengeResult(val code: String, val friend: ChallengePlay, val finishedAt: String, val ownPoints: Int, val beat: Boolean)
 internal data class Inbox(val incoming: List<IncomingChallenge>, val results: List<ChallengeResult>)
-internal data class ChallengePlay(val address: String, val displayName: String?, val score: Int, val points: Int)
+internal data class ChallengePlay(val address: String, val displayName: String?, val score: Int, val points: Int, val avatar: String? = null)
 /** One challenge link: who sent it, the score to beat, your own try and every friend's result. */
 internal data class Challenge(
     val code: String, val url: String, val kind: String, val expired: Boolean, val own: Boolean,
@@ -126,12 +134,17 @@ private fun JSONObject.pairing() = Pairing(getJSONObject("left").coin(), getJSON
 private fun JSONObject.displayName(): String? = if (isNull("displayName")) null else getString("displayName")
 private fun JSONObject.flag(key: String) = when (val value = opt(key)) { is Boolean -> value; is Number -> value.toInt() == 1; else -> false }
 private fun JSONObject.standing() = Standing(getString("address"), optionalInt("rank"), getInt("points"), getInt("games"), displayName(), flag("genesis"),
-    strings("badges") ?: emptyList(), optionalInt("correct") ?: 0)
+    strings("badges") ?: emptyList(), optionalInt("correct") ?: 0, optionalString("avatar"))
 private fun JSONObject.player() = Player(getString("address"), getInt("currentStreak"), getInt("bestStreak"),
     getInt("games"), optionalDouble("accuracy"), getInt("perfectGames"), displayName(),
-    optionalInt("points") ?: 0, flag("genesis"), optionalInt("bestEndless"), strings("badges") ?: emptyList(), flag("skrHidden"))
+    optionalInt("points") ?: 0, flag("genesis"), optionalInt("bestEndless"), strings("badges") ?: emptyList(), flag("skrHidden"),
+    optJSONObject("progress")?.let { p -> p.keys().asSequence().mapNotNull { k -> p.optJSONArray(k)?.takeIf { it.length() == 2 }
+        ?.let { k to (it.getInt(0) to it.getInt(1)) } }.toMap() } ?: emptyMap(),
+    optJSONArray("week")?.let { w -> List(w.length()) { w.optBoolean(it) } } ?: emptyList(),
+    optJSONObject("rarity")?.let { r -> r.keys().asSequence().associateWith { r.getInt(it) } } ?: emptyMap(),
+    optionalString("avatar"))
 private fun JSONObject.strings(key: String): List<String>? = optJSONArray(key)?.let { a -> List(a.length()) { a.getString(it) } }
-private fun JSONObject.play() = ChallengePlay(getString("address"), displayName(), getInt("score"), getInt("points"))
+private fun JSONObject.play() = ChallengePlay(getString("address"), displayName(), getInt("score"), getInt("points"), optionalString("avatar"))
 private fun JSONObject.rival(): Rival? = optJSONObject("challenge")?.let { c ->
     c.optJSONObject("rival")?.let { r -> Rival(c.getString("code"), r.getString("address"), r.displayName(), r.getInt("score"), r.getInt("points")) }
 }
@@ -173,6 +186,8 @@ internal class MarketApi(private val session: String) {
             connection.instanceFollowRedirects = false
             connection.setRequestProperty("Accept", "application/json")
             connection.setRequestProperty(BuildConfig.SESSION_HEADER, "Bearer " + session)
+            // 0.9.5: tells the server this app knows the 24 badges (older apps get the first eleven).
+            connection.setRequestProperty("x-cap-duel-client", BuildConfig.VERSION_CODE.toString())
             if (body != null) {
                 connection.requestMethod = "POST"
                 connection.doOutput = true
@@ -238,7 +253,8 @@ internal class MarketApi(private val session: String) {
             ChallengePlay("", null, it.getInt("score"), it.getInt("points")), null, false,
             it.optJSONArray("plays")?.objects()?.map { p -> p.play() } ?: emptyList(),
             it.optJSONArray("invites")?.objects()?.map { i ->
-                SentInvite(i.getString("address"), i.displayName(), i.optString("status", "waiting"), i.optionalInt("score"), i.optionalInt("points"))
+                SentInvite(i.getString("address"), i.displayName(), i.optString("status", "waiting"), i.optionalInt("score"), i.optionalInt("points"),
+                    avatar = i.optionalString("avatar"))
             } ?: emptyList(), it.optionalString("expiresAt"))
     }
     /** "Decline" on a challenge a friend sent you by name (0.9.4). */
@@ -255,6 +271,9 @@ internal class MarketApi(private val session: String) {
     }
     suspend fun setDisplayName(value: String) = request("/me/name", JSONObject().put("displayName", value)).player()
     suspend fun profile(address: String) = request("/profiles/" + address).player()
+    /** 0.9.5: picks the coin avatar; a null emblem goes back to the wallet's own. Returns the own profile. */
+    suspend fun setAvatar(emblem: String?, plate: String?) = request("/me/avatar",
+        JSONObject().put("emblem", emblem ?: JSONObject.NULL).apply { if (plate != null) put("plate", plate) }).player()
     suspend fun history(address: String, offset: Int): HistoryPage {
         val json = request("/profiles/" + address + "/games?offset=" + offset + "&limit=20")
         val entries = json.getJSONArray("games").objects().map {
