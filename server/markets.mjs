@@ -200,13 +200,14 @@ export const snapshotKey = time => dayOf(time) + '/pool-v2';
 
 const finiteOrNull = value => Number.isFinite(value) ? value : null;
 
-export function normalizeSnapshotCoins(lists, excludedIds = []) {
-  const excluded = new Set(excludedIds);
+/** onlyIds, when given, keeps the pool to those tokens (see fetchSnapshotCoins). */
+export function normalizeSnapshotCoins(lists, excludedIds = [], onlyIds = null) {
+  const excluded = new Set(excludedIds), only = onlyIds && new Set(onlyIds);
   const coinsById = new Map();
   for (const {rows, solana} of lists) {
     for (const c of rows) {
       if (!c || !Number.isSafeInteger(c.market_cap) || c.market_cap <= 0 || typeof c.id !== 'string' || !c.id ||
-          typeof c.name !== 'string' || typeof c.symbol !== 'string' || excluded.has(c.id) ||
+          typeof c.name !== 'string' || typeof c.symbol !== 'string' || excluded.has(c.id) || (only && !only.has(c.id)) ||
           mirrorName.test(c.name) || mirrorSymbol.test(c.symbol)) continue;
       const known = coinsById.get(c.id);
       if (known) { if (solana) known.sol = true; continue; }
@@ -236,40 +237,88 @@ function marketsLoader({demoKey,proKey,fetchImpl=fetch}, path = 'coins/markets')
   };
 }
 
-/** Fetches the hint lists. A list that fails is skipped, so hints never block a snapshot. */
+// A category CoinGecko no longer has answers 404: there is nothing in it, and asking again will not help.
+const gone = error => error.message === 'CoinGecko HTTP 404';
+
+/**
+ * Fetches the hint lists. A list that fails is skipped, so hints never block a snapshot.
+ * Returns {hints, loaded, total}: the hints are complete only when loaded equals total. Until 0.9.6 any
+ * answer counted as done, so a day whose Meme list failed had no Meme only mode at all.
+ */
 export async function fetchHints(options) {
   const loadMarkets = marketsLoader(options);
-  const load = async ([category]) => {
-    try { return await loadMarkets({category, order:'market_cap_desc', per_page:'250', page:'1'}); }
-    catch { return null; }
-  };
-  const loadPlatforms = marketsLoader(options, 'asset_platforms');
+  const soft = promise => promise.catch(error => gone(error) ? [] : null);
+  const load = ([category]) => soft(loadMarkets({category, order:'market_cap_desc', per_page:'250', page:'1'}));
   const [chains, tags, platforms] = await Promise.all([Promise.all(chainLists.map(load)), Promise.all(tagLists.map(load)),
-    loadPlatforms({}).catch(() => [])]);
-  return hintsFrom(chains, tags, platforms.map(p => p?.native_coin_id));
+    soft(marketsLoader(options, 'asset_platforms')({}))]);
+  const lists = [...chains, ...tags, platforms];
+  return {hints:hintsFrom(chains, tags, (platforms ?? []).map(p => p?.native_coin_id)),
+    loaded:lists.filter(Boolean).length, total:lists.length};
 }
 
+/**
+ * Fetches the day's pool. The global top list is needed; the other lists may fail unless options.strict:
+ * - a Solana list that fails leaves a smaller pool for the day;
+ * - when a list of mirror assets (stablecoins, wrapped tokens…) fails, a token new to the pool cannot be
+ *   vetted, so the pool keeps to the tokens of the last snapshot (options.previousIds, an async function).
+ * Until 0.9.6 one failed request of the fifteen left the game without a market for every mode.
+ */
 export async function fetchSnapshotCoins(options) {
   const loadMarkets = marketsLoader(options);
+  // null: failed for now; []: the category is gone.
+  const soft = promise => promise.catch(error => {
+    if (gone(error)) return [];
+    if (options.strict) throw error;
+    return null;
+  });
   const [pools, excluded] = await Promise.all([
-    Promise.all(poolLists.map(async list => ({rows:await loadMarkets(list.params), solana:list.solana}))),
+    Promise.all(poolLists.map(async (list, i) =>
+      ({rows:await (i ? soft(loadMarkets(list.params)) : loadMarkets(list.params)), solana:list.solana}))),
     Promise.all(excludedCategories.map(category =>
-      loadMarkets({category, order:'market_cap_desc', per_page:'250', page:'1'}))),
+      soft(loadMarkets({category, order:'market_cap_desc', per_page:'250', page:'1'})))),
   ]);
   if (!pools[0].rows.length) throw new Error('CoinGecko returned an empty top list');
-  return normalizeSnapshotCoins(pools, excluded.flat().map(c => c?.id));
+  const lost = [pools.filter(p => !p.rows).length, excluded.filter(rows => !rows).length];
+  let only = null;
+  if (lost[1]) {
+    only = await options.previousIds?.();
+    if (!only?.length) throw new Error('CoinGecko exclusion lists unavailable');
+  }
+  if (lost[0] || lost[1]) console.warn(`CoinGecko snapshot is partial: ${lost[0]} pool and ${lost[1]} exclusion lists failed`);
+  return normalizeSnapshotCoins(pools.filter(p => p.rows), excluded.filter(Boolean).flat().map(c => c?.id), only);
 }
+
+// Until this long after UTC midnight a snapshot must be whole (see fetchSnapshotCoins): a retry a minute and a
+// half later usually gets every list, and a partial pool would stay for the whole day.
+export const STRICT_SNAPSHOT_MS = 10 * 60_000;
+export const strictSnapshot = now => Date.parse(now) - Date.parse(dayOf(now)) < STRICT_SNAPSHOT_MS;
+// The UTC days between the last snapshot and this one had no market, so no Daily Duel: they are recorded in
+// void_days and do not break a streak (see dailyDaysSql in game.mjs). At most two months back.
+export function daysWithout(previousDay, day) {
+  const days = [], end = Date.parse(day.slice(0,10));
+  if (!previousDay) return days;
+  for (let t = Date.parse(previousDay.slice(0,10)) + 86_400_000; t < end && days.length < 62; t += 86_400_000) {
+    days.push(new Date(t).toISOString().slice(0,10));
+  }
+  return days;
+}
+// Free play, Meme only and Endless do not need today's market. A snapshot will do for a mode when it can deal it.
+export const dealsMode = (row, kind) => kind !== 'meme' || memePool(JSON.parse(row.coins)).length >= 10;
 
 export function marketData(db, {demoKey,proKey,clock,fetchImpl=fetch}) {
   let inflight = null;
   let lastFailure = 0;
   const row = day => db.prepare('SELECT * FROM snapshots WHERE day=?').get(day);
+  const before = day => db.prepare('SELECT day, coins FROM snapshots WHERE day<? ORDER BY day DESC LIMIT 1').get(day);
   async function refresh() {
     const options = {demoKey,proKey,fetchImpl};
-    const [found, hints] = await Promise.all([fetchSnapshotCoins(options), fetchHints(options)]);
+    const started = clock();
+    const [found, {hints}] = await Promise.all([fetchSnapshotCoins({...options, strict:strictSnapshot(started),
+      previousIds:async () => JSON.parse(before(snapshotKey(started))?.coins ?? '[]').map(c => c.id)}), fetchHints(options)]);
     const coins = withHints(found, hints);
     const now = clock();
     const key = snapshotKey(now);
+    for (const day of daysWithout(before(key)?.day, key)) db.prepare('INSERT OR IGNORE INTO void_days(day) VALUES(?)').run(day);
     db.prepare('INSERT OR IGNORE INTO snapshots (day, taken, coins) VALUES(?,?,?)').run(key, now, JSON.stringify(coins));
     return row(key);
   }
@@ -285,5 +334,17 @@ export function marketData(db, {demoKey,proKey,clock,fetchImpl=fetch}) {
     }).finally(() => { inflight=null; });
     return inflight;
   }
-  return {ensure};
+  /** Today's snapshot, or when the market cannot be read the latest one that deals this mode (not for the Daily Duel). */
+  async function playable(kind) {
+    try {
+      const today = await ensure();
+      if (dealsMode(today, kind)) return today;
+    } catch (error) {
+      if (error.code !== 'market_updating') throw error;
+    }
+    const found = db.prepare('SELECT * FROM snapshots ORDER BY day DESC LIMIT 3').all().find(r => dealsMode(r, kind));
+    if (!found) throw unavailable();
+    return found;
+  }
+  return {ensure, playable};
 }

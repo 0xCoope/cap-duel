@@ -3,7 +3,7 @@ import {OG_JPG} from './og.mjs';
 import {ApiError, pagination} from '../../server/util.mjs';
 import {authenticate, session, newChallenge, visit, logout, updateName, refreshNames, refreshGenesis} from './identity.mjs';
 import {home, getGame, startGame, nextQuestion, answerGame, review, profile, ownProfile, leaderboard, history} from './game.mjs';
-import {enrichSnapshot, marketSource} from './markets.mjs';
+import {keepMarket, marketSource} from './markets.mjs';
 import {cutover} from './cutover.mjs';
 import {challengePage, challengeView, createChallenge, declineChallenge, friendFor, inbox, inviteFriend, myChallenges} from './challenges.mjs';
 import {readBody} from './request.mjs';
@@ -101,7 +101,7 @@ async function api(request, env, ctx, url, db) {
       const body = await jsonBody(request);
       const at = clock();
       await visit(db,address,at);
-      if (parts.length === 2) return startGame(db,marketSource(db,env,clock),address,body.requestId,clock,body.mode,body.kind,body.challenge);
+      if (parts.length === 2) return startGame(db,marketSource(db,env,clock,fetch,work => ctx.waitUntil(work)),address,body.requestId,clock,body.mode,body.kind,body.challenge);
       if (parts.length === 4 && action === 'challenge') {
         // {to:"name.skr"} or {toAddress} sends it to a friend; an empty body only makes the link.
         if (body.to != null || body.toAddress != null) return inviteFriend(db,id,address,body,at,originOf(env,url),env.SOLANA_RPC_URL);
@@ -171,12 +171,12 @@ export default {
     }
   },
   // Cron Trigger: take the UTC day's CoinGecko snapshot before the first game asks for it.
-  // The second cron (every 15 minutes) adds the card hints to that snapshot once, retrying until it has them.
+  // The second cron (every 15 minutes) takes it if it is still missing and finishes its card hints (keepMarket).
   async scheduled(event,env,ctx) {
     if (event.cron === HINTS_CRON) {
-      ctx.waitUntil(enrichSnapshot(primary(env.DB),env,clock)
-        .then(({day, added}) => { if (added) console.log('Card hints added for',day); })
-        .catch(error => console.warn('Card hints failed:',error.message)));
+      ctx.waitUntil(keepMarket(primary(env.DB),env,clock)
+        .then(({day, added, taken}) => { if (added || taken) console.log(taken ? 'CoinGecko snapshot taken for' : 'Card hints added for',day); })
+        .catch(error => console.warn('Market upkeep failed:',error.code ?? error.message)));
       return;
     }
     ctx.waitUntil(marketSource(primary(env.DB),env,clock).ensure()

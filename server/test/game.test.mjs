@@ -186,9 +186,13 @@ test('day-boundary snapshot, weekly scoring, visits without a streak, data outag
   assert.equal(w.own.rank,null);
   assert.equal(w.rows.length,1);
   assert.equal((await s.request('/games/'+finishedBefore.id+'/review',a.token)).score,2);
-  const noMarket=await s.request('/games',a.token,{requestId:'new-day'},'POST',503);
+  // No market on the new day: the Daily Duel waits for it, a free game is dealt from the last snapshot.
+  const noMarket=await s.request('/games',a.token,{requestId:'new-day',mode:'daily'},'POST',503);
   assert.equal(noMarket.error.code,'market_updating');
   assert.equal((await s.request('/profiles/'+a.address+'/games',a.token)).total,1);
+  const onLast=await s.request('/games',a.token,{requestId:'new-day-free'},'POST');
+  assert.equal(onLast.snapshotAt.slice(0,10),'2026-12-06');
+  assert.equal(onLast.status,'active');
   s.at('2026-12-09T08:00:00.000Z');
   assert.equal((await s.request('/profiles/'+a.address,b.token)).currentStreak,0);
   const reopened=await s.request('/visit',a.token,{});

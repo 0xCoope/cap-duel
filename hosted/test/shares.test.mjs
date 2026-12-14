@@ -6,15 +6,24 @@ import test from 'node:test';
 import { openDB } from '../../server/database.mjs';
 import { visit } from '../../server/auth.mjs';
 import * as hosted from '../worker/game.mjs';
-import { cardImage, dailyNumber, sharePage, shareGame, CARD_MAX_BYTES } from '../worker/shares.mjs';
+import { cardImage, dailyNumber, jpegSize, sharePage, shareGame, CARD_MAX_BYTES, CARD_REPLACE_MS, CARDS_KEPT } from '../worker/shares.mjs';
 import { challengePage } from '../worker/challenges.mjs';
 import { landingPage } from '../worker/site.mjs';
 import { OG_JPG } from '../worker/og.mjs';
 import { d1 } from './d1-fixture.mjs';
 
 const origin = 'https://cap-duel.example';
-// A fake JPEG: the right magic bytes and a plausible size are all the server checks.
-const jpeg = (size = 4000) => { const b = new Uint8Array(size); b.set([0xFF,0xD8,0xFF,0xE0]); return Buffer.from(b).toString('base64'); };
+// The start of a JPEG as Android writes it: the JFIF header, a quantization table, then the frame header with the
+// picture's size. The server reads no further. tint makes two pictures differ.
+const jpegBytes = (size = 4000, width = 1200, height = 630, tint = 0) => {
+  const b = new Uint8Array(size);
+  b.set([0xFF,0xD8, 0xFF,0xE0,0x00,0x10,0x4A,0x46,0x49,0x46,0x00,0x01,0x01,0x00,0x00,0x01,0x00,0x01,0x00,0x00,
+    0xFF,0xDB,0x00,0x43,0x00, ...new Array(64).fill(1),
+    0xFF,0xC0,0x00,0x11,0x08, height >> 8, height & 255, width >> 8, width & 255, 0x03,0x01,0x22,0x00,0x02,0x11,0x01,0x03,0x11,0x01]);
+  b[size - 1] = tint;
+  return b;
+};
+const jpeg = (...args) => Buffer.from(jpegBytes(...args)).toString('base64');
 
 function setup(t, start = '2026-12-13T10:00:00.000Z') {
   const sqlite = openDB(':memory:');
@@ -104,6 +113,64 @@ test('share is refused for unfinished games, other players\' games and anything 
   assert.equal(await code(shareGame(s.db, done.id, 'wallet-A', {card:Buffer.from('GIF89a'.repeat(400)).toString('base64')}, s.start, origin)), 'invalid_card');
   assert.equal(await code(shareGame(s.db, done.id, 'wallet-A', {card:jpeg(CARD_MAX_BYTES + 1)}, s.start, origin)), 'invalid_card');
   assert.equal(await code(shareGame(s.db, done.id, 'wallet-A', {card:'not base64!'}, s.start, origin)), 'invalid_card');
+  // Only the picture the app draws: a JPEG of exactly 1200x630, 200 KB at most.
+  assert.equal(CARD_MAX_BYTES, 200 * 1024);
+  const magicOnly = new Uint8Array(4000); magicOnly.set([0xFF,0xD8,0xFF,0xE0]);
+  for (const card of [Buffer.from(magicOnly).toString('base64'), jpeg(4000, 1200, 631), jpeg(4000, 1201, 630), jpeg(4000, 630, 1200), jpeg(4000, 4000, 2100), jpeg(900)]) {
+    assert.equal(await code(shareGame(s.db, done.id, 'wallet-A', {card}, s.start, origin)), 'invalid_card');
+  }
+  assert.equal(s.sqlite.prepare('SELECT COUNT(*) AS n FROM share_cards').get().n, 0);
+  assert.equal(await code(shareGame(s.db, done.id, 'wallet-A', {card:jpeg(CARD_MAX_BYTES)}, s.start, origin)), null);
+});
+
+test('the size of a JPEG is read from its frame header', () => {
+  assert.deepEqual(jpegSize(jpegBytes()), {width:1200, height:630});
+  assert.deepEqual(jpegSize(jpegBytes(4000, 640, 480)), {width:640, height:480});
+  // A progressive JPEG (SOF2), padding before a marker, and a table that only looks like a frame (DHT, C4).
+  const progressive = jpegBytes(); progressive[90] = 0xC2;
+  assert.deepEqual(jpegSize(progressive), {width:1200, height:630});
+  const table = new Uint8Array(400); table.set([0xFF,0xD8, 0xFF,0xC4,0x00,0x05,1,2,3, 0xFF,0xFF,0xFF,0xC0,0x00,0x0B,0x08,0x02,0x76,0x04,0xB0,0x01,0x01,0x11,0x00]);
+  assert.deepEqual(jpegSize(table), {width:1200, height:630});
+  for (const bad of [new Uint8Array(4000), Uint8Array.from([0xFF,0xD8,0xFF,0xE0]), Uint8Array.from([0x89,0x50,0x4E,0x47, ...new Array(100).fill(0)]),
+    Uint8Array.from([0xFF,0xD8, 0xFF,0xDA,0x00,0x08,1,2,3,4,5,6, 0xFF,0xC0,0x00,0x0B,0x08,0x02,0x76,0x04,0xB0,0x01,0x01,0x11,0x00])]) {
+    assert.equal(jpegSize(bad), null);
+  }
+});
+
+test('a share picture can be replaced for ten minutes, and a wallet keeps the pictures of its last 20 games', async t => {
+  const s = setup(t);
+  const game = await s.finish('wallet-A', 'daily', 'classic', [true, true, true, true, true]);
+  const at = ms => new Date(Date.parse(s.start) + ms).toISOString();
+  const link = await shareGame(s.db, game.id, 'wallet-A', {card:jpeg(4000, 1200, 630, 1)}, s.start, origin);
+  const tint = async () => (await cardImage(s.db, 's', link.code)).at(-1);
+  assert.equal(await tint(), 1);
+  // A second tap on Share nine minutes later sends the picture again: it replaces the first.
+  await shareGame(s.db, game.id, 'wallet-A', {card:jpeg(4000, 1200, 630, 2)}, at(CARD_REPLACE_MS - 1000), origin);
+  assert.equal(await tint(), 2);
+  // After ten minutes from the first picture (not from the last) the link keeps the preview it has; the share still answers.
+  const late = await shareGame(s.db, game.id, 'wallet-A', {card:jpeg(4000, 1200, 630, 3)}, at(CARD_REPLACE_MS + 1000), origin);
+  assert.equal(late.code, link.code);
+  assert.equal(await tint(), 2);
+  assert.equal(s.sqlite.prepare('SELECT created FROM share_cards WHERE game_id=?').get(game.id).created, s.start);
+
+  // 25 more finished games shared one a minute: the 20 newest pictures stay, another wallet's are not touched.
+  const other = await s.finish('wallet-B', 'daily', 'classic', [true, false, false, false, false]);
+  await shareGame(s.db, other.id, 'wallet-B', {card:jpeg()}, s.start, origin);
+  const games = [];
+  for (let i = 0; i < 25; i++) {
+    const id = 'old-' + String(i).padStart(2, '0');
+    s.sqlite.prepare(`INSERT INTO games (id,address,day,started,finished,position,phase,pairs,answers,score,mode,points,kind)
+      SELECT ?,address,day,started,finished,position,phase,pairs,answers,score,'free',points,'endless' FROM games WHERE id=?`).run(id, game.id);
+    await shareGame(s.db, id, 'wallet-A', {card:jpeg()}, at((20 + i) * 60_000), origin);
+    games.push(id);
+  }
+  const kept = s.sqlite.prepare("SELECT game_id FROM share_cards WHERE address='wallet-A' ORDER BY created").all().map(r => r.game_id);
+  assert.equal(kept.length, CARDS_KEPT);
+  assert.deepEqual(kept, games.slice(-CARDS_KEPT));
+  assert.equal(s.sqlite.prepare("SELECT COUNT(*) AS n FROM share_cards WHERE address='wallet-B'").get().n, 1);
+  // The first game's link is still there; it unfurls with the site's picture now.
+  assert.equal(await cardImage(s.db, 's', link.code), null);
+  assert.match((await sharePage(s.db, link.code, s.start, '0.9.6', origin)).html, /og\.jpg/);
 });
 
 test('unknown share codes get a 404 page that still unfurls with the site picture', async t => {

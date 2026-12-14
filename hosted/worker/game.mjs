@@ -1,6 +1,6 @@
 import { dayOf, nextOffset, ApiError } from '../../server/util.mjs';
 import { makePairs, seededRandom, snapshotKey, unavailable } from '../../server/markets.mjs';
-import { advance, answerMarks, dailyDaysSql, dailyGameSql, dailyPlayersSql, dailyLeaderSql, dailySummary, yesterdayKey, yesterdaySummary, dealFor, detailedAnswers, emptyStanding,
+import { advance, answerMarks, dailyDaysSql, dailyDaysFrom, dailyGameSql, dailyPlayersSql, dailyLeaderSql, dailySummary, yesterdayKey, yesterdaySummary, dealFor, detailedAnswers, emptyStanding,
   finishesGame, gameResponse, gameRules, judge, period, podiumSql, profileResponse, rivalSql, badgeChecks, badgeFactsFor, showcaseFrom, showcaseSql, statsSql,
   standingDue, boardSql, validChoice, validIndex, validKind, validMode,
   canReview, closeDailySql, closedDaily, dailyLocked, dailyOpen, finishedDailySql, freeLocked, openDaysFrom, staleDaily } from '../../server/game.mjs';
@@ -56,7 +56,7 @@ export async function profile(db, address, now) {
     factsSql ? db.prepare(factsSql[0]).bind(...factsSql.slice(1)).first() : null,
   ]);
   const response = profileResponse(address,named?.label ?? null,user,stats,now,
-    {dailyDays:days.results.map(r=>r.day), podium:!!podium, rival:!!rival, facts:facts ?? {}});
+    {...dailyDaysFrom(days.results), podium:!!podium, rival:!!rival, facts:facts ?? {}});
   const badges = JSON.stringify(response.badges);
   if (badges !== user.badges) await db.prepare('UPDATE profiles SET badges=? WHERE address=?').bind(badges,address).run();
   return response;
@@ -162,9 +162,10 @@ export async function startGame(db,markets,address,requestId,clock,requestedMode
   if (bound.results.length) return viewGame(db,bound.results[0],clock());
   if (code) return startChallenge(db,address,requestId,code,clock(),link,find);
 
-  const market = await markets.ensure();
+  // The Daily Duel needs today's market; the other modes play on the latest snapshot when today's cannot be read.
+  const market = await (mode!=='daily' && markets.playable ? markets.playable(kind) : markets.ensure());
   const now = clock();
-  if (dayOf(market.taken)!==dayOf(now)) throw unavailable();
+  if (mode==='daily' && dayOf(market.taken)!==dayOf(now)) throw unavailable();
   const coins = JSON.parse(market.coins);
   let pairs;
   if (mode==='daily') {

@@ -12,8 +12,33 @@ export const STORE_URL = 'solanadappstore://details?id=com.cooper.capduel';
 /** Opens the installed app; without it Chrome falls back to the page with the download links. */
 export const openAppIntent = origin =>
   `intent://open#Intent;scheme=capduel;package=com.cooper.capduel;S.browser_fallback_url=${encodeURIComponent(origin + '/')};end`;
-// The preview is a 1200x630 JPEG (about 60-150 KB); anything bigger or not a JPEG is refused.
-export const CARD_MAX_BYTES = 400 * 1024;
+// The preview is the 1200x630 JPEG the app draws (75-80 KB each so far); anything else is refused. Until 0.9.6
+// any file up to 400 KB that began like a JPEG was kept, with no limit per wallet, and could be swapped at any
+// time: a script could fill the database, or change the picture under a link already posted next to @0xC00per.
+export const CARD_MAX_BYTES = 200 * 1024, CARD_WIDTH = 1200, CARD_HEIGHT = 630;
+/** A wallet keeps the pictures of its last 20 shared games; older links unfurl with the site's own picture. */
+export const CARDS_KEPT = 20;
+/** A game's picture can be sent again (a second tap on Share) for ten minutes after the first one. */
+export const CARD_REPLACE_MS = 10 * 60_000;
+
+/** {width, height} from a JPEG's frame header, or null when the bytes are not a JPEG with one. */
+export function jpegSize(bytes) {
+  if (bytes[0] !== 0xFF || bytes[1] !== 0xD8) return null;
+  for (let i = 2; i + 8 < bytes.length;) {
+    if (bytes[i] !== 0xFF) return null;
+    const marker = bytes[i + 1];
+    if (marker === 0xFF) { i++; continue; }                                         // padding before a marker
+    if (marker === 0x01 || (marker >= 0xD0 && marker <= 0xD8)) { i += 2; continue; } // markers without a length
+    const length = bytes[i + 2] << 8 | bytes[i + 3];
+    // SOF0-SOF15 carry the size; C4, C8 and CC in that range are tables, not frames.
+    if (marker >= 0xC0 && marker <= 0xCF && marker !== 0xC4 && marker !== 0xC8 && marker !== 0xCC) {
+      return {height:bytes[i + 5] << 8 | bytes[i + 6], width:bytes[i + 7] << 8 | bytes[i + 8]};
+    }
+    if (length < 2 || marker === 0xDA || marker === 0xD9) return null;               // picture data before any frame
+    i += 2 + length;
+  }
+  return null;
+}
 
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const newCode = () => [...crypto.getRandomValues(new Uint8Array(6))].map(b => ALPHABET[b % ALPHABET.length]).join('');
@@ -27,9 +52,8 @@ function decodeCard(card) {
   let bytes;
   try { bytes = Uint8Array.from(atob(card), c => c.charCodeAt(0)); }
   catch { throw new ApiError(400, 'invalid_card', 'Invalid preview picture.'); }
-  if (bytes.length < 1000 || bytes.length > CARD_MAX_BYTES || bytes[0] !== 0xFF || bytes[1] !== 0xD8 || bytes[2] !== 0xFF) {
-    throw new ApiError(400, 'invalid_card', 'Invalid preview picture.');
-  }
+  const size = bytes.length >= 1000 && bytes.length <= CARD_MAX_BYTES ? jpegSize(bytes) : null;
+  if (size?.width !== CARD_WIDTH || size.height !== CARD_HEIGHT) throw new ApiError(400, 'invalid_card', 'Invalid preview picture.');
   return bytes;
 }
 
@@ -43,8 +67,14 @@ export async function shareGame(db, gameId, address, body, now, origin) {
   if (!game.finished) throw new ApiError(400, 'not_finished', 'Finish the game first.');
   const card = decodeCard(body?.card);
   if (card) {
-    await db.prepare(`INSERT INTO share_cards(game_id,address,image,created) VALUES(?,?,?,?)
-      ON CONFLICT(game_id) DO UPDATE SET image=excluded.image, created=excluded.created`).bind(gameId, address, card, now).run();
+    // created stays the time of the first picture, so the ten minutes do not start again with each one.
+    await db.batch([
+      db.prepare(`INSERT INTO share_cards(game_id,address,image,created) VALUES(?,?,?,?)
+        ON CONFLICT(game_id) DO UPDATE SET image=excluded.image WHERE share_cards.created>?`)
+        .bind(gameId, address, card, now, new Date(Date.parse(now) - CARD_REPLACE_MS).toISOString()),
+      db.prepare(`DELETE FROM share_cards WHERE address=?1 AND game_id NOT IN
+        (SELECT game_id FROM share_cards WHERE address=?1 ORDER BY created DESC, game_id LIMIT ${CARDS_KEPT})`).bind(address),
+    ]);
   }
   if (game.mode === 'free' && game.kind !== 'endless') {
     const link = await createChallenge(db, gameId, address, now, origin);

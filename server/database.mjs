@@ -186,11 +186,22 @@ BEGIN
 END;
 `;
 
+// Same steps as hosted/drizzle/0013_market_gaps.sql: days without a market, and card hints still missing a list.
+export const marketGapsSql = `
+CREATE TABLE void_days (day TEXT PRIMARY KEY) WITHOUT ROWID;
+CREATE TABLE hint_refresh (day TEXT PRIMARY KEY, tries INTEGER NOT NULL, loaded INTEGER NOT NULL, retry_after INTEGER NOT NULL) WITHOUT ROWID;
+`;
+
+// Same step as hosted/drizzle/0014_share_cards.sql: a wallet's share pictures in order.
+export const shareCardsSql = `
+CREATE INDEX share_cards_owner ON share_cards(address, created);
+`;
+
 function migrate(db) {
   const columns = () => new Set([...db.prepare('PRAGMA table_info(games)').all(), ...db.prepare('PRAGMA table_info(profiles)').all(),
     ...db.prepare('PRAGMA table_info(challenge_invites)').all()].map(column => column.name));
   const tables = () => new Set(db.prepare("SELECT name FROM sqlite_master WHERE type IN ('table','index')").all().map(row => row.name));
-  for (const [column, sql] of [['mode', upgradeSql], ['kind', stageTwoSql], ['challenge_invites', invitesSql], ['badges', badgesSql], ['seeker_id', seekerIdSql], ['game_shares', sharesSql], ['declined', declinedSql], ['avatar', avatarSql], ['daily_points', readBudgetSql], ['daily_rank', dailyRankSql], ['week_points', weekTotalsSql]]) {
+  for (const [column, sql] of [['mode', upgradeSql], ['kind', stageTwoSql], ['challenge_invites', invitesSql], ['badges', badgesSql], ['seeker_id', seekerIdSql], ['game_shares', sharesSql], ['declined', declinedSql], ['avatar', avatarSql], ['daily_points', readBudgetSql], ['daily_rank', dailyRankSql], ['week_points', weekTotalsSql], ['void_days', marketGapsSql], ['share_cards_owner', shareCardsSql]]) {
     if (columns().has(column) || tables().has(column)) continue;
     db.exec('BEGIN');
     try { db.exec(sql); db.exec('COMMIT'); }

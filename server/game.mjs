@@ -188,7 +188,19 @@ export const statsSql = `SELECT COUNT(*) FILTER(WHERE kind<>'endless') AS games,
 // 0.9.5 adds thirteen easier ones after the first eleven, so a saved list keeps its order.
 export const BADGES = ['first','perfect','on_fire','streak_3','streak_7','podium','meme_lord','quick_draw','endless_10','rival','genesis',
   'regular','veteran','club_1k','club_10k','hat_trick','on_target','photo_finish','long_tail','top_ten','meme_fan','show_off','challenger','game_on'];
-export const dailyDaysSql = "SELECT day FROM games WHERE address=? AND mode='daily' AND finished IS NOT NULL ORDER BY day";
+// A player's finished Daily Duels by day, and with them (void=1) the days on which no Daily Duel could be dealt
+// because the market had no snapshot: those days do not break a streak. One query, so a profile costs no more.
+export const dailyDaysSql = `SELECT day, 0 AS void FROM games WHERE address=? AND mode='daily' AND finished IS NOT NULL
+  UNION ALL SELECT day, 1 FROM void_days ORDER BY 1`;
+/** Splits dailyDaysSql rows into {dailyDays, voidDays}. */
+export const dailyDaysFrom = rows => ({dailyDays:rows.filter(r => !r.void).map(r => r.day), voidDays:rows.filter(r => r.void).map(r => r.day)});
+// Day b follows day a in a streak when a Daily Duel could not be played on any day between them.
+function follows(a, b, voids) {
+  const gap = daysBetween(a, b);
+  if (gap < 1 || gap - 1 > voids.size) return false;
+  for (let i = 1; i < gap; i++) if (!voids.has(new Date(Date.parse(a) + i * 86_400_000).toISOString().slice(0,10))) return false;
+  return true;
+}
 // A place among a day's best counts once the day is closed (binds: the wallet, then openDaysFrom), with at least
 // `size` players and one right answer. Until the final round of 2026 it was judged the moment a game finished,
 // so the first three to play held a podium whatever they scored, and the badge stays for good.
@@ -234,18 +246,19 @@ function savedBadges(user) {
   try { return new Set(JSON.parse(user.badges ?? '[]')); } catch { return new Set(); }
 }
 
-export function longestDailyRun(days) {
+export function longestDailyRun(days, voidDays = []) {
+  const voids = new Set(voidDays);
   let best = 0, run = 0, last = null;
   for (const day of days.map(d => d.slice(0,10))) {
-    run = last && daysBetween(last, day) === 1 ? run + 1 : 1;
+    run = last && follows(last, day, voids) ? run + 1 : 1;
     best = Math.max(best, run);
     last = day;
   }
   return best;
 }
 
-function earnedBadges(user, stats, {dailyDays = [], podium = false, rival = false, facts = {}} = {}) {
-  const streak = longestDailyRun(dailyDays);
+function earnedBadges(user, stats, {dailyDays = [], voidDays = [], podium = false, rival = false, facts = {}} = {}) {
+  const streak = longestDailyRun(dailyDays, voidDays);
   return {first:stats.games > 0 || stats.bestEndless !== null, perfect:stats.perfectGames > 0,
     on_fire:stats.bestCombo >= 5, streak_3:streak >= 3, streak_7:streak >= 7, podium:!!podium,
     meme_lord:stats.memeHits >= 20, quick_draw:stats.quick > 0, endless_10:(stats.bestEndless ?? 0) >= 10,
@@ -276,26 +289,27 @@ export function badgeProgress(held, stats, currentStreak) {
   return progress;
 }
 
-/** Days in a row with a finished Daily Duel, ending today or yesterday; 0 once a day is missed. */
-export function currentDailyRun(days, today) {
+/** Days in a row with a finished Daily Duel, ending today or yesterday; 0 once a day is missed. A day without a market (voidDays) is not a miss. */
+export function currentDailyRun(days, today, voidDays = []) {
+  const voids = new Set(voidDays);
   const list = [...new Set(days.map(d => d.slice(0,10)))].sort();
-  if (!list.length || daysBetween(list.at(-1), today) > 1) return 0;
+  if (!list.length || (list.at(-1) !== today && !follows(list.at(-1), today, voids))) return 0;
   let run = 1;
-  for (let i = list.length - 1; i > 0 && daysBetween(list[i-1], list[i]) === 1; i--) run++;
+  for (let i = list.length - 1; i > 0 && follows(list[i-1], list[i], voids); i--) run++;
   return run;
 }
 
 // The streak counts Daily Duels played, not app opens. Until 0.9.2 it counted sign-ins; that
 // best_streak is kept, so no player's best goes down.
 export function profileResponse(address, displayName, user, stats, now, extra = {}) {
-  const days = extra.dailyDays ?? [];
-  const currentStreak = currentDailyRun(days, dayOf(now));
+  const days = extra.dailyDays ?? [], voids = extra.voidDays ?? [];
+  const currentStreak = currentDailyRun(days, dayOf(now), voids);
   const badges = badgesFrom(user, stats, extra);
   // The last seven UTC days, oldest first: whether a Daily Duel was finished that day (the profile's streak dots).
   const played = new Set(days.map(d => d.slice(0,10)));
   const week = Array.from({length:7}, (_, i) => played.has(new Date(Date.parse(dayOf(now)) - (6 - i) * 86400000).toISOString().slice(0,10)));
   return {address, displayName, currentStreak,
-    bestStreak:Math.max(user.best_streak ?? 0, longestDailyRun(days)), genesis:user.genesis===1, games:stats.games, points:stats.points,
+    bestStreak:Math.max(user.best_streak ?? 0, longestDailyRun(days, voids)), genesis:user.genesis===1, games:stats.games, points:stats.points,
     accuracy:stats.games ? stats.correct * 20 / stats.games : null, perfectGames:stats.perfectGames,
     bestEndless:stats.bestEndless ?? null, badges, progress:badgeProgress(badges, stats, currentStreak), week};
 }
@@ -304,7 +318,7 @@ export function profile(db, address, now) {
   const user = db.prepare('SELECT * FROM profiles WHERE address=?').get(address);
   if (!user) throw notFound();
   const checks = badgeChecks(user), facts = badgeFactsFor(checks,address,now);
-  const extra = {dailyDays:db.prepare(dailyDaysSql).all(address).map(r => r.day),
+  const extra = {...dailyDaysFrom(db.prepare(dailyDaysSql).all(address)),
     podium:checks.podium && !!db.prepare(podiumSql).get(address,openDaysFrom(now)),
     rival:checks.rival && !!db.prepare(rivalSql).get(address,address),
     facts:facts ? db.prepare(facts[0]).get(...facts.slice(1)) : {}};
@@ -499,12 +513,13 @@ export async function startGame(db,markets,address,requestId,clock,requestedMode
   }
   const initial=transaction(db,existing);
   if (initial) return viewGame(db,initial,clock());
-  const snapshot=await markets.ensure();
+  // The Daily Duel needs today's market; the other modes play on the latest snapshot when today's cannot be read.
+  const snapshot=await (mode!=='daily' && markets.playable ? markets.playable(kind) : markets.ensure());
   return transaction(db,()=>{
     const already=existing();
     const now=clock();
     if (already) return viewGame(db,already,now);
-    if (dayOf(snapshot.taken) !== dayOf(now)) throw unavailable();
+    if (mode==='daily' && dayOf(snapshot.taken) !== dayOf(now)) throw unavailable();
     const coins=JSON.parse(snapshot.coins);
     let pairs;
     if (mode==='daily') {
