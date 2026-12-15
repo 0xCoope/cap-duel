@@ -197,7 +197,7 @@ export const shareCardsSql = `
 CREATE INDEX share_cards_owner ON share_cards(address, created);
 `;
 
-// Same step as hosted/drizzle/0015_badge_rarity.sql: the hourly count of who holds which badge, in one row.
+// Same step as hosted/drizzle/0015_badge_rarity.sql: the count of who holds which badge, kept in one row.
 export const badgeRaritySql = `
 CREATE TABLE badge_rarity (id INTEGER PRIMARY KEY CHECK (id = 1), at INTEGER NOT NULL, value TEXT NOT NULL);
 `;

@@ -28,7 +28,7 @@ export function api({db,markets,origin,chain='devnet',clock=()=>new Date().toISO
     const method=req.method;
     const now=clock();
     if ((path==='health'||path==='v1/health') && method==='GET') {
-      const snapshot=db.prepare('SELECT substr(taken,1,10) AS day,taken FROM snapshots ORDER BY taken DESC,day DESC LIMIT 1').get();
+      const snapshot=db.prepare('SELECT substr(taken,1,10) AS day,taken FROM snapshots ORDER BY day DESC LIMIT 1').get();
       return {ok:true,time:now,snapshotDay:snapshot?.day??null,snapshotAt:snapshot?.taken??null};
     }
     if (parts[0]!=='v1') throw new ApiError(404,'not_found','Route not found.');

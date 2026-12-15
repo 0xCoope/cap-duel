@@ -4,7 +4,7 @@ import { advance, answerMarks, dailyDaysSql, dailyDaysFrom, dailyGameSql, dailyP
   finishesGame, gameResponse, gameRules, judge, period, podiumSql, profileResponse, recordFor, rivalSql, badgeChecks, badgeFactsFor, showcaseFrom, showcaseSql, statsSql,
   standingDue, boardSql, validChoice, validIndex, validKind, validMode,
   canReview, closeDailySql, closedDaily, dailyLocked, dailyOpen, finishedDailySql, freeLocked, openDaysFrom, staleDaily,
-  dailyPairsSql, demoDuel, latestSnapshotSql, staleDailiesArgs, staleDailiesSql } from '../../server/game.mjs';
+  dailyPairsSql, demoDuel, latestSnapshotSql, pastDaily, staleDailiesArgs, staleDailiesSql } from '../../server/game.mjs';
 import { challengeCode, incomingChallenges, rivalOf } from './challenges.mjs';
 
 const notFound = () => new ApiError(404, 'not_found', 'Not found.');
@@ -88,7 +88,8 @@ async function settled(db, game, now) {
 }
 // The cron, in the hour after the deadline: every Daily Duel left unfinished is closed, so the day's board and
 // the week's totals are final by 01:15 UTC. Left to the first touch, a duel abandoned on Sunday changed last
-// week's board whenever its player next opened the app. Reads the unfinished games only (index open_games).
+// week's board whenever its player next opened the app. Reads the unfinished games only: staleDailiesSql
+// names the index open_games.
 export async function closeStaleDailies(db, now) {
   const {results} = await db.prepare(staleDailiesSql).bind(...staleDailiesArgs(now)).all();
   for (const game of results) await settled(db, game, now);
@@ -168,14 +169,19 @@ export async function startGame(db,markets,address,requestId,clock,requestedMode
   const key = snapshotKey(clock());
   // Bind the request to an unfinished game, or for the Daily Duel to today's
   // existing duel, before touching the market feed.
+  // Two look-ups by index (open_games, one_daily). Written as one condition over the wallet's games it read
+  // the wallet's whole history on every start: 600 rows for a player with 600 games (audit, 15 Dec).
   const link = db.prepare(`INSERT OR IGNORE INTO game_requests (address,request_key,game_id)
-    SELECT address,?,id FROM games WHERE address=? AND (phase<>'result' OR (?='daily' AND mode='daily' AND day=?))
-    ORDER BY phase='result', started DESC, rowid DESC LIMIT 1`).bind(requestId,address,mode,key);
+    SELECT address,?1,id FROM (
+      SELECT * FROM (SELECT address,id,0 AS done,started FROM games WHERE address=?2 AND phase<>'result' ORDER BY started DESC LIMIT 1)
+      UNION ALL SELECT address,id,1,started FROM games WHERE ?3='daily' AND address=?2 AND mode='daily' AND day=?4 AND phase='result')
+    ORDER BY done, started DESC LIMIT 1`).bind(requestId,address,mode,key);
   const find = db.prepare(`SELECT g.* FROM game_requests r JOIN games g ON g.id=r.game_id
     WHERE r.address=? AND r.request_key=? AND g.address=r.address`).bind(address,requestId);
   const [, bound] = await db.batch([link,find]);
-  if (bound.results.length && staleDaily(bound.results[0],clock())) {
+  if (bound.results.length && (staleDaily(bound.results[0],clock()) || pastDaily(bound.results[0],mode,clock()))) {
     // The unfinished game is a Daily Duel past its deadline: close it, free this request and start over.
+    // The same for a request still tied to a finished Daily Duel of an earlier day (see pastDaily).
     await settled(db,bound.results[0],clock());
     await db.prepare('DELETE FROM game_requests WHERE address=? AND request_key=?').bind(address,requestId).run();
     return startGame(db,markets,address,requestId,clock,requestedMode,requestedKind,requestedChallenge);

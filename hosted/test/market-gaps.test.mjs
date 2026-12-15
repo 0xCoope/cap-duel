@@ -365,7 +365,7 @@ test('the worker itself: the 15-minute cron takes a missing snapshot, and a game
   assert.equal(today().find(c => c.id === 'coin-5').tag, 'Meme');
 });
 
-test('badge rarity is counted once an hour and read from one stored row in between', async t => {
+test('badge rarity is counted every six hours and read from one stored row in between', async t => {
   const { badgeRarity, RARITY_STALE } = await import('../worker/avatars.mjs');
   const sqlite = openDB(':memory:');
   t.after(() => sqlite.close());

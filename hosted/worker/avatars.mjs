@@ -22,12 +22,13 @@ export async function setAvatar(db, address, body, heldBadges) {
 
 // The share of players holding each badge, in whole percent, worked out from the badges saved with every
 // profile. The count reads every profile and every badge in it, and every answer with a profile carries
-// the result, so it is taken once an hour and kept in one row (badge_rarity): an answer costs one row
+// the result, so it is taken every six hours and kept in one row (badge_rarity): an answer costs one row
 // read, and nothing while this instance remembers the row (five minutes). Until the final round each
 // server instance counted for itself every five minutes: 1,600 rows a time with 120 players, 73,000 rows
-// in the first hour of testing.
+// in the first hour of testing. Hourly it was still 13 rows a player an hour, whoever was playing; the
+// shares move by a percent or two in a day.
 const RARITY_TTL = 5 * 60 * 1000;
-export const RARITY_STALE = 60 * 60 * 1000;
+export const RARITY_STALE = 6 * 60 * 60 * 1000;
 let rarityCache = {at:0, value:null};
 const remembered = now => rarityCache.value && now >= rarityCache.at && now - rarityCache.at < RARITY_TTL;
 const parsed = text => { try { const value = JSON.parse(text); return value && typeof value === 'object' ? value : null; } catch { return null; } };

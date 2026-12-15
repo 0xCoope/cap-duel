@@ -45,7 +45,7 @@ async function api(request, env, ctx, url, db) {
   const method = request.method;
   const now = clock();
   if (method === 'GET' && (path === '/health' || path === '/v1/health')) {
-    const row = await db.prepare('SELECT taken FROM snapshots ORDER BY taken DESC,day DESC LIMIT 1').first();
+    const row = await db.prepare('SELECT taken FROM snapshots ORDER BY day DESC LIMIT 1').first();
     return {ok:true,release,time:now,snapshotDay:row?.taken.slice(0,10) ?? null,snapshotAt:row?.taken ?? null};
   }
   if (parts[0] !== 'v1') throw notFound();

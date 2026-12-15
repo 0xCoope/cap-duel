@@ -49,7 +49,16 @@ export function closedDaily(game) {
   return [JSON.stringify(pad(answers)), JSON.stringify(pad(JSON.parse(game.timings ?? '[]'))), dailyDeadline(game.day), game.id, answers.length];
 }
 /** The unfinished Daily Duels past their deadline at `now`: what the cron closes (hosted closeStaleDailies). */
-export const staleDailiesSql = "SELECT * FROM games WHERE phase<>'result' AND mode='daily' AND day>=? AND day<?";
+// The index is named because the planner otherwise takes daily_board by the range of days, which holds every
+// game of those days in every mode: 965 rows read for five days of play against 11 (audit, 15 Dec).
+export const staleDailiesSql = "SELECT * FROM games INDEXED BY open_games WHERE phase<>'result' AND mode='daily' AND day>=? AND day<?";
+// A Daily Duel closed at its deadline without one round answered is not a game played (Dima, 15 Dec): it keeps
+// no streak alive and counts towards no badge or profile figure. The player still sees it in their history as
+// five missed duels, and it stands on the day's board with no points like any other closed duel. closedDaily
+// pads the answer times with nulls, and an answered round always has its time (asked is set for every round),
+// so five nulls mean nobody answered. Badges are never taken away, so this had to hold before the first close.
+export const UNPLAYED_TIMINGS = '[null,null,null,null,null]';
+const playedSql = `(mode<>'daily' OR timings IS NOT '${UNPLAYED_TIMINGS}')`;
 export const staleDailiesArgs = now => [DAILY_DEADLINE_FROM, openDaysFrom(now)];
 export const finishedDailySql = "SELECT 1 FROM games WHERE address=? AND mode='daily' AND day=? AND finished IS NOT NULL";
 export const dailyLocked = (game, now) => new ApiError(403, 'review_locked', game.day === snapshotKey(now)
@@ -156,7 +165,8 @@ function weekTotals(now, genesisOnly) {
 // and the value they start from. genesisOnly keeps the Seeker Genesis Token holders and ranks them among themselves.
 // Binds: sql and count take start; standing takes start twice, the address, then the time in ms.
 export function period(name, now, genesisOnly = false) {
-  const entry = periodFilters[name];
+  // hasOwn: "constructor" and "__proto__" are not periods (they answered 500).
+  const entry = typeof name === 'string' && Object.hasOwn(periodFilters, name) ? periodFilters[name] : null;
   if (!entry) throw new ApiError(400,'invalid_period','Unknown leaderboard period.');
   if (name === 'week' && weekStart(now) >= DAILY_BOARDS_FROM) return weekTotals(now, genesisOnly);
   const filter = entry[0] + (genesisOnly ? genesisOnlySql : '');
@@ -195,7 +205,7 @@ export const statsSql = `SELECT COUNT(*) FILTER(WHERE kind<>'endless') AS games,
   coalesce(MAX(score) FILTER(WHERE kind<>'endless'),0) AS bestScore,
   COUNT(*) FILTER(WHERE kind<>'endless' AND run>0) AS photoFinishes, coalesce(SUM(tail_hits),0) AS tailHits,
   MAX(points) FILTER(WHERE mode='free' AND kind='classic') AS bestClassic, MAX(points) FILTER(WHERE mode='free' AND kind='meme') AS bestMeme
-  FROM games WHERE address=? AND finished IS NOT NULL`;
+  FROM games WHERE address=? AND finished IS NOT NULL AND ${playedSql}`;
 
 // Badges are worked out from the games each time, so there is nothing to keep in sync.
 // 0.9.5 adds thirteen easier ones after the first eleven, so a saved list keeps its order.
@@ -203,7 +213,7 @@ export const BADGES = ['first','perfect','on_fire','streak_3','streak_7','podium
   'regular','veteran','club_1k','club_10k','hat_trick','on_target','photo_finish','long_tail','top_ten','meme_fan','show_off','challenger','game_on'];
 // A player's finished Daily Duels by day, and with them (void=1) the days on which no Daily Duel could be dealt
 // because the market had no snapshot: those days do not break a streak. One query, so a profile costs no more.
-export const dailyDaysSql = `SELECT day, 0 AS void FROM games WHERE address=? AND mode='daily' AND finished IS NOT NULL
+export const dailyDaysSql = `SELECT day, 0 AS void FROM games WHERE address=? AND mode='daily' AND finished IS NOT NULL AND ${playedSql}
   UNION ALL SELECT day, 1 FROM void_days ORDER BY 1`;
 /** Splits dailyDaysSql rows into {dailyDays, voidDays}. */
 export const dailyDaysFrom = rows => ({dailyDays:rows.filter(r => !r.void).map(r => r.day), voidDays:rows.filter(r => r.void).map(r => r.day)});
@@ -218,7 +228,13 @@ function follows(a, b, voids) {
 // `size` players and one right answer. Until the final round of 2026 it was judged the moment a game finished,
 // so the first three to play held a podium whatever they scored, and the badge stays for good.
 // Each count stops at `size` rows of the index daily_rank, so a busy day costs no more than a quiet one.
-const placedSql = size => `SELECT 1 FROM games g WHERE g.address=?1 AND g.mode='daily' AND g.finished IS NOT NULL AND g.day<?2 AND g.score>0
+// Only the wallet's three latest closed Daily Duels are judged. A place is kept once it is seen (badgesFrom), and
+// every finished game works the profile out and saves it, so a day is judged within the next duel or two and
+// never needs judging again. Judging all of them cost a player outside the top ten about 28 rows for every
+// Daily Duel they had ever played, on every opening of the app: 1,070 rows after a month (audit, 15 Dec).
+const PLACED_DUELS = 3;
+const placedSql = size => `SELECT 1 FROM (SELECT day, points, score FROM games WHERE address=?1 AND mode='daily' AND finished IS NOT NULL AND day<?2
+      ORDER BY day DESC LIMIT ${PLACED_DUELS}) g WHERE g.score>0
     AND (SELECT COUNT(*) FROM (SELECT 1 FROM games o WHERE o.mode='daily' AND o.day=g.day AND o.finished IS NOT NULL LIMIT ${size})) >= ${size}
     AND (SELECT COUNT(*) FROM (SELECT 1 FROM games o WHERE o.mode='daily' AND o.day=g.day AND o.finished IS NOT NULL AND o.points>g.points LIMIT ${size})) < ${size}`;
 // A Daily Duel podium: three or more players that day.
@@ -354,7 +370,9 @@ const statsOf = coin => ({price:coin.price ?? null, change24h:coin.change24h ?? 
 // The trial duel (0.9.6): one matchup anyone can open before signing in, answered on the phone, so it comes
 // with its market caps. It is dealt from the latest pool without the tokens of that day's Daily Duel: those
 // five answers are the same for every player and must stay unseen until played. One matchup a day.
-export const latestSnapshotSql = 'SELECT * FROM snapshots ORDER BY taken DESC,day DESC LIMIT 1';
+// The latest snapshot is the one with the last day: day is the primary key, so this reads one row. Ordered by
+// the time it was taken, it read and sorted every snapshot ever saved, on every opening of the app.
+export const latestSnapshotSql = 'SELECT * FROM snapshots ORDER BY day DESC LIMIT 1';
 export const dailyPairsSql = 'SELECT pairs FROM daily_duels WHERE day=?';
 export const dailyTokens = (coins, day) => (makePairs(coins,seededRandom(day)) ?? []).flat();
 export function demoDuel(snapshot, dealt) {
@@ -386,7 +404,7 @@ export function showcaseFrom(row) {
     ...coins.filter(c => c.sol && c.image && !first.includes(c.id)).sort((a,b) => b.cap - a.cap)]
     .slice(0,10).map(visibleToken);
 }
-export const showcaseSql = 'SELECT coins FROM snapshots ORDER BY taken DESC LIMIT 1';
+export const showcaseSql = 'SELECT coins FROM snapshots ORDER BY day DESC LIMIT 1';
 
 function snapshotCoins(db, game) {
   const snapshot = db.prepare('SELECT * FROM snapshots WHERE day=?').get(game.day);
@@ -549,6 +567,11 @@ export function dealFor(kind, coins) {
   return makePairs(kind==='meme' ? memePool(coins) : coins, Math.random, kind);
 }
 
+// A request for the Daily Duel that is tied to a finished duel of an earlier day: the reply to that start was
+// lost, the phone kept the request, and the day turned before it asked again. It gets today's duel, not
+// yesterday's result (with the cron closing duels at 01:00 this is what a retry after a night finds).
+export const pastDaily = (game, mode, now) => mode==='daily' && game.mode==='daily' && !!game.finished && game.day!==snapshotKey(now);
+
 export async function startGame(db,markets,address,requestId,clock,requestedMode,requestedKind) {
   if (typeof requestId !== 'string' || requestId.length < 1 || requestId.length>128) {
     throw new ApiError(400,'invalid_request_id','A stable request ID is required.');
@@ -561,7 +584,7 @@ export async function startGame(db,markets,address,requestId,clock,requestedMode
     const earlier=priorRequest();
     if (earlier) {
       const game=ownGame(db,earlier.game_id,address);
-      if (!staleDaily(game,clock())) return game;
+      if (!staleDaily(game,clock()) && !pastDaily(game,mode,clock())) return game;
       // The request's game is a Daily Duel past its deadline: close it, free this request and go on to a new game.
       settled(db,game,clock());
       db.prepare('DELETE FROM game_requests WHERE address=? AND request_key=?').run(address,requestId);
