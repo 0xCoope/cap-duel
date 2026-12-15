@@ -34,6 +34,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -164,8 +165,8 @@ private fun standingStat(row: Standing, period: Period): String? = when {
                 if (board.rows.isEmpty()) item {
                     PaperPanel { BodyText(when {
                         controller.period == Period.Day -> "No one has played today’s Daily Duel yet. Be first."
-                        controller.period == Period.Memes -> "No Meme only games yet. Start one from the home screen."
-                        controller.period == Period.Endless -> "No Endless runs yet. Start one from the home screen."
+                        controller.period == Period.Memes -> "No Meme only games yet. Start one from the Play tab."
+                        controller.period == Period.Endless -> "No Endless runs yet. Start one from the Play tab."
                         controller.period == Period.Week -> "No Daily Duel points this week yet. Be first."
                         else -> "No Daily Duel points yet. Be first." }, Ink.inkSoft) }
                 }
@@ -238,7 +239,8 @@ private fun standingStat(row: Standing, period: Period): String? = when {
         title = { Text(when { hiding -> "Use a nickname"; player.displayName == null -> "Claim your name"; else -> "Display name" },
             style = MaterialTheme.typography.headlineMedium, color = Ink.ink) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(11.dp)) {
+            // Scrolls: with a large font and the keyboard up, the explanation under the field pushed the buttons out of reach.
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(11.dp)) {
                 OutlinedTextField(
                     value = draft, onValueChange = { draft = it }, singleLine = true, modifier = Modifier.fillMaxWidth(),
                     enabled = !controller.busy, label = { Text(if (hiding) "Nickname" else "Display name") }, shape = RoundedCornerShape(12.dp),
@@ -363,7 +365,7 @@ private fun standingStat(row: Standing, period: Period): String? = when {
                         .background(if (selected) Ink.mat else Ink.paperShade)
                         .selectable(selected, role = Role.RadioButton) { reminders.at(hour) },
                         contentAlignment = Alignment.Center) {
-                        Text("%02d:00".format(hour), style = MaterialTheme.typography.labelLarge,
+                        Text(hourLabel(hour), style = MaterialTheme.typography.labelLarge,
                             color = if (selected) Ink.onMat else Ink.ink)
                     }
                 }
@@ -434,7 +436,7 @@ private fun standingStat(row: Standing, period: Period): String? = when {
         if (granted) ChallengeAlerts.set(context.applicationContext, true)
     }
     PaperPanel {
-        SettingSwitch("Challenge alerts", "When a friend challenges you or plays your challenge. Checked about once an hour", on) { next ->
+        SettingSwitch("Challenge alerts", "When a friend challenges you or plays your challenge. Checked about once an hour.", on) { next ->
             refused = false
             if (next && !ChallengeAlerts.allowed(context) && android.os.Build.VERSION.SDK_INT >= 33) {
                 ask.launch(android.Manifest.permission.POST_NOTIFICATIONS)
@@ -460,12 +462,37 @@ private fun standingStat(row: Standing, period: Period): String? = when {
     }
     ReminderSettings()
     ChallengeAlertSettings()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val uri = androidx.compose.ui.platform.LocalUriHandler.current
+    // A phone with no mail app can't open the draft: the address is then written out under the row that was tapped.
+    var noMail by remember { mutableStateOf(false) }
     PaperPanel {
         SettingLink("How to play", "The rules, points and the Daily Duel", onClick = howTo)
         HorizontalDivider(color = Ink.foil)
+        SettingLink("Contact support", SUPPORT_EMAIL) {
+            noMail = !emailSupport(context, "Cap Duel support", "\n\nWallet: ${controller.address}\nCap Duel ${BuildConfig.VERSION_NAME}")
+        }
+    }
+    // The store's rules: the policy, the terms and a way to have your data deleted, all reachable inside the app.
+    PaperPanel {
+        Text("Your data", style = MaterialTheme.typography.titleLarge, color = Ink.ink, modifier = Modifier.semantics { heading() })
+        SettingLink("Privacy Policy", "What the game keeps, and why") { runCatching { uri.openUri(PRIVACY_URL) } }
+        HorizontalDivider(color = Ink.foil)
+        SettingLink("Terms of Use") { runCatching { uri.openUri(TERMS_URL) } }
+        HorizontalDivider(color = Ink.foil)
+        SettingLink("Delete my data", "Email a request to remove your profile, games and challenges") {
+            noMail = !emailSupport(context, "Delete my Cap Duel data",
+                "Please delete my Cap Duel account and everything linked to this wallet.\n\nWallet: ${controller.address}")
+        }
+        if (noMail) Text("No mail app on this phone. Write to $SUPPORT_EMAIL from any address and name your wallet.",
+            style = MaterialTheme.typography.bodySmall, color = Ink.redInk, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+    }
+    PaperPanel {
         SettingLink("Sign out", "Disconnect this wallet from Cap Duel", Ink.redInk, !controller.busy, onClick = logout)
     }
     SecondaryAction("Back", !controller.busy, onClick = controller::back)
+    Text("Cap Duel ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.labelMedium, color = Ink.onMatSoft,
+        modifier = Modifier.fillMaxWidth(), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
 }
 
 private fun coinGeckoPage(id: String) = "https://www.coingecko.com/en/coins/$id?utm_source=cap-duel&utm_medium=referral"
@@ -573,8 +600,21 @@ private fun coinGeckoPage(id: String) = "https://www.coingecko.com/en/coins/$id?
                 CardStatRow("PERFECT GAMES", player.perfect.toString())
                 CardStatRow("ENDLESS BEST", player.bestEndless?.toString() ?: "—")
             }
-            if (!own) PrimaryAction("Challenge ${who(player.displayName, player.address)}", !controller.busy) {
-                controller.challengePlayer(Friend(player.address, player.displayName))
+            if (!own) {
+                PrimaryAction("Challenge ${who(player.displayName, player.address)}", !controller.busy) {
+                    controller.challengePlayer(Friend(player.address, player.displayName))
+                }
+                // A name is the one thing a player writes for others to read, so a card has a way to report it
+                // (the store asks for one inside the app). It opens a draft to support with both wallets filled in.
+                val context = androidx.compose.ui.platform.LocalContext.current
+                var noMail by remember(player.address) { mutableStateOf(false) }
+                CenteredChip("Report this player", enabled = !controller.busy, onPaper = true) {
+                    noMail = !emailSupport(context, "Cap Duel: report a player",
+                        "Player: ${player.displayName ?: "no name"} (${player.address})\n" +
+                            "What is wrong (the name, cheating, something else):\n\n\nMy wallet: ${controller.address}")
+                }
+                if (noMail) Text("No mail app on this phone. Write to $SUPPORT_EMAIL and name this player’s wallet: ${shortWallet(player.address)}.",
+                    style = MaterialTheme.typography.bodySmall, color = Ink.redInk, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
             }
             if (own) {
                 val context = androidx.compose.ui.platform.LocalContext.current
@@ -616,7 +656,10 @@ private fun coinGeckoPage(id: String) = "https://www.coingecko.com/en/coins/$id?
 
 @Composable private fun ShowcaseRow(player: Player, pins: List<BadgeInfo>) {
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Ink.paperShade).padding(vertical = 10.dp, horizontal = 6.dp)
-        .semantics(mergeDescendants = true) { contentDescription = "Showcase: " + pins.joinToString(", ") { it.title } }) {
+        .semantics(mergeDescendants = true) {
+            contentDescription = "Showcase: " + pins.joinToString(". ") { pin ->
+                pin.title + (player.rarity[pin.id]?.let { ", $it% of players have it" } ?: "") }
+        }) {
         pins.forEach { info ->
             Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 BadgeIcon(info, true, 50.dp)
@@ -640,7 +683,8 @@ private fun coinGeckoPage(id: String) = "https://www.coingecko.com/en/coins/$id?
             Text(if (player.streak == 1) "1 day" else "${player.streak} days", style = cardStyle.copy(fontSize = 24.sp, lineHeight = 26.sp),
                 color = Ink.signal)
         }
-        if (week.size == 7) Row(Modifier.fillMaxWidth().semantics { contentDescription = "Daily played ${week.count { it }} of the last 7 days" },
+        if (week.size == 7) Row(Modifier.fillMaxWidth().clearAndSetSemantics {
+                contentDescription = "Daily Duel played on ${week.count { it }} of the last 7 days" },
             horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             val days = (6 downTo 0).map { java.time.LocalDate.now(java.time.ZoneOffset.UTC).minusDays(it.toLong()) }
             week.forEachIndexed { i, played ->
@@ -652,7 +696,7 @@ private fun coinGeckoPage(id: String) = "https://www.coingecko.com/en/coins/$id?
                 }
             }
         }
-        if (own && !playedToday) Text(if (player.streak > 0) "Play today’s Daily to keep it." else "Play today’s Daily to start one.",
+        if (own && !playedToday) Text(if (player.streak > 0) "Play today’s Daily Duel to keep it." else "Play today’s Daily Duel to start one.",
             style = MaterialTheme.typography.bodySmall, color = Ink.onMat)
     }
 }
@@ -673,6 +717,11 @@ private fun coinGeckoPage(id: String) = "https://www.coingecko.com/en/coins/$id?
  * Picks the coin (0.9.5): sixteen emblems, four of them earned with a badge, on one of six plates.
  * Saved on the server, so other players see it on the boards and in challenges.
  */
+/** The coin's colors by the names a person would say: the ids ("signal", "foil", "mat") are the design's own words. */
+private fun plateName(id: String) = when (id) {
+    "signal" -> "yellow"; "foil" -> "silver"; "mat" -> "graphite"; else -> id
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable private fun AvatarPicker(controller: GameSession, player: Player) {
     val (startEmblem, startPlate) = AvatarArt.resolve(player.address, player.avatar)
@@ -697,12 +746,16 @@ private fun coinGeckoPage(id: String) = "https://www.coingecko.com/en/coins/$id?
                         val unlock = AvatarArt.earned[id]
                         val locked = unlock != null && unlock !in player.badges
                         val chosen = id == emblem
+                        // A radio button to TalkBack: "selected" comes from the state, not from words in the name.
                         Box(Modifier.size(64.dp).clip(CircleShape)
                             .then(if (chosen) Modifier.border(3.dp, Ink.ink, CircleShape) else Modifier)
-                            .clickable(role = Role.RadioButton, onClickLabel = if (locked) "Locked" else "Pick") {
-                                if (locked) note = "Earn ${unlock?.let { badgeTitle(it) }} to unlock this one." else { emblem = id; note = null }
+                            .semantics {
+                                contentDescription = if (locked) "$id, locked. Earn ${unlock?.let { badgeTitle(it) }} to unlock it" else id
+                                if (locked) onClick(label = "hear how to unlock it", action = null)
                             }
-                            .semantics { contentDescription = id + if (locked) ", locked" else if (chosen) ", picked" else "" },
+                            .selectable(selected = chosen, role = Role.RadioButton) {
+                                if (locked) note = "Earn ${unlock?.let { badgeTitle(it) }} to unlock this one." else { emblem = id; note = null }
+                            },
                             contentAlignment = Alignment.Center) {
                             CoinPreview(id, plate, 54, modifier = Modifier.alpha(if (locked) .3f else 1f))
                             if (locked) Box(Modifier.size(24.dp).clip(CircleShape).background(Ink.ink), contentAlignment = Alignment.Center) {
@@ -718,7 +771,8 @@ private fun coinGeckoPage(id: String) = "https://www.coingecko.com/en/coins/$id?
                 AvatarArt.plates.forEach { id ->
                     val chosen = id == plate
                     Box(Modifier.size(48.dp).clip(CircleShape).then(if (chosen) Modifier.border(3.dp, Ink.ink, CircleShape) else Modifier)
-                        .clickable(role = Role.RadioButton) { plate = id }.semantics { contentDescription = id + if (chosen) ", picked" else "" },
+                        .semantics { contentDescription = plateName(id) }
+                        .selectable(selected = chosen, role = Role.RadioButton) { plate = id },
                         contentAlignment = Alignment.Center) {
                         CoinPreview("none", id, 38)
                     }

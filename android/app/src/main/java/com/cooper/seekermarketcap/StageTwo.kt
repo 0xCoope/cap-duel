@@ -419,7 +419,7 @@ internal fun who(name: String?, address: String) = name?.let(::nameLabel) ?: sho
             }
         }
     }
-    SecondaryAction(if (controller.challengeFrom == View.Challenges) "All challenges" else "Home", !controller.busy,
+    SecondaryAction(if (controller.challengeFrom == View.Challenges) "All challenges" else "Back to Play", !controller.busy,
         onClick = controller::back)
 }
 
@@ -496,7 +496,7 @@ internal fun who(name: String?, address: String) = name?.let(::nameLabel) ?: sho
 }
 
 // A notification reaches only a friend who allowed them: the promise says so.
-private const val FRIEND_SEES = "They’ll see it on their home screen, and get a notification if they allow them."
+private const val FRIEND_SEES = "They’ll see it in Cap Duel, and get a notification if they’ve allowed them."
 
 /** "Challenge a friend" before a game: their .skr first, then five duels whose score they get to beat. */
 @Composable internal fun FriendFinderDialog(controller: GameSession) {

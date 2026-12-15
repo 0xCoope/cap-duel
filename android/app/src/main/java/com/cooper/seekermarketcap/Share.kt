@@ -22,6 +22,20 @@ private fun Long.argb() = this.toInt()
 
 /** The public page with the download link; the invite points here. */
 internal const val APP_URL = "https://cap-duel.cap-duel-hosted.workers.dev"
+internal const val PRIVACY_URL = "$APP_URL/privacy"
+internal const val TERMS_URL = "$APP_URL/terms"
+/** Support, data deletion requests and reports about players all go to this mailbox (the same one the site names). */
+internal const val SUPPORT_EMAIL = "smellmoneycrypto@gmail.com"
+
+/** Opens a draft to [SUPPORT_EMAIL] in the phone's mail app. False when there is none: the screen then shows the address. */
+internal fun emailSupport(context: Context, subject: String, body: String): Boolean = runCatching {
+    // The address, subject and text go both in the link and as extras: mail apps differ in which of the two they read.
+    val link = "mailto:$SUPPORT_EMAIL?subject=${android.net.Uri.encode(subject)}&body=${android.net.Uri.encode(body)}"
+    context.startActivity(Intent(Intent.ACTION_SENDTO, android.net.Uri.parse(link))
+        .putExtra(Intent.EXTRA_EMAIL, arrayOf(SUPPORT_EMAIL))
+        .putExtra(Intent.EXTRA_SUBJECT, subject)
+        .putExtra(Intent.EXTRA_TEXT, body))
+}.isSuccess
 
 /** Shares a plain invite to the app from the leaderboard. */
 internal fun shareInvite(context: Context) {
@@ -273,7 +287,7 @@ internal fun drawScoreCard(context: Context, match: Match, sharer: Sharer?): Bit
     c.restore()
 
     c.drawText("Five duels. Ten seconds each. Real market caps.", 80f, 1245f, ink.label(34f, 0xFFFFFFFF, 500, 100).apply { letterSpacing = 0f })
-    c.drawText("Market data provided by CoinGecko", 80f, 1300f, ink.label(28f, 0xFFC9CBCF, 500, 100).apply { letterSpacing = 0f })
+    c.drawText("Data provided by CoinGecko", 80f, 1300f, ink.label(28f, 0xFFC9CBCF, 500, 100).apply { letterSpacing = 0f })
     return bitmap
 }
 
@@ -354,7 +368,7 @@ internal fun shareProfile(context: Context, player: Player) {
         "${player.badges.size}/${badgeCatalog.size} badges",
     ).joinToString(" · ")
     val text = "My Cap Duel card 🃏 $name\n$facts\n\n" +
-        "Two tokens, ten seconds: which market cap is bigger? Live CoinGecko data on Solana Seeker.\n" +
+        "Two tokens, ten seconds: which market cap is bigger? Real CoinGecko data on Solana Seeker.\n" +
         "Think you can beat me? Get Cap Duel 👉 $APP_URL\n$SHARE_CREDIT"
     val send = Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_TEXT, text)
     val image = runCatching {
@@ -464,6 +478,6 @@ internal fun drawProfileCard(context: Context, player: Player, name: String): Bi
     c.restore()
 
     c.drawText("Which cap is bigger? Two tokens, ten seconds.", 80f, 1190f, label(34f, 0xFFFFFFFF, 500, 100).apply { letterSpacing = 0f })
-    c.drawText("Market data provided by CoinGecko", 80f, 1250f, label(28f, 0xFFC9CBCF, 500, 100).apply { letterSpacing = 0f })
+    c.drawText("Data provided by CoinGecko", 80f, 1250f, label(28f, 0xFFC9CBCF, 500, 100).apply { letterSpacing = 0f })
     return bitmap
 }
