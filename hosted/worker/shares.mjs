@@ -126,13 +126,19 @@ export async function sharePage(db, rawCode, now, release, origin) {
     return {status:404, html:pageShell('Cap Duel — link not found', `<h1>Link not found</h1>
 <p class="lead">This link is broken or was never made.</p><a class="btn" href="/">Get Cap Duel</a>`, 'Cap Duel', previewOf(origin))};
   }
-  const name = escape(row.label ?? shortAddress(row.address));
+  // As in the app: a .skr name stands as it is, a nickname gets an @.
+  const name = escape(row.label ? (row.label.endsWith('.skr') ? row.label : '@' + row.label) : shortAddress(row.address));
   const endless = row.kind === 'endless';
   const title = endless ? `${name}: ${row.score} in a row on Cap Duel` : `${name} scored ${row.score}/5 on Daily Duel #${dailyNumber(row.day)}`;
+  // A Daily Duel link outlives its day: the next day those five duels can't be played any more, so the page
+  // stops saying "today" and "beat it" and points at the duel of the day it is opened on.
+  const sameDay = row.day.slice(0, 10) === now.slice(0, 10);
   const lead = endless
     ? 'Endless: which market cap is bigger, until the first miss. Can you go further?'
-    : `${row.points} points. Every player gets the same five market-cap duels today, ten seconds each. Can you beat it?`;
-  const description = endless ? `${row.score} in a row on Cap Duel Endless. Can you go further?` : `${row.score}/5 on today's Daily Duel. Can you beat it?`;
+    : sameDay ? `${row.points} points. Every player gets the same five market-cap duels today, ten seconds each. Can you beat it?`
+    : `${row.points} points on Daily Duel #${dailyNumber(row.day)}. A new Daily Duel is dealt every day at 00:00 UTC: the same five market-cap duels for every player.`;
+  const description = endless ? `${row.score} in a row on Cap Duel Endless. Can you go further?`
+    : sameDay ? `${row.score}/5 on today's Daily Duel. Can you beat it?` : `${row.score}/5 on Daily Duel #${dailyNumber(row.day)}. Play today’s.`;
   return {status:200, html:pageShell(title, `
 <section class="hero"><div>
 <p class="muted">${endless ? 'Endless run' : 'Daily Duel #' + dailyNumber(row.day)} · code ${code}</p>

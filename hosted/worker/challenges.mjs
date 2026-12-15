@@ -275,9 +275,10 @@ export async function challengePage(db, rawCode, now, release, origin = '') {
 <p class="lead">This link is broken or was never created. Ask your friend to send it again.</p>
 <a class="btn" href="/">Get Cap Duel</a>`, 'Cap Duel challenge', preview)};
   }
-  const name = escape(row.label ? '@' + row.label : shortAddress(row.address));
+  // As in the app: a .skr name stands as it is, a nickname gets an @.
+  const name = escape(row.label ? (row.label.endsWith('.skr') ? row.label : '@' + row.label) : shortAddress(row.address));
   const expired = row.expires <= now;
-  const kind = row.kind === 'meme' ? 'Meme only' : 'Classic';
+  const kind = row.kind === 'meme' ? 'Meme only' : 'Free play';
   const intent = `intent://c/${code}#Intent;scheme=capduel;package=com.cooper.capduel;end`;
   return {status:200, html:pageShell(`${name} challenges you on Cap Duel`, `
 <section class="hero"><div>

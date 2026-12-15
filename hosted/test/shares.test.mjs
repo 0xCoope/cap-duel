@@ -83,6 +83,12 @@ test('a Daily Duel share gets one /s link with its card; the page names the play
   assert.match(page.html, /<meta name="twitter:site" content="@0xC00per"/);
   assert.match(page.html, /solanadappstore:\/\/details\?id=com\.cooper\.capduel/);
   assert.match(page.html, /intent:\/\/open#Intent;scheme=capduel;package=com\.cooper\.capduel/);
+  // On its own day the page dares the visitor to beat it; from the next day on those five duels are gone.
+  assert.match(page.html, /same five market-cap duels today, ten seconds each\. Can you beat it\?/);
+  const later = await sharePage(s.db, first.code, new Date(Date.parse(s.start) + 86_400_000).toISOString(), '0.9.6', origin);
+  assert.doesNotMatch(later.html, /Can you beat it|duels today/);
+  assert.match(later.html, /points on Daily Duel #4\. A new Daily Duel is dealt every day at 00:00 UTC/);
+  assert.match(later.html, /<meta name="description" content="4\/5 on Daily Duel #4\. Play today’s\.">/);
 });
 
 test('an Endless share without a card unfurls with the site picture', async t => {
@@ -105,6 +111,13 @@ test('free and Meme only shares are challenges: the /c page shows the uploaded c
   assert.ok(await cardImage(s.db, 'c', link.code));
   const page = await challengePage(s.db, link.code, s.start, '0.9.2', origin);
   assert.match(page.html, new RegExp(`<meta property="og:image" content="${origin}/c/${link.code}/card.jpg"`));
+  // A .skr name stands without an @, as in the app; the mode is named as the app names it.
+  assert.match(page.html, /<h1>dima\.skr scored 4\/5<\/h1>/);
+  assert.match(page.html, /Meme only challenge/);
+  const free = await s.finish('wallet-B', 'free', 'classic', [true, false, true, true, true]);
+  const freePage = await challengePage(s.db, (await shareGame(s.db, free.id, 'wallet-B', {}, s.start, origin)).code, s.start, '0.9.6', origin);
+  assert.match(freePage.html, /Free play challenge/);
+  assert.doesNotMatch(freePage.html, /Classic/);
 });
 
 test('share is refused for unfinished games, other players\' games and anything that is not a small JPEG', async t => {
