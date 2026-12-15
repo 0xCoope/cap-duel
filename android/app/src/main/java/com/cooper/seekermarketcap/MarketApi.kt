@@ -97,6 +97,8 @@ internal data class Match(
     val badges: List<String>? = null,
     /** A finished Free play or Meme only game: the most points in one game of that mode, and the accuracy over all games. */
     val record: ModeRecord? = null,
+    /** When the game was dealt (UTC, ISO): a Daily Duel belongs to that day. */
+    val started: String? = null,
     /** SystemClock.elapsedRealtime() when this response arrived; the countdown runs from here. */
     val receivedAt: Long = android.os.SystemClock.elapsedRealtime()
 ) {
@@ -194,7 +196,8 @@ private fun JSONObject.match(): Match {
         question?.optionalLong("timeLimitMs"), question?.optionalLong("remainingMs"),
         optString("kind", "classic"), optString("status") == "completed",
         rival(), optionalString("challengeCode"), strings("badges"),
-        optJSONObject("record")?.let { ModeRecord(it.optionalInt("best"), it.optionalDouble("accuracy")) })
+        optJSONObject("record")?.let { ModeRecord(it.optionalInt("best"), it.optionalDouble("accuracy")) },
+        optionalString("startedAt"))
 }
 private fun JSONObject.incoming() = IncomingChallenge(getString("code"), optString("kind", "classic"),
     getJSONObject("from").play(), optionalString("gameId"), optionalString("expiresAt"))
@@ -267,9 +270,10 @@ internal class MarketApi(private val session: String) {
                     it.optionalInt("rank"), it.optionalInt("score"))
             })
     }
+    /** Quick: the first duel's clock runs from the moment the server deals the game, so a dead connection is given up on early and asked again. */
     suspend fun start(requestId: String, mode: String, kind: String = "classic", challenge: String? = null) =
         request("/games", JSONObject().put("requestId", requestId).put("mode", mode).put("kind", kind)
-            .apply { if (challenge != null) put("challenge", challenge) }).match()
+            .apply { if (challenge != null) put("challenge", challenge) }, quick = true).match()
     /** The link for a finished game, made once; [card] is the base64 JPEG link preview. Free and Meme only games share their challenge. */
     suspend fun share(gameId: String, card: String?): ChallengeLink {
         val json = request("/games/" + gameId + "/share", JSONObject().apply { if (card != null) put("card", card) })
@@ -294,7 +298,9 @@ internal class MarketApi(private val session: String) {
         return Friend(friend.getString("address"), friend.displayName())
     }
     /** Challenges waiting for you and friends' results on yours: what the hourly check looks at. */
-    suspend fun inbox(rivals: Boolean = false) = request(if (rivals) "/inbox?rivals=1" else "/inbox").inbox()
+    /** [quick] for the hourly background check, which has a few seconds before Android stops it. */
+    suspend fun inbox(rivals: Boolean = false, quick: Boolean = false) =
+        request(if (rivals) "/inbox?rivals=1" else "/inbox", quick = quick).inbox()
     suspend fun challenge(code: String) = request("/challenges/" + code).challenge()
     /** The challenges you sent, newest first, each with your score and your friends' results. */
     suspend fun sentChallenges(): List<Challenge> = request("/challenges").getJSONArray("challenges").objects().map {

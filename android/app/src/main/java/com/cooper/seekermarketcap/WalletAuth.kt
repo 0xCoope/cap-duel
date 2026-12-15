@@ -154,6 +154,8 @@ internal class AndroidWalletAuth(private val host: ComponentActivity) : WalletAu
         mutable.value = WalletAuthState(busy = true)
         scope.launch {
             withContext(Dispatchers.IO) { store.clear() }
+            // The widget and the reminder forget the player who left.
+            PlayerSnapshot.clear(host.applicationContext)
             client.disconnect()
             mutable.value = WalletAuthState(error = note)
             if (revoke) {

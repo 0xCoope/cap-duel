@@ -22,7 +22,8 @@ import java.time.Instant
 /**
  * Challenges by name without a push server: about once an hour the app asks the game server
  * for challenges waiting for the player and friends' scores on theirs, and posts a notification
- * for anything new. On by default; it only posts once Android allows notifications.
+ * for anything new. On by default, but nothing is asked of the server until Android allows notifications:
+ * until 0.9.6 the phone polled every hour for alerts it was not allowed to show.
  */
 internal object ChallengeAlerts {
     private const val CHANNEL = "challenges"
@@ -42,11 +43,19 @@ internal object ChallengeAlerts {
         Intent(context, ChallengeReceiver::class.java).setAction(ACTION),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
 
-    /** Arms the hourly check. Cheap to call on every launch; results older than the first call are never announced. */
+    /**
+     * Arms the hourly check, or drops it while the switch is off or notifications are not allowed. Cheap to call
+     * on every launch. Scores that came in before the check was armed (again) are never announced.
+     */
     fun schedule(context: Context) {
         val prefs = prefs(context)
-        if (!prefs.getBoolean("on", true)) return
-        if (!prefs.contains("since")) prefs.edit().putString("since", Instant.now().toString()).apply()
+        val armed = prefs.getBoolean("armed", false)
+        if (!prefs.getBoolean("on", true) || !allowed(context)) {
+            if (armed) prefs.edit().putBoolean("armed", false).apply()
+            cancel(context)
+            return
+        }
+        if (!armed) prefs.edit().putBoolean("armed", true).putString("since", Instant.now().toString()).apply()
         // Inexact and not waking the phone: Android batches it with other work, so "hourly" is roughly hourly.
         context.getSystemService(AlarmManager::class.java).setInexactRepeating(AlarmManager.ELAPSED_REALTIME,
             SystemClock.elapsedRealtime() + AlarmManager.INTERVAL_HOUR, AlarmManager.INTERVAL_HOUR, alarm(context))
@@ -63,8 +72,10 @@ internal object ChallengeAlerts {
     }
 
     suspend fun check(context: Context) {
+        // Nothing could be shown: no request is made (and the alarm is dropped until the next launch re-arms it).
+        if (!enabled(context) || !allowed(context)) { schedule(context); return }
         val session = SessionStore(context).load() ?: return
-        val inbox = MarketApi(session.token).inbox()
+        val inbox = MarketApi(session.token).inbox(quick = true)
         val prefs = prefs(context)
         val seenIncoming = prefs.getStringSet("incoming", emptySet()).orEmpty()
         val seenResults = prefs.getStringSet("results", emptySet()).orEmpty()
@@ -76,7 +87,7 @@ internal object ChallengeAlerts {
         prefs.edit().putStringSet("incoming", inbox.incoming.map { it.code }.toSet())
             .putStringSet("results", inbox.results.map(key).toSet()).apply()
         if (BuildConfig.DEBUG) android.util.Log.i("CapDuel", "Challenge check: ${fresh.size} new, ${scores.size} scores")
-        if (!enabled(context) || !allowed(context) || (fresh.isEmpty() && scores.isEmpty())) return
+        if (fresh.isEmpty() && scores.isEmpty()) return
         val manager = context.getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(NotificationChannel(CHANNEL, "Challenges", NotificationManager.IMPORTANCE_DEFAULT)
             .apply { description = "A friend challenged you, or played your challenge." })

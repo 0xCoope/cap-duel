@@ -72,9 +72,30 @@ internal object PlayerSnapshot {
         it.getLong("day", -1) == utcDay() && it.getString("daily", null) == "completed"
     }
 
-    fun streak(context: Context) = prefs(context).getInt("streak", 0)
+    /**
+     * The streak as of now, not as of the last time the app was open: it is still alive today if it was saved
+     * today, or yesterday with that day's Daily Duel played. Until 0.9.6 the widget and the reminder kept
+     * showing a streak that had burnt days ago.
+     */
+    fun streak(context: Context): Int = prefs(context).let {
+        aliveStreak(it.getLong("day", -1), utcDay(), it.getString("daily", null), it.getInt("streak", 0))
+    }
+    /** False after sign-out and before the first sign-in: there is no player to remind. */
+    fun known(context: Context) = prefs(context).contains("day")
+    /** Sign-out: the widget and the reminder must not go on showing the wallet that left. */
+    fun clear(context: Context) {
+        prefs(context).edit().clear().apply()
+        DuelWidget.refresh(context)
+    }
     fun score(context: Context) = prefs(context).getInt("score", 0)
     fun points(context: Context) = prefs(context).getInt("points", 0)
+}
+
+/** [streak] as saved on UTC day [savedDay] with that day's Daily Duel in state [daily], seen on day [today]. */
+internal fun aliveStreak(savedDay: Long, today: Long, daily: String?, streak: Int): Int = when {
+    savedDay == today -> streak
+    savedDay == today - 1 && daily == "completed" -> streak
+    else -> 0
 }
 
 /** Home-screen widget: streak, today's Daily Duel and a Play button. */
@@ -102,21 +123,26 @@ class DuelWidget : AppWidgetProvider() {
             if (PlayerSnapshot.dailyDone(context)) {
                 print(R.id.widget_title, "Done · ${PlayerSnapshot.score(context)}/5", 26f, 0xFFFFFFFF.toInt())
                 setTextViewText(R.id.widget_detail, "${PlayerSnapshot.points(context)} points today. Next duel in ${nextDuelText(hoursOnly = true)}.")
-                print(R.id.widget_play, "Free play", 19f, 0xFF14161A.toInt())
+                // "Open", not "Free play": the tap opens the app, it does not start a game.
+                print(R.id.widget_play, "Open", 19f, 0xFF14161A.toInt())
             } else {
                 print(R.id.widget_title, "Daily Duel ready", 26f, 0xFFFFFFFF.toInt())
                 setTextViewText(R.id.widget_detail, "The same five duels for every player. Ten seconds each.")
                 print(R.id.widget_play, "Play", 19f, 0xFF14161A.toInt())
             }
+            // The widget's box does not grow with the system font: its text follows it up to 130%, like the game's tight rows.
+            setTextViewTextSize(R.id.widget_detail, android.util.TypedValue.COMPLEX_UNIT_DIP, 13f * widgetFontScale(context))
             setOnClickPendingIntent(R.id.widget_root, openApp(context))
             setOnClickPendingIntent(R.id.widget_play, openApp(context))
         }
     }
 }
 
+private fun widgetFontScale(context: Context) = context.resources.configuration.fontScale.coerceAtMost(1.3f)
+
 /** Text in the card face (Archivo, black, extra-condensed, italic) as a bitmap for RemoteViews. */
 private fun cardText(context: Context, text: String, sp: Float, color: Int): android.graphics.Bitmap {
-    val px = sp * context.resources.displayMetrics.scaledDensity
+    val px = sp * context.resources.displayMetrics.density * widgetFontScale(context)
     val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
         typeface = androidx.core.content.res.ResourcesCompat.getFont(context, R.font.archivo_italic)
         fontVariationSettings = "'wght' 900, 'wdth' 62"
@@ -187,13 +213,16 @@ internal class Reminders(private val context: Context) {
 
 class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action == Intent.ACTION_BOOT_COMPLETED || intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
+        // After a restart or an update the alarms are gone; after a change of time zone or clock the reminder's
+        // hour is a different moment (it used to ring once at the old one).
+        if (intent.action == Intent.ACTION_BOOT_COMPLETED || intent.action == Intent.ACTION_MY_PACKAGE_REPLACED ||
+            intent.action == Intent.ACTION_TIMEZONE_CHANGED || intent.action == Intent.ACTION_TIME_CHANGED) {
             Reminders.schedule(context)
             ChallengeAlerts.schedule(context)
             return
         }
         Reminders.schedule(context)
-        if (PlayerSnapshot.dailyDone(context)) return
+        if (!PlayerSnapshot.known(context) || PlayerSnapshot.dailyDone(context)) return
         if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context,
                 Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         val manager = context.getSystemService(NotificationManager::class.java)
@@ -212,3 +241,6 @@ class ReminderReceiver : BroadcastReceiver() {
             .build())
     }
 }
+
+/** "19:00" with Latin digits whatever the phone's language: String.format follows the locale and printed other numerals. */
+internal fun hourLabel(hour: Int): String = String.format(java.util.Locale.US, "%02d:00", hour)
