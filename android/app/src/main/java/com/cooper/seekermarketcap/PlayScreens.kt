@@ -663,8 +663,10 @@ private const val LOW_SCORE = 2
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 // "Duel 3", as the game and the review call it: "R3" was shorthand nobody was told.
                 Text("DUEL ${pick.index}", style = tagStyle, color = Ink.inkSoft)
+                // Two lines before anything is cut: at the largest font "HBAR > RENDER" lost its second token to "…",
+                // and the second token is the answer the player missed.
                 Text("${bigger.symbol.uppercase()} > ${smaller.symbol.uppercase()}", style = cardStyle.copy(fontSize = 19.sp),
-                    color = Ink.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    color = Ink.ink, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 Text("by ${gap(pick.difference)}", style = MaterialTheme.typography.labelLarge, color = Ink.inkSoft)
             }
         }
