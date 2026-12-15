@@ -37,7 +37,7 @@ The landing page, privacy policy and terms are built in `worker/site.mjs`; `node
 
 ## Free plan budget
 
-D1's free plan allows 5 million rows read a day for the whole account; past that every request fails until 00:00 UTC. `npx wrangler d1 insights cap-duel --timePeriod 1h --sort-type sum --sort-by reads --json` shows which statements read the most. The week's points and the day's player counts are kept as totals (`week_points`, `daily_counts`, maintained by triggers on `games`), and badge rarity is counted once an hour into one row (`badge_rarity`).
+D1's free plan allows 5 million rows read a day for the whole account; past that every request fails until 00:00 UTC. `npx wrangler d1 insights cap-duel --timePeriod 1h --sort-type sum --sort-by reads --json` shows which statements read the most. The week's points, the all-time, Endless and Meme only boards and the day's player counts are kept as totals (`week_points`, `daily_counts`, maintained by triggers on `games`), and badge rarity is counted once an hour into one row (`badge_rarity`). `daily_limits` caps what one day can cost: new share pictures, `.skr` look-ups per wallet and challenges sent by name.
 
 ## Maintenance routes
 
