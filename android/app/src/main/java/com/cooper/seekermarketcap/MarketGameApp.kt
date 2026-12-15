@@ -83,12 +83,18 @@ internal fun Modifier.mat() = drawBehind {
                         auth.seekerName.value = null
                     }
                     // A challenge link opens its challenge once the first visit has loaded, and never over a
-                    // question: a tap on "X challenged you" mid-game used to swap the screen and burn the round.
-                    // It waits for the result (or for the player to leave the game).
+                    // game: a tap on "X challenged you" mid-game used to swap the screen and burn the round, and
+                    // then (0.9.5) to cover the result the moment the last duel was answered. Now the challenge
+                    // is queued behind the game, whose result offers it; if that can't be done (no network),
+                    // it opens once the player has left the game.
                     val link by DeepLinks.challenge.collectAsState()
                     LaunchedEffect(link, game) {
                         val code = link ?: return@LaunchedEffect
-                        snapshotFlow { game.busy || game.home == null || game.midGame }.first { !it }
+                        snapshotFlow { game.busy || game.home == null }.first { !it }
+                        if (game.midGame) {
+                            if (game.queueBehindGame(code)) { DeepLinks.challenge.value = null; return@LaunchedEffect }
+                            snapshotFlow { game.busy || game.view == View.Play }.first { !it }
+                        }
                         game.openChallenge(code)
                         DeepLinks.challenge.value = null
                     }

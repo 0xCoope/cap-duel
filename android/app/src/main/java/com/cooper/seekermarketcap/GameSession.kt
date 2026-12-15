@@ -176,8 +176,14 @@ internal class GameSession(
         if (active != null) { showGame(api.getGame(active.id)); return }
         val slot = "$mode/$kind"
         val key = startKeys.getOrPut(slot) { UUID.randomUUID().toString() }
-        showGame(api.start(key, mode, kind)); startKeys.remove(slot)
+        showGame(deal { api.start(key, mode, kind) }); startKeys.remove(slot)
     }
+    /**
+     * The first duel's ten seconds start on the server the moment the game is dealt. A reply lost on the way
+     * used to end in "Try again" with that duel already burnt: now the same request goes again at once (its key
+     * brings back the same game), the way the next card is asked for.
+     */
+    private suspend fun deal(start: suspend () -> Match): Match = resend({ it <= 3 }, pick = false, call = start)
     /** Opens a challenge link: the sender, the score to beat and, once played, everyone's results. */
     fun openChallenge(code: String) {
         if (busy) return
@@ -230,7 +236,7 @@ internal class GameSession(
         val slot = "challenge/" + open.code
         val key = startKeys.getOrPut(slot) { UUID.randomUUID().toString() }
         try {
-            showGame(api.start(key, "free", open.kind, open.code)); startKeys.remove(slot)
+            showGame(deal { api.start(key, "free", open.kind, open.code) }); startKeys.remove(slot)
             if (queuedChallenge?.code == open.code) queuedChallenge = null
         }
         catch (e: MarketFailure) {
@@ -253,12 +259,22 @@ internal class GameSession(
     }
     /** "Challenge" on another player's profile: play a Classic game, then send it to them. */
     fun challengePlayer(friend: Friend) {
-        if (busy || friend.address == address) return
+        if (busy || friend.address == address || gameInTheWay()) return
         rivalTarget = friend
         play("free", "classic")
     }
+    /**
+     * A challenge starts with a new game, and the server deals none while one is unfinished. Until 0.9.6 the
+     * Challenge buttons opened that old game without a word (a Daily Duel, an Endless run) and nothing was sent.
+     */
+    private fun gameInTheWay(): Boolean {
+        if (home?.active == null) return false
+        issue = "You have a game in progress. Finish it first, then send your challenge."
+        actionToRetry = null; canRetry = false
+        return true
+    }
     /** "Challenge a friend" before playing: type their .skr, play five duels, then send them the score to beat. */
-    fun openFriendFinder() { if (!busy) { findingFriend = true; findError = null; friendMissing = false } }
+    fun openFriendFinder() { if (!busy && !gameInTheWay()) { findingFriend = true; findError = null; friendMissing = false } }
     fun closeFriendFinder() { if (!busy) { findingFriend = false; findError = null; friendMissing = false } }
     fun findFriend(name: String) {
         if (busy) return
@@ -374,15 +390,17 @@ internal class GameSession(
      * One request of a round, sent again while the network is away, for as long as [worth] says it still matters
      * (it is told how many tries have failed). The server's clock does not wait for the "Try again" banner.
      */
-    private suspend fun <T> resend(worth: (Int) -> Boolean, call: suspend () -> T): T {
+    private suspend fun <T> resend(worth: (Int) -> Boolean, pick: Boolean = true, call: suspend () -> T): T {
         var wait = 400L
         var failures = 0
         while (true) {
             try { return call() }
             catch (e: MarketFailure) { throw e }
             catch (e: java.io.IOException) {
+                // Said before giving up as well: a pick that is no longer sent again used to stay under
+                // "Locking in your pick…" for good, next to the "Try again" banner.
+                if (pick) resending = true
                 if (!worth(++failures)) throw e
-                resending = true
                 delay(wait)
                 wait = (wait * 2).coerceAtMost(1600)
             }
@@ -445,8 +463,27 @@ internal class GameSession(
             home = home?.let { it.copy(incoming = left(it.incoming)) }
         }
     }
-    /** The countdown reached 00:00 UTC: a new Daily Duel is waiting. */
-    fun dayTurned() { if (view == View.Home) run { recordVisit() } }
+    /**
+     * The countdown reached 00:00 UTC: a new Daily Duel is waiting. Home shows it, and so does a result left
+     * open over midnight (it used to keep counting down "to tomorrow's duel" with today's already dealt).
+     */
+    fun dayTurned() {
+        // run() itself records the visit of a new day first; nothing more is asked for after it.
+        if (view == View.Home || (view == View.Play && game?.phase == "result")) run { if (newDay()) recordVisit() }
+    }
+    /**
+     * A challenge link or alert opened while a game is being played. The game is not interrupted: the challenge
+     * is queued behind it ("Up next" on the question, "Now play …" on the result). Until 0.9.6 it replaced the
+     * result the moment the last duel was answered. False when it could not be queued (no network, or nothing
+     * left to play): the caller then opens it once the player has left the game.
+     */
+    suspend fun queueBehindGame(code: String): Boolean {
+        val current = game?.takeIf { midGame } ?: return false
+        val open = try { api.challenge(code) } catch (e: CancellationException) { throw e } catch (e: Exception) { return false }
+        if (open.own || open.expired || open.playedGameId != null) return false
+        queuedChallenge = QueuedChallenge(open.code, who(open.creator.displayName, open.creator.address), current.id)
+        return true
+    }
     /** Sound, vibration, reminder and sign out, opened from your own profile. */
     fun settings() { if (!busy && player?.address == address) view = View.Settings }
     fun board(next: Period = period) {

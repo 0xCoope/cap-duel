@@ -33,6 +33,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -109,7 +110,12 @@ private var keptTrial: TrialDuel? = null
     val view = LocalView.current
     var duel by remember { mutableStateOf(keptTrial) }
     LaunchedEffect(Unit) {
-        if (duel == null) duel = (withTimeoutOrNull(2_500) { fetchTrial() } ?: TrialDuel.bundled).also { if (it !== TrialDuel.bundled) keptTrial = it }
+        if (duel == null) {
+            // Asked beside the wait, not inside it: a timeout does not cut a blocked read short, and on a network
+            // that swallows packets the cards lay face down for up to six seconds instead of two and a half.
+            val request = async { fetchTrial() }
+            duel = (withTimeoutOrNull(2_500) { request.await() } ?: TrialDuel.bundled).also { if (it !== TrialDuel.bundled) keptTrial = it }
+        }
     }
     var chosen by rememberSaveable { mutableStateOf<String?>(null) }
     val pick = chosen?.let { id -> duel?.played(id) }

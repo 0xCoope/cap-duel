@@ -43,12 +43,27 @@ import androidx.compose.animation.core.LinearEasing
         Ink.onMat)
     // The sign-in button sits low, where the thumb rests.
     Spacer(Modifier.weight(1f))
-    PrimaryAction(if (state.busy) "Waiting for wallet…" else "Sign in with Seeker", !state.busy, onClick = connect)
+    PrimaryAction(if (state.busy) "Signing in…" else "Sign in with Seeker", !state.busy, onClick = connect)
     BodyText("You sign a message to connect your wallet. No transaction, and playing is free.")
+    LegalLine()
     if (!state.error.isNullOrBlank()) {
         PaperPanel(edge = Ink.red) { BodyText(state.error.orEmpty(), Ink.redInk) }
     }
     CenteredChip("How to play", CapGlyph.Help, onClick = howTo)
+}
+
+/** The agreement the store asks for, said where the player agrees: under the sign-in button, with both documents one tap away. */
+@Composable private fun LegalLine() {
+    val link = androidx.compose.ui.text.TextLinkStyles(androidx.compose.ui.text.SpanStyle(color = Ink.onMat,
+        textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline))
+    Text(androidx.compose.ui.text.buildAnnotatedString {
+        append("By signing in you agree to the ")
+        pushLink(androidx.compose.ui.text.LinkAnnotation.Url(TERMS_URL, link)); append("Terms of Use"); pop()
+        append(" and the ")
+        pushLink(androidx.compose.ui.text.LinkAnnotation.Url(PRIVACY_URL, link)); append("Privacy Policy"); pop()
+        append(".")
+    }, style = MaterialTheme.typography.bodySmall, color = Ink.onMatSoft, modifier = Modifier.fillMaxWidth(),
+        textAlign = androidx.compose.ui.text.style.TextAlign.Center)
 }
 
 /** "10h 15m" to the next Daily Duel, ticking each minute; [onNewDay] fires once the UTC day turns. */
@@ -61,7 +76,9 @@ import androidx.compose.animation.core.LinearEasing
             delay(60_000 - System.currentTimeMillis() % 60_000 + 50)
             now = System.currentTimeMillis()
             // Keeps counting to the next deal after the day turns (it used to stop here and freeze the line).
-            if (utcDay(now) != day) { day = utcDay(now); turned() }
+            // The server is asked a few seconds later: a phone whose clock runs a little fast would get
+            // yesterday's answer and keep it.
+            if (utcDay(now) != day) { day = utcDay(now); delay(4_000); turned() }
         }
     }
     return nextDuelText(now)
@@ -181,12 +198,14 @@ internal fun yesterdayLine(y: Yesterday?): String? {
     val day = daily.day ?: java.time.LocalDate.now(java.time.ZoneOffset.UTC).toString()
     val number = dailyNumber(day)
     val streak = home.player.streak
+    // Watched whether or not today's is played: an unplayed card left open over 00:00 UTC kept yesterday's number.
+    val nextDuel = rememberNextDuel(controller::dayTurned)
     Column(Modifier.fillMaxWidth().graphicsLayer { rotationZ = -.8f }.paper(RoundedCornerShape(20.dp), 10.dp)) {
         Row(Modifier.fillMaxWidth().background(Ink.mat).padding(horizontal = 16.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Text((if (number > 0) "DAILY DUEL #$number" else "DAILY DUEL") + " · " + todayLabel().uppercase(), style = tagStyle,
                 color = Ink.onMat, modifier = Modifier.weight(1f))
-            if (streak > 0) Row(Modifier.semantics(mergeDescendants = true) { contentDescription = "$streak-day Daily streak" },
+            if (streak > 0) Row(Modifier.semantics(mergeDescendants = true) { contentDescription = "$streak-day streak" },
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 CapIcon(CapGlyph.Flame, Modifier.size(16.dp), Ink.signal)
                 Text("$streak", style = cardStyle.copy(fontSize = 17.sp, lineHeight = 18.sp), color = Ink.signal)
@@ -207,14 +226,14 @@ internal fun yesterdayLine(y: Yesterday?): String? {
                     }
                 }
                 dailyStanding(daily)?.let { Text(it, style = MaterialTheme.typography.titleMedium, color = Ink.ink) }
-                NextDuelLine(rememberNextDuel(controller::dayTurned))
+                NextDuelLine(nextDuel)
             } else {
                 Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
                     VsBurst(Modifier.graphicsLayer { rotationZ = -4f })
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text(if (daily.status == "active") "Your run is waiting" else "Today’s five duels",
+                        Text(if (daily.status == "active") "Your game is waiting" else "Today’s five duels",
                             style = MaterialTheme.typography.headlineSmall, color = Ink.ink)
-                        Text("The same pairs for every player. One run, then a new deal at 00:00 UTC.",
+                        Text("The same five duels for every player. One game a day, then a new deal at 00:00 UTC.",
                             style = MaterialTheme.typography.bodySmall, color = Ink.inkSoft)
                     }
                 }
@@ -429,6 +448,16 @@ internal fun yesterdayLine(y: Yesterday?): String? {
 }
 
 /** A Daily Duel with this many right leads with sharing; a game at or below [LOW_SCORE] lists the duels that got away. */
+/**
+ * True for a Daily Duel of an earlier UTC day while today's is dealt and not finished. The game's own start
+ * day decides, not the home data alone: right after the last duel the home data still says "not played" for
+ * a moment (or for as long as the phone is offline), and that must not turn a fresh result into an old one.
+ */
+internal fun staleDaily(match: Match, today: DailyInfo?,
+    utcToday: String = java.time.LocalDate.now(java.time.ZoneOffset.UTC).toString()): Boolean =
+    match.daily && today != null && !today.completed && today.gameId != match.id &&
+        match.started?.take(10)?.let { it != (today.day ?: utcToday).take(10) } == true
+
 private const val HIGH_SCORE = 4
 private const val LOW_SCORE = 2
 
@@ -454,7 +483,13 @@ private const val LOW_SCORE = 2
     TopBar()
     InviteDialog(controller)
     RivalPanel(match)
-    val standing = controller.home?.daily?.takeIf { match.daily && it.gameId == match.id && it.completed }
+    val today = controller.home?.daily
+    // Left open over 00:00 UTC, this is yesterday's Daily Duel and today's is dealt: it is the next thing to
+    // play. The standing this card was stamped with stays on it after the home data moves on to the new day.
+    val stale = staleDaily(match, today)
+    val stamped = remember(match.id) { arrayOfNulls<DailyInfo>(1) }
+    today?.takeIf { match.daily && it.gameId == match.id && it.completed }?.let { stamped[0] = it }
+    val standing = stamped[0]
     val stamp = dailyStamp(standing)
     ScoreCard(match, player?.bestEndless, player?.streak?.takeIf { low }, stamp, dailyStanding(standing), land)
     if (stamp == null) dailyStanding(standing)?.let {
@@ -463,12 +498,11 @@ private const val LOW_SCORE = 2
     if (controller.game?.id == match.id) {
         if (controller.freshBadges.isNotEmpty()) NewBadgeStrip(controller.freshBadges) else NextBadgeLine(player)
     }
-    if (match.daily) TomorrowDuel()
+    if (match.daily && !stale) TomorrowDuel(controller::dayTurned)
 
     val playAgain = { if (match.daily) controller.play("free") else controller.play("free", match.kind) }
     val target = controller.rivalTarget
     val rival = match.rival
-    val today = controller.home?.daily
     var shareShown = false
     var challengeShown = !match.challengeable
     var soloChip = false
@@ -495,10 +529,16 @@ private const val LOW_SCORE = 2
             SecondaryAction("Share result", !controller.busy, onClick = share)
             shareShown = true; soloChip = true
         }
-        // A free game finished before today's Daily Duel: the ranked run is the next thing to play.
-        !match.daily && today != null && !today.completed -> {
-            PrimaryAction(if (today.status == "active") "Resume Daily Duel" else "Play Daily Duel", !controller.busy) { controller.play("daily") }
-            SecondaryAction("Play again", !controller.busy, onClick = playAgain)
+        // A free game finished before today's Daily Duel, or yesterday's Daily Duel still on screen after
+        // 00:00 UTC (it used to count down "to tomorrow's duel" with no way into today's): the ranked game is next.
+        today != null && !today.completed && (!match.daily || stale) -> {
+            PrimaryAction(when {
+                today.status == "active" -> "Resume Daily Duel"
+                match.daily -> "Play today’s Daily Duel"
+                else -> "Play Daily Duel"
+            }, !controller.busy) { controller.play("daily") }
+            if (match.daily) { SecondaryAction("Share result", !controller.busy, onClick = share); shareShown = true }
+            else SecondaryAction("Play again", !controller.busy, onClick = playAgain)
         }
         match.daily && high -> {
             PrimaryAction("Share result", !controller.busy, onClick = share)
@@ -548,7 +588,7 @@ private const val LOW_SCORE = 2
  * the tap asks Android for the permission, so challenge notifications start working with it. Once Android stops
  * asking (two refusals) the chip opens the app's notification settings instead.
  */
-@Composable internal fun TomorrowDuel() {
+@Composable internal fun TomorrowDuel(onNewDay: () -> Unit = {}) {
     val context = LocalContext.current
     val reminders = remember { Reminders(context.applicationContext) }
     var allowed by remember { mutableStateOf(reminders.allowed) }
@@ -568,7 +608,7 @@ private const val LOW_SCORE = 2
         if (sentToSettings && allowed) { sentToSettings = false; turnOn() }
         onPauseOrDispose { }
     }
-    val time = rememberNextDuel()
+    val time = rememberNextDuel(onNewDay)
     val on = reminders.enabled && allowed
     Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(14.dp),
         verticalAlignment = Alignment.CenterVertically) {
@@ -585,7 +625,7 @@ private const val LOW_SCORE = 2
             on -> Row(Modifier.semantics(mergeDescendants = true) { }, horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 CapIcon(CapGlyph.Bell, Modifier.size(16.dp), Ink.onMatSoft)
-                Text("Reminder at %02d:00".format(reminders.hour), style = MaterialTheme.typography.labelLarge, color = Ink.onMatSoft)
+                Text("Reminder at " + hourLabel(reminders.hour), style = MaterialTheme.typography.labelLarge, color = Ink.onMatSoft)
             }
             !reminders.undecided && !reminders.enabled -> Unit
             reminders.refusals >= 2 && android.os.Build.VERSION.SDK_INT >= 33 -> ChipAction("Open settings", CapGlyph.Settings,
@@ -621,7 +661,8 @@ private const val LOW_SCORE = 2
             val smaller = if (bigger == pick.pair.left) pick.pair.right else pick.pair.left
             Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("R${pick.index}", style = tagStyle, color = Ink.inkSoft)
+                // "Duel 3", as the game and the review call it: "R3" was shorthand nobody was told.
+                Text("DUEL ${pick.index}", style = tagStyle, color = Ink.inkSoft)
                 Text("${bigger.symbol.uppercase()} > ${smaller.symbol.uppercase()}", style = cardStyle.copy(fontSize = 19.sp),
                     color = Ink.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 Text("by ${gap(pick.difference)}", style = MaterialTheme.typography.labelLarge, color = Ink.inkSoft)
