@@ -667,9 +667,11 @@ private const val LOW_SCORE = 2
                 }
             }
             if (!match.endless) Badges(match.answers, showPoints = true)
-            val record = match.record
             // Free play and Meme only do not count for the week: their card prints the best game in the mode and
             // the accuracy. (It used to print "WEEKLY RANK —" and "POINTS THIS WEEK 0" under a good score.)
+            // A challenge's card prints neither: the panel above it has both scores, and "BEST FREE PLAY"
+            // under the title CHALLENGE read as a third, unrelated number.
+            val record = match.record.takeIf { match.rival == null }
             if (match.endless || match.daily || record != null) {
                 HorizontalDivider(color = Ink.foil)
                 // A gap, so two long labels at a large font wrap inside their halves and never touch.
