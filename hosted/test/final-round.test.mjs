@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
-import { openDB, weekTotalsSql } from '../../server/database.mjs';
+import { openDB, weekTotalsSql, boardTotalsSql } from '../../server/database.mjs';
 import { visit } from '../../server/auth.mjs';
 import { bandFor, normalizeSnapshotCoins, snapshotKey, ENDLESS_KNOWN_ROUNDS, KNOWN_VOLUME } from '../../server/markets.mjs';
 import * as local from '../../server/game.mjs';
@@ -455,6 +455,7 @@ test('the worker closes the unfinished Daily Duels in the hour after the deadlin
 test('the migration that goes to D1 is the one these tests run', () => {
   const sql = text => text.split('\n').filter(line => !line.startsWith('--')).join('\n').trim();
   assert.equal(sql(readFileSync(new URL('../drizzle/0012_week_totals.sql', import.meta.url), 'utf8')), sql(weekTotalsSql));
+  assert.equal(sql(readFileSync(new URL('../drizzle/0016_board_totals.sql', import.meta.url), 'utf8')), sql(boardTotalsSql));
 });
 
 // What week_points and daily_counts must hold, worked out from the games themselves.
@@ -466,6 +467,16 @@ function totalsFromGames(sqlite) {
     const row = weeks.get(key) ?? {points:0, correct:0, games:0};
     weeks.set(key, {points:row.points + g.points, correct:row.correct + g.score, games:row.games + 1});
     days.set(g.day, (days.get(g.day) ?? 0) + 1);
+  }
+  // The boards kept under a name in place of a week (0016): All time sums, Endless and Meme only hold the best.
+  for (const g of sqlite.prepare('SELECT * FROM games WHERE finished IS NOT NULL').all()) {
+    const add = (board, value, best) => {
+      const key = board + ' ' + g.address, row = weeks.get(key) ?? {points:best ? -Infinity : 0, correct:0, games:0};
+      weeks.set(key, {points:best ? Math.max(row.points, value) : row.points + value, correct:row.correct + g.score, games:row.games + 1});
+    };
+    if (g.kind !== 'endless' && (g.mode === 'daily' || g.finished < '2026-12-14')) add('all', g.points, false);
+    if (g.kind === 'endless') add('endless-all', g.score, true);
+    if (g.kind === 'meme') add('meme-all', g.points, true);
   }
   return {weeks:[...weeks].sort().map(([key, row]) => [key, row.points, row.correct, row.games]), days:[...days].sort()};
 }
@@ -540,7 +551,7 @@ for (const [name, api] of [['hosted', hosted], ['local', local]]) {
     sql(`INSERT INTO games (id,address,day,started,finished,position,phase,pairs,answers,score,mode,points,kind)
       VALUES('late','D','2026-12-13/pool-v2','2026-12-13T23:47:00.000Z','2026-12-14T00:06:00.000Z',5,'result','[]','[]',5,'daily',906,'classic')`);
     // That last one is the duel the board already counts in the week of 14 Dec, where it was finished: it stays there.
-    assert.deepEqual(s.sqlite.prepare("SELECT week, points FROM week_points WHERE address='D'").all().map(r => [r.week, r.points]), [['2026-12-14', 906]]);
+    assert.deepEqual(s.sqlite.prepare("SELECT week, points FROM week_points WHERE address='D' ORDER BY week").all().map(r => [r.week, r.points]), [['2026-12-14', 906], ['all', 906]]);
     assert.deepEqual((await week('D', '2026-12-20T12:00:00.000Z')).own, [1, 906]);
   });
 }

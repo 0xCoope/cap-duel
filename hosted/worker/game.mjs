@@ -96,6 +96,13 @@ export async function closeStaleDailies(db, now) {
   return results.length;
 }
 
+// The cron's daily tidy-up: a start request is kept so that a start sent twice gets one game, which matters
+// for seconds; two days after its game finished nothing asks for it again, and the table grew by a row a game.
+export const REQUESTS_KEPT_MS = 2 * 86_400_000;
+export const tidyRequests = (db, now) => db.prepare(`DELETE FROM game_requests WHERE EXISTS
+  (SELECT 1 FROM games g WHERE g.id=game_requests.game_id AND g.finished<?)`)
+  .bind(new Date(Date.parse(now) - REQUESTS_KEPT_MS).toISOString()).run();
+
 async function snapshot(db, game) {
   const row = await db.prepare('SELECT taken, coins FROM snapshots WHERE day=?').bind(game.day).first();
   return {taken:row.taken,coins:new Map(JSON.parse(row.coins).map(coin=>[coin.id,coin]))};
@@ -257,11 +264,16 @@ export async function answerGame(db,id,address,{index,tokenId},now) {
   const verdict = judge(game,coins,tokenId,now);
   // Only the first committed choice wins. A duplicate never increments score
   // or moves an already-advanced question back to its reveal.
+  // "finished" is set only by the answer that ends the game. SQLite rewrites every index that names a column
+  // in SET, changed or not, and the triggers that keep the boards run on it: set to NULL on each answer it
+  // was most of the 98 rows a Daily Duel wrote, against a daily allowance of 100,000 (audit, 15 Dec).
+  // A game still in a question is never finished, so leaving it out changes nothing.
+  const ends = finishesGame(game,index,verdict.correct);
   await db.prepare(`UPDATE games SET phase='reveal',answers=json_insert(answers,'$[#]',?),timings=json_insert(timings,'$[#]',?),
-      score=score+?,points=points+?,run=?,best_run=max(best_run,?),meme_hits=meme_hits+?,quick=quick+?,tail_hits=tail_hits+?,finished=?
+      score=score+?,points=points+?,run=?,best_run=max(best_run,?),meme_hits=meme_hits+?,quick=quick+?,tail_hits=tail_hits+?${ends ? ',finished=?' : ''}
     WHERE id=? AND address=? AND phase='question' AND position=? AND json_array_length(answers)=?`)
     .bind(verdict.choice,verdict.elapsed,verdict.correct?1:0,verdict.points,verdict.run,verdict.run,verdict.memeHit,verdict.quick,verdict.tailHit,
-      finishesGame(game,index,verdict.correct)?now:null,id,address,index,index-1).run();
+      ...(ends ? [now] : []),id,address,index,index-1).run();
   return getGame(db,id,address,now);
 }
 
@@ -273,8 +285,10 @@ export async function nextQuestion(db,id,address,index,now) {
     const needsPair = !current.finished && current.kind==='endless' && JSON.parse(current.pairs).length <= index;
     const coins = needsPair ? [...(await snapshot(db,current)).coins.values()] : null;
     const {pairs,finished} = advance(current,() => coins,now);
-    await db.prepare("UPDATE games SET position=?,phase=?,asked=?,pairs=?,finished=? WHERE id=? AND address=? AND position=? AND phase='reveal'")
-      .bind(finished?index:index+1,finished?'result':'question',now,pairs,finished,id,address,index).run();
+    // Only an Endless run that has no matchup left ends here; any other game keeps the "finished" it has.
+    const ends = finished !== current.finished;
+    await db.prepare(`UPDATE games SET position=?,phase=?,asked=?,pairs=?${ends ? ',finished=?' : ''} WHERE id=? AND address=? AND position=? AND phase='reveal'`)
+      .bind(finished?index:index+1,finished?'result':'question',now,pairs,...(ends ? [finished] : []),id,address,index).run();
   }
   const game = await ownGame(db,id,address);
   if (game.phase!=='result' && game.position<=index) {

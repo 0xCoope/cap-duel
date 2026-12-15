@@ -54,7 +54,6 @@ export function openDB(path) {
     );
     CREATE UNIQUE INDEX IF NOT EXISTS one_open ON games(address) WHERE finished IS NULL;
     CREATE INDEX IF NOT EXISTS wallet_history ON games(address, started DESC);
-    CREATE INDEX IF NOT EXISTS leaderboard_period ON games(finished, address, score);
     CREATE TABLE IF NOT EXISTS game_requests (
       address TEXT NOT NULL,
       request_key TEXT NOT NULL,
@@ -202,11 +201,86 @@ export const badgeRaritySql = `
 CREATE TABLE badge_rarity (id INTEGER PRIMARY KEY CHECK (id = 1), at INTEGER NOT NULL, value TEXT NOT NULL);
 `;
 
+// Same steps as hosted/drizzle/0016_board_totals.sql (audit of 0.9.6): the All time, Endless and Meme only boards kept
+// as rows of week_points, the indexes that every answer rewrote dropped, and the table of daily counters.
+export const boardTotalsSql = `
+CREATE TABLE daily_limits (day TEXT NOT NULL, name TEXT NOT NULL, used INTEGER NOT NULL, PRIMARY KEY (day, name)) WITHOUT ROWID;
+CREATE INDEX game_shares_owner ON game_shares(address);
+INSERT INTO week_points(week,address,points,correct,games)
+  SELECT 'all', address, SUM(points), SUM(score), COUNT(*) FROM games
+  WHERE finished IS NOT NULL AND kind<>'endless' AND (mode='daily' OR finished < '2026-12-14') GROUP BY address;
+INSERT INTO week_points(week,address,points,correct,games)
+  SELECT 'endless-all', address, MAX(score), SUM(score), COUNT(*) FROM games WHERE finished IS NOT NULL AND kind='endless' GROUP BY address;
+INSERT INTO week_points(week,address,points,correct,games)
+  SELECT 'meme-all', address, MAX(points), SUM(score), COUNT(*) FROM games WHERE finished IS NOT NULL AND kind='meme' GROUP BY address;
+CREATE TRIGGER boards_finished AFTER UPDATE OF finished ON games
+WHEN OLD.finished IS NULL AND NEW.finished IS NOT NULL
+BEGIN
+  INSERT INTO week_points(week,address,points,correct,games)
+    SELECT 'all', NEW.address, NEW.points, NEW.score, 1 WHERE NEW.kind<>'endless' AND (NEW.mode='daily' OR NEW.finished < '2026-12-14')
+    ON CONFLICT(week,address) DO UPDATE SET points=points+excluded.points, correct=correct+excluded.correct, games=games+1;
+  INSERT INTO week_points(week,address,points,correct,games)
+    SELECT 'endless-all', NEW.address, NEW.score, NEW.score, 1 WHERE NEW.kind='endless'
+    ON CONFLICT(week,address) DO UPDATE SET points=max(points,excluded.points), correct=correct+excluded.correct, games=games+1;
+  INSERT INTO week_points(week,address,points,correct,games)
+    SELECT 'meme-all', NEW.address, NEW.points, NEW.score, 1 WHERE NEW.kind='meme'
+    ON CONFLICT(week,address) DO UPDATE SET points=max(points,excluded.points), correct=correct+excluded.correct, games=games+1;
+END;
+CREATE TRIGGER boards_inserted AFTER INSERT ON games
+WHEN NEW.finished IS NOT NULL
+BEGIN
+  INSERT INTO week_points(week,address,points,correct,games)
+    SELECT 'all', NEW.address, NEW.points, NEW.score, 1 WHERE NEW.kind<>'endless' AND (NEW.mode='daily' OR NEW.finished < '2026-12-14')
+    ON CONFLICT(week,address) DO UPDATE SET points=points+excluded.points, correct=correct+excluded.correct, games=games+1;
+  INSERT INTO week_points(week,address,points,correct,games)
+    SELECT 'endless-all', NEW.address, NEW.score, NEW.score, 1 WHERE NEW.kind='endless'
+    ON CONFLICT(week,address) DO UPDATE SET points=max(points,excluded.points), correct=correct+excluded.correct, games=games+1;
+  INSERT INTO week_points(week,address,points,correct,games)
+    SELECT 'meme-all', NEW.address, NEW.points, NEW.score, 1 WHERE NEW.kind='meme'
+    ON CONFLICT(week,address) DO UPDATE SET points=max(points,excluded.points), correct=correct+excluded.correct, games=games+1;
+END;
+CREATE TRIGGER boards_deleted AFTER DELETE ON games
+WHEN OLD.finished IS NOT NULL
+BEGIN
+  DELETE FROM week_points WHERE week IN ('all','endless-all','meme-all') AND address=OLD.address;
+  INSERT INTO week_points(week,address,points,correct,games)
+    SELECT 'all', address, SUM(points), SUM(score), COUNT(*) FROM games
+    WHERE address=OLD.address AND finished IS NOT NULL AND kind<>'endless' AND (mode='daily' OR finished < '2026-12-14') GROUP BY address;
+  INSERT INTO week_points(week,address,points,correct,games)
+    SELECT 'endless-all', address, MAX(score), SUM(score), COUNT(*) FROM games
+    WHERE address=OLD.address AND finished IS NOT NULL AND kind='endless' GROUP BY address;
+  INSERT INTO week_points(week,address,points,correct,games)
+    SELECT 'meme-all', address, MAX(points), SUM(score), COUNT(*) FROM games
+    WHERE address=OLD.address AND finished IS NOT NULL AND kind='meme' GROUP BY address;
+END;
+CREATE TRIGGER boards_changed AFTER UPDATE OF points, score, address, finished, mode, kind ON games
+WHEN OLD.finished IS NOT NULL AND (NEW.points<>OLD.points OR NEW.score<>OLD.score OR NEW.address<>OLD.address
+  OR NEW.finished IS NOT OLD.finished OR NEW.mode<>OLD.mode OR NEW.kind<>OLD.kind)
+BEGIN
+  DELETE FROM week_points WHERE week IN ('all','endless-all','meme-all') AND address IN (OLD.address, NEW.address);
+  INSERT INTO week_points(week,address,points,correct,games)
+    SELECT 'all', address, SUM(points), SUM(score), COUNT(*) FROM games
+    WHERE address IN (OLD.address, NEW.address) AND finished IS NOT NULL AND kind<>'endless' AND (mode='daily' OR finished < '2026-12-14') GROUP BY address;
+  INSERT INTO week_points(week,address,points,correct,games)
+    SELECT 'endless-all', address, MAX(score), SUM(score), COUNT(*) FROM games
+    WHERE address IN (OLD.address, NEW.address) AND finished IS NOT NULL AND kind='endless' GROUP BY address;
+  INSERT INTO week_points(week,address,points,correct,games)
+    SELECT 'meme-all', address, MAX(points), SUM(score), COUNT(*) FROM games
+    WHERE address IN (OLD.address, NEW.address) AND finished IS NOT NULL AND kind='meme' GROUP BY address;
+END;
+DROP INDEX IF EXISTS leaderboard_period;
+DROP INDEX IF EXISTS leaderboard_points;
+DROP INDEX IF EXISTS daily_points;
+DROP INDEX IF EXISTS daily_board;
+DROP INDEX IF EXISTS endless_board;
+CREATE INDEX endless_runs ON games(finished, address, score) WHERE kind='endless' AND finished IS NOT NULL;
+`;
+
 function migrate(db) {
   const columns = () => new Set([...db.prepare('PRAGMA table_info(games)').all(), ...db.prepare('PRAGMA table_info(profiles)').all(),
     ...db.prepare('PRAGMA table_info(challenge_invites)').all()].map(column => column.name));
   const tables = () => new Set(db.prepare("SELECT name FROM sqlite_master WHERE type IN ('table','index')").all().map(row => row.name));
-  for (const [column, sql] of [['mode', upgradeSql], ['kind', stageTwoSql], ['challenge_invites', invitesSql], ['badges', badgesSql], ['seeker_id', seekerIdSql], ['game_shares', sharesSql], ['declined', declinedSql], ['avatar', avatarSql], ['daily_points', readBudgetSql], ['daily_rank', dailyRankSql], ['week_points', weekTotalsSql], ['void_days', marketGapsSql], ['share_cards_owner', shareCardsSql], ['badge_rarity', badgeRaritySql]]) {
+  for (const [column, sql] of [['mode', upgradeSql], ['kind', stageTwoSql], ['challenge_invites', invitesSql], ['badges', badgesSql], ['seeker_id', seekerIdSql], ['game_shares', sharesSql], ['declined', declinedSql], ['avatar', avatarSql], ['daily_points', readBudgetSql], ['daily_rank', dailyRankSql], ['week_points', weekTotalsSql], ['void_days', marketGapsSql], ['share_cards_owner', shareCardsSql], ['badge_rarity', badgeRaritySql], ['daily_limits', boardTotalsSql]]) {
     if (columns().has(column) || tables().has(column)) continue;
     db.exec('BEGIN');
     try { db.exec(sql); db.exec('COMMIT'); }

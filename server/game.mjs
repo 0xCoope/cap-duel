@@ -135,8 +135,10 @@ const pointsGames = `kind<>'endless' AND (mode='daily' OR finished < '${DAILY_BO
 // One finished Daily Duel a wallet on the day's board; written the same everywhere so the index daily_rank applies.
 const dailyOf = "mode='daily' AND day=? AND finished IS NOT NULL";
 const periodFilters = {
-  // Only for a week before DAILY_BOARDS_FROM: from then on the Week board is read from week_points (weekTotals).
+  // Only for a week before DAILY_BOARDS_FROM: from then on the Week board is read from week_points (keptTotals).
   week: ["finished >= ? AND " + pointsGames, weekStart],
+  // 'all', 'endless-all' and 'meme-all' are read from week_points too (KEPT_BOARDS). Their filters stay here as
+  // the definition of what those rows hold: the tests work the boards out from the games and compare.
   all: ["finished >= ? AND " + pointsGames, () => ''],
   day: [dailyOf, snapshotKey, undefined, undefined, true],
   yesterday: [dailyOf, now => yesterdayKey(now), undefined, undefined, true],
@@ -144,13 +146,19 @@ const periodFilters = {
   'endless-all': ["finished >= ? AND kind='endless'", () => '', 'MAX(score)'],
   'meme-all': ["finished >= ? AND kind='meme'", () => '', 'MAX(points)'],
 };
-const genesisOnlySql = ' AND address IN (SELECT address FROM profiles WHERE genesis=1)';
+// "+address" keeps this a check on each row of the board. Without the plus the planner started from the holders
+// and read every game each of them ever played (the week's Endless board: 2,600 rows for nine players).
+const genesisOnlySql = ' AND +address IN (SELECT address FROM profiles WHERE genesis=1)';
 // The Week board from DAILY_BOARDS_FROM on: each wallet's Daily Duel points of the week are kept in week_points
 // (see 0012_week_totals.sql), so a wallet's rank reads the rows ahead of it and a page reads the week's wallets,
 // not every Daily Duel of the week. Same columns and binds as the boards worked out from the games.
-function weekTotals(now, genesisOnly) {
+// The All time, Endless and Meme only boards are kept the same way since the audit of 0.9.6, under their own
+// names in place of a week (see 0016_board_totals.sql): they read every game ever played, three times a board.
+// 'all' sums the points of the games pointsGames lets through; the other two hold each wallet's best.
+const KEPT_BOARDS = new Set(['all', 'endless-all', 'meme-all']);
+function keptTotals(key, genesisOnly) {
   const only = genesisOnly ? genesisOnlySql : '';
-  return {start:weekStart(now).slice(0,10),
+  return {start:key,
     sql:`WITH ranks AS (
   SELECT address, points, correct, games, RANK() OVER(ORDER BY points DESC) AS rank FROM week_points WHERE week=?${only}
 )`,
@@ -164,11 +172,13 @@ function weekTotals(now, genesisOnly) {
 // Returns the ranking CTE (sql), one wallet's row on the board (standing), the number of wallets on it (count)
 // and the value they start from. genesisOnly keeps the Seeker Genesis Token holders and ranks them among themselves.
 // Binds: sql and count take start; standing takes start twice, the address, then the time in ms.
-export function period(name, now, genesisOnly = false) {
+// fromGames: work a kept board out from the games themselves, as before the totals (the tests compare the two).
+export function period(name, now, genesisOnly = false, fromGames = false) {
   // hasOwn: "constructor" and "__proto__" are not periods (they answered 500).
   const entry = typeof name === 'string' && Object.hasOwn(periodFilters, name) ? periodFilters[name] : null;
   if (!entry) throw new ApiError(400,'invalid_period','Unknown leaderboard period.');
-  if (name === 'week' && weekStart(now) >= DAILY_BOARDS_FROM) return weekTotals(now, genesisOnly);
+  if (name === 'week' && weekStart(now) >= DAILY_BOARDS_FROM) return keptTotals(weekStart(now).slice(0,10), genesisOnly);
+  if (KEPT_BOARDS.has(name) && !fromGames) return keptTotals(name, genesisOnly);
   const filter = entry[0] + (genesisOnly ? genesisOnlySql : '');
   // A day's board without the Genesis filter has its player count kept in daily_counts.
   const count = entry[4] && !genesisOnly ? dailyPlayersSql : 'SELECT COUNT(DISTINCT address) AS n FROM games WHERE ' + filter;

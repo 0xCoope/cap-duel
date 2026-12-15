@@ -152,3 +152,93 @@ test('a podium is judged on the latest closed duels and kept once seen', async t
   // D never opened the app between duels, and each finished duel still judged the one before it.
   assert.ok((await hosted.profile(s.db, 'D', s.clock())).badges.includes('podium'));
 });
+
+// The All time, Endless and Meme only boards are rows of week_points kept by triggers (0016). Whatever happens
+// to the games, each board read from those rows is the board worked out from the games themselves.
+for (const [name, api] of [['hosted', hosted], ['local', local]]) {
+  test(`${name}: the kept boards are the boards worked out from the games, after play and after changes by hand`, async t => {
+    const wallets = ['A', 'B', 'C', 'D', 'E'];
+    const s = setup(t, api, wallets, '2026-12-13T10:00:00.000Z');
+    s.sqlite.prepare("UPDATE profiles SET genesis=1 WHERE address IN ('B','D')").run();
+    const page = {offset:0, limit:25};
+    const boards = ['all', 'endless-all', 'meme-all'];
+    async function fromGames(board, viewer, genesisOnly) {
+      const {sql, standing, count, start} = local.period(board, s.clock(), genesisOnly, true);
+      const rows = s.sqlite.prepare(local.boardSql(sql)).all(start, page.limit, page.offset, Date.parse(s.clock()));
+      const own = s.sqlite.prepare(standing).get(start, start, viewer, Date.parse(s.clock()));
+      return {rows:rows.map(r => [r.address, r.rank, r.points, r.correct, r.games]), own:own ? [own.rank, own.points, own.correct, own.games] : [null, 0, 0, 0],
+        total:s.sqlite.prepare(count).get(start).n};
+    }
+    async function kept(board, viewer, genesisOnly) {
+      const b = await api.leaderboard(s.db, viewer, board, s.clock(), page, genesisOnly);
+      return {rows:b.rows.map(r => [r.address, r.rank, r.points, r.correct, r.games]), own:[b.own.rank, b.own.points, b.own.correct, b.own.games], total:b.total};
+    }
+    let checks = 0;
+    async function same(label) {
+      for (const board of boards) for (const genesisOnly of [false, true]) for (const viewer of wallets) {
+        assert.deepEqual(await kept(board, viewer, genesisOnly), await fromGames(board, viewer, genesisOnly), `${label}: ${board}${genesisOnly ? ' (Genesis)' : ''} seen by ${viewer}`);
+        checks++;
+      }
+    }
+    await same('empty');
+    // A seeded mix of every kind of game over the days around 14 Dec, when the points boards became Daily-only.
+    let seed = 20261215;
+    const random = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+    const marks = n => Array.from({length:n}, () => random() < 0.7);
+    for (const day of ['13', '14', '15', '16']) {
+      for (let turn = 0; turn < 14; turn++) {
+        const wallet = wallets[Math.floor(random() * wallets.length)];
+        s.state.now = `2026-12-${day}T${String(10 + turn).padStart(2, '0')}:00:00.000Z`;
+        const [mode, kind] = [['daily', 'classic'], ['free', 'classic'], ['free', 'meme'], ['free', 'endless']][Math.floor(random() * 4)];
+        let game = await s.start(wallet, {mode, kind});
+        if (game.phase === 'result') continue;                       // today's Daily Duel is already played
+        if (random() < 0.15) { await s.answer(game, wallet, true); game = null; }      // left open: the next start resumes it
+        else if (game.kind === 'endless' || kind === 'endless') {
+          for (let i = 0; game.phase !== 'result' && i < 12; i++) game = (await s.finish(game, wallet, [random() < 0.75]));
+          if (game.phase !== 'result') game = await s.finish(game, wallet, [false]);
+        } else game = await s.finish(game, wallet, marks(5 - (game.index - 1)));
+      }
+      await same('after ' + day + ' Dec');
+    }
+    // Close what was left open (the cron), then touch finished games by hand, as a correction or a clean-up would.
+    s.state.now = '2026-12-18T01:05:00.000Z';
+    await api.closeStaleDailies(s.db, s.clock());
+    await same('after the cron');
+    const pick = where => s.sqlite.prepare(`SELECT id, address FROM games WHERE finished IS NOT NULL AND ${where} ORDER BY id LIMIT 1`).get();
+    const by = async (label, text) => { s.sqlite.prepare(text).run(); await same(label); };
+    const daily = pick("mode='daily'"), endless = pick("kind='endless'"), meme = pick("kind='meme'"), old = pick("mode='free' AND kind='classic' AND finished<'2026-12-14'");
+    assert.ok(daily && endless && meme && old, 'the mix has every kind of game');
+    await by('points corrected', `UPDATE games SET points=points+50, score=min(5,score+1) WHERE id='${daily.id}'`);
+    await by('an Endless run raised', `UPDATE games SET score=score+40 WHERE id='${endless.id}'`);
+    await by('and lowered again', `UPDATE games SET score=max(0,score-45) WHERE id='${endless.id}'`);
+    await by('a Meme only game lowered', `UPDATE games SET points=0 WHERE id='${meme.id}'`);
+    await by('a game moved to another wallet', `UPDATE games SET address='E' WHERE id='${old.id}'`);
+    await by('a game reopened', `UPDATE games SET finished=NULL, phase='reveal' WHERE id='${meme.id}' AND NOT EXISTS (SELECT 1 FROM games WHERE address='${meme.address}' AND finished IS NULL)`);
+    await by('a kind changed', `UPDATE games SET kind='classic' WHERE id='${endless.id}'`);
+    s.sqlite.prepare("DELETE FROM game_requests WHERE address='B'").run();
+    s.sqlite.prepare("DELETE FROM duel_challenges WHERE address='B'").run();
+    await by('a wallet removed', "DELETE FROM games WHERE address='B'");
+    assert.equal(s.sqlite.prepare("SELECT COUNT(*) AS n FROM week_points WHERE address='B'").get().n, 0);
+    await by('a finished game inserted', `INSERT INTO games (id,address,day,started,finished,position,phase,pairs,answers,score,mode,points,kind)
+      VALUES('ins','B','2026-12-13/pool-v2','2026-12-13T09:00:00.000Z','2026-12-13T09:05:00.000Z',5,'result','[]','[]',4,'free',555,'meme')`);
+    assert.ok(checks > 400);
+  });
+}
+
+test('the worker sets "finished" once a game: an answer or a next that does not end it leaves the column alone', async t => {
+  const s = setup(t, hosted, ['A']);
+  let game = await s.start('A', {mode:'daily'});
+  s.prepared.length = 0;
+  game = await s.finish(game, 'A', [true, false, true, true]);
+  const updates = () => s.prepared.filter(sql => /^UPDATE games SET/.test(sql.trim()));
+  assert.equal(updates().length, 8);
+  assert.ok(updates().every(sql => !/finished\s*=/.test(sql.split('WHERE')[0])), 'no update of the first four duels names finished');
+  s.prepared.length = 0;
+  await s.answer(game, 'A', true);
+  assert.deepEqual(updates().map(sql => /finished\s*=/.test(sql.split('WHERE')[0])), [true]);
+  s.prepared.length = 0;
+  const result = await hosted.nextQuestion(s.db, game.id, 'A', 5, s.clock());
+  assert.deepEqual([result.phase, result.status, updates().some(sql => /finished\s*=/.test(sql.split('WHERE')[0]))], ['result', 'completed', false]);
+  assert.equal(s.sqlite.prepare("SELECT points FROM week_points WHERE week='all' AND address='A'").get().points, result.points);
+});
+
