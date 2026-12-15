@@ -131,7 +131,7 @@ test('share is refused for unfinished games, other players\' games and anything 
   assert.equal(await code(shareGame(s.db, done.id, 'wallet-A', {card:jpeg(CARD_MAX_BYTES + 1)}, s.start, origin)), 'invalid_card');
   assert.equal(await code(shareGame(s.db, done.id, 'wallet-A', {card:'not base64!'}, s.start, origin)), 'invalid_card');
   // Only the picture the app draws: a JPEG of exactly 1200x630, 200 KB at most.
-  assert.equal(CARD_MAX_BYTES, 200 * 1024);
+  assert.equal(CARD_MAX_BYTES, 150 * 1024);
   const magicOnly = new Uint8Array(4000); magicOnly.set([0xFF,0xD8,0xFF,0xE0]);
   for (const card of [Buffer.from(magicOnly).toString('base64'), jpeg(4000, 1200, 631), jpeg(4000, 1201, 630), jpeg(4000, 630, 1200), jpeg(4000, 4000, 2100), jpeg(900)]) {
     assert.equal(await code(shareGame(s.db, done.id, 'wallet-A', {card}, s.start, origin)), 'invalid_card');

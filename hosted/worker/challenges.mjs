@@ -149,10 +149,11 @@ async function checkInvite(db, address, to, who, now) {
       AND NOT EXISTS(SELECT 1 FROM games g WHERE g.challenge=i.code AND g.address=i.to_address AND g.finished IS NOT NULL)`)
     .bind(address, to, now).first();
   if (open) throw new ApiError(409, 'invite_open', `${who} hasn’t played your last challenge yet. Wait for their score.`);
-  const since = new Date(Date.parse(now) - 86400000).toISOString();
-  const sent = await db.prepare('SELECT COUNT(*) AS n FROM challenge_invites WHERE from_address=? AND created>?').bind(address, since).first();
-  if (sent.n >= INVITES_PER_DAY) throw new ApiError(429, 'invite_limit', `You can send ${INVITES_PER_DAY} challenges a day. Try again tomorrow.`);
+  const sent = await db.prepare('SELECT COUNT(*) AS n FROM challenge_invites WHERE from_address=? AND created>?').bind(address, dayBefore(now)).first();
+  if (sent.n >= INVITES_PER_DAY) throw inviteLimit();
 }
+const dayBefore = now => new Date(Date.parse(now) - 86400000).toISOString();
+const inviteLimit = () => new ApiError(429, 'invite_limit', `You can send ${INVITES_PER_DAY} challenges a day. Try again tomorrow.`);
 
 /**
  * Finds the friend to challenge before the game is played ({to}: .skr name or nickname),
@@ -182,8 +183,14 @@ export async function inviteFriend(db, gameId, address, body, now, origin, rpcUr
   const played = await db.prepare('SELECT 1 AS x FROM games WHERE challenge=? AND address=?').bind(link.code, friend.address).first();
   if (played) throw new ApiError(409, 'friend_played', `${who} already took this challenge.`);
   await checkInvite(db, address, friend.address, who, now);
-  await db.prepare('INSERT OR IGNORE INTO challenge_invites(code,from_address,to_address,created) VALUES(?,?,?,?)')
-    .bind(link.code, address, friend.address, now).run();
+  // The day's limit is checked again inside the insert: a batch of sends started together all passed the
+  // check above before any of them was stored, and one wallet could fill a friend's list.
+  const stored = await db.prepare(`INSERT OR IGNORE INTO challenge_invites(code,from_address,to_address,created)
+    SELECT ?1,?2,?3,?4 WHERE (SELECT COUNT(*) FROM challenge_invites WHERE from_address=?2 AND created>?5)<${INVITES_PER_DAY}`)
+    .bind(link.code, address, friend.address, now, dayBefore(now)).run();
+  if (!stored.meta.changes && !await db.prepare('SELECT 1 AS x FROM challenge_invites WHERE code=? AND to_address=?').bind(link.code, friend.address).first()) {
+    throw inviteLimit();
+  }
   return reply;
 }
 

@@ -15,11 +15,22 @@ export const openAppIntent = origin =>
 // The preview is the 1200x630 JPEG the app draws (75-80 KB each so far); anything else is refused. Until 0.9.6
 // any file up to 400 KB that began like a JPEG was kept, with no limit per wallet, and could be swapped at any
 // time: a script could fill the database, or change the picture under a link already posted next to @0xC00per.
-export const CARD_MAX_BYTES = 200 * 1024, CARD_WIDTH = 1200, CARD_HEIGHT = 630;
+export const CARD_MAX_BYTES = 150 * 1024, CARD_WIDTH = 1200, CARD_HEIGHT = 630;
 /** A wallet keeps the pictures of its last 20 shared games; older links unfurl with the site's own picture. */
 export const CARDS_KEPT = 20;
 /** A game's picture can be sent again (a second tap on Share) for ten minutes after the first one. */
 export const CARD_REPLACE_MS = 10 * 60_000;
+// The limit of 20 is per wallet, and wallets are free: a hundred of them could have filled the database's
+// 500 MB with pictures (audit, 15 Dec). So new pictures also have a budget for everyone together by UTC day
+// (the first week saw 23 in all), and the cron keeps the newest CARDS_TOTAL of the last CARD_DAYS days.
+// A share over the budget still gets its link; the link unfurls with the site's own picture.
+export const CARDS_A_DAY = 300, CARDS_TOTAL = 2000, CARD_DAYS = 30;
+const CARDS_LIMIT = 'cards';
+
+/** The cron's daily tidy-up of share pictures (see CARDS_A_DAY). */
+export const tidyCards = (db, now, total = CARDS_TOTAL) => db.prepare(`DELETE FROM share_cards WHERE created<?1
+  OR game_id IN (SELECT game_id FROM share_cards ORDER BY created DESC, game_id LIMIT -1 OFFSET ${Number(total)})`)
+  .bind(new Date(Date.parse(now) - CARD_DAYS * 86_400_000).toISOString()).run();
 
 /**
  * {width, height} from a JPEG's frame header, or null when the bytes are not a JPEG laid out as an encoder
@@ -80,10 +91,17 @@ export async function shareGame(db, gameId, address, body, now, origin) {
   const card = decodeCard(body?.card);
   if (card) {
     // created stays the time of the first picture, so the ten minutes do not start again with each one.
+    // A game's first picture counts against the day's budget before it is stored (the count is taken first,
+    // so the insert compares with <=); sending a game's picture again does not count.
+    const day = now.slice(0, 10);
     await db.batch([
-      db.prepare(`INSERT INTO share_cards(game_id,address,image,created) VALUES(?,?,?,?)
-        ON CONFLICT(game_id) DO UPDATE SET image=excluded.image WHERE share_cards.created>?`)
-        .bind(gameId, address, card, now, new Date(Date.parse(now) - CARD_REPLACE_MS).toISOString()),
+      db.prepare(`INSERT INTO daily_limits(day,name,used) SELECT ?1,'${CARDS_LIMIT}',1 WHERE NOT EXISTS(SELECT 1 FROM share_cards WHERE game_id=?2)
+        ON CONFLICT(day,name) DO UPDATE SET used=used+1`).bind(day, gameId),
+      db.prepare(`INSERT INTO share_cards(game_id,address,image,created)
+        SELECT ?1,?2,?3,?4 WHERE EXISTS(SELECT 1 FROM share_cards WHERE game_id=?1)
+          OR coalesce((SELECT used FROM daily_limits WHERE day=?6 AND name='${CARDS_LIMIT}'),0)<=${CARDS_A_DAY}
+        ON CONFLICT(game_id) DO UPDATE SET image=excluded.image WHERE share_cards.created>?5`)
+        .bind(gameId, address, card, now, new Date(Date.parse(now) - CARD_REPLACE_MS).toISOString(), day),
       db.prepare(`DELETE FROM share_cards WHERE address=?1 AND game_id NOT IN
         (SELECT game_id FROM share_cards WHERE address=?1 ORDER BY created DESC, game_id LIMIT ${CARDS_KEPT})`).bind(address),
     ]);

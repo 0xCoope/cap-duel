@@ -2,13 +2,14 @@ import {landingPage,privacyPage,termsPage,iconResponse,pageShell} from './site.m
 import {OG_JPG} from './og.mjs';
 import {SHOTS} from './shots.mjs';
 import {ApiError, pagination} from '../../server/util.mjs';
-import {authenticate, session, newChallenge, visit, logout, updateName, refreshNames, refreshGenesis} from './identity.mjs';
-import {closeStaleDailies, demo, home, getGame, startGame, nextQuestion, answerGame, review, profile, ownProfile, leaderboard, history} from './game.mjs';
+import {authenticate, session, newChallenge, visit, logout, updateName, refreshNames, refreshGenesis, lookup} from './identity.mjs';
+import {limitedLookup, tidyLimits} from './limits.mjs';
+import {closeStaleDailies, demo, home, getGame, startGame, nextQuestion, answerGame, review, profile, ownProfile, leaderboard, history, tidyRequests} from './game.mjs';
 import {keepMarket, marketSource} from './markets.mjs';
 import {cutover} from './cutover.mjs';
 import {challengePage, challengeView, createChallenge, declineChallenge, friendFor, inbox, inviteFriend, myChallenges} from './challenges.mjs';
 import {readBody} from './request.mjs';
-import {cardImage, CARD_MAX_BYTES, sharePage, shareGame} from './shares.mjs';
+import {cardImage, CARD_MAX_BYTES, sharePage, shareGame, tidyCards} from './shares.mjs';
 import {enrich, setAvatar} from './avatars.mjs';
 
 const release = '0.9.2';
@@ -68,7 +69,7 @@ async function api(request, env, ctx, url, db) {
     return home(db,address,now);
   }
   if (path === '/v1/me/name' && method === 'POST') {
-    await updateName(db,address,(await jsonBody(request)).displayName,now,env.SOLANA_RPC_URL);
+    await updateName(db,address,(await jsonBody(request)).displayName,now,env.SOLANA_RPC_URL,limitedLookup(db,address,now,lookup));
     return ownProfile(db,address,clock());
   }
   if (path === '/v1/me/avatar' && method === 'POST') {
@@ -77,7 +78,7 @@ async function api(request, env, ctx, url, db) {
   }
   if (path === '/v1/me' && method === 'GET') return home(db,address,now);
   if (path === '/v1/inbox' && method === 'GET') return inbox(db,address,now,url.searchParams.get('rivals') === '1');
-  if (path === '/v1/friends/find' && method === 'POST') return friendFor(db,address,await jsonBody(request),now,env.SOLANA_RPC_URL);
+  if (path === '/v1/friends/find' && method === 'POST') return friendFor(db,address,await jsonBody(request),now,env.SOLANA_RPC_URL,limitedLookup(db,address,now,lookup));
   if (path === '/v1/leaderboard' && method === 'GET') {
     return leaderboard(db,address,url.searchParams.get('period') ?? 'week',now,pagination(url.searchParams),url.searchParams.get('genesis') === '1');
   }
@@ -114,7 +115,7 @@ async function api(request, env, ctx, url, db) {
       if (parts.length === 2) return startGame(db,marketSource(db,env,clock,fetch,work => ctx.waitUntil(work)),address,body.requestId,clock,body.mode,body.kind,body.challenge);
       if (parts.length === 4 && action === 'challenge') {
         // {to:"name.skr"} or {toAddress} sends it to a friend; an empty body only makes the link.
-        if (body.to != null || body.toAddress != null) return inviteFriend(db,id,address,body,at,originOf(env,url),env.SOLANA_RPC_URL);
+        if (body.to != null || body.toAddress != null) return inviteFriend(db,id,address,body,at,originOf(env,url),env.SOLANA_RPC_URL,limitedLookup(db,address,at,lookup));
         return createChallenge(db,id,address,at,originOf(env,url));
       }
       if (parts.length === 4 && action === 'answer') return answerGame(db,id,address,body,at);
@@ -209,6 +210,9 @@ export default {
     ctx.waitUntil(marketSource(primary(env.DB),env,clock).ensure()
       .then(row => console.log('CoinGecko snapshot ready for',row.day))
       .catch(error => console.warn('Scheduled CoinGecko snapshot failed:',error.code ?? error.message)));
+    // Once a day: what nothing needs any longer (see each function).
+    ctx.waitUntil(Promise.all([tidyLimits(primary(env.DB),clock()), tidyCards(primary(env.DB),clock()), tidyRequests(primary(env.DB),clock())])
+      .catch(error => console.warn('Daily tidy-up failed:',error.code ?? error.message)));
   }
 };
 

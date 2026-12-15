@@ -71,12 +71,15 @@ export function nextOffset(offset, limit, total) {
 // not be an obvious insult: the leaderboards are public. The name is compared with separators dropped and
 // look-alike digits read as letters, so "0xC00per", "c-o-o-p-e-r" and "Cooper_" are one name. It applies to
 // names set from now on; a name a player already holds is not touched. (.skr names are proven on-chain instead.)
-const LOOKALIKE = {'0':'o','1':'i','3':'e','4':'a','5':'s','7':'t','8':'b'};
-const foldName = label => label.toLowerCase().replace(/[_-]/g,'').replace(/[0134578]/g, digit => LOOKALIKE[digit]);
-const RESERVED_NAMES = ['cooper','admin','administrator','moderator','mod','support','official','staff','team','system',
-  'solana','seeker','genesis','dev','developer','you','anonymous','null','undefined'];
-const RESERVED_PARTS = ['capduel','oxcooper','solanamobile','coingecko','dappstore'];
-const INSULTS = ['fuck','nigg','fagg','cunt','hitler','nazi','porn','whore','slut','pussy','retard','pidor','pizd'];
+// "l" reads as "i" too: on a board "CapDueI" (capital i) and "CapDue1" are "CapDuel" to the eye. The lists are
+// folded the same way before comparing. A name that only contains "admin", "support", "official" or "moderator"
+// is refused as well ("Admin1", "Support_Team"), at the price of the odd "badminton".
+const LOOKALIKE = {'0':'o','1':'i','l':'i','3':'e','4':'a','5':'s','7':'t','8':'b'};
+const foldName = label => label.toLowerCase().replace(/[_-]/g,'').replace(/[0134578l]/g, sign => LOOKALIKE[sign]);
+const RESERVED_NAMES = ['cooper','administrator','mod','staff','team','system',
+  'solana','seeker','genesis','dev','developer','you','anonymous','null','undefined'].map(foldName);
+const RESERVED_PARTS = ['capduel','oxcooper','solanamobile','coingecko','dappstore','admin','support','official','moderator'].map(foldName);
+const INSULTS = ['fuck','nigg','fagg','cunt','hitler','nazi','porn','whore','slut','pussy','retard','pidor','pizd'].map(foldName);
 export function nicknameAllowed(label) {
   const name = foldName(label);
   return !RESERVED_NAMES.includes(name) && ![...RESERVED_PARTS, ...INSULTS].some(part => name.includes(part));

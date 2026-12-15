@@ -242,3 +242,114 @@ test('the worker sets "finished" once a game: an answer or a next that does not 
   assert.equal(s.sqlite.prepare("SELECT points FROM week_points WHERE week='all' AND address='A'").get().points, result.points);
 });
 
+// ---- Limits (security review) ----
+import { nicknameAllowed } from '../../server/util.mjs';
+import { inviteFriend, INVITES_PER_DAY } from '../worker/challenges.mjs';
+import { shareGame, sharePage, tidyCards, CARDS_A_DAY, CARD_DAYS, CARD_REPLACE_MS } from '../worker/shares.mjs';
+import { limitedLookup, spend, tidyLimits, LOOKUPS_A_DAY } from '../worker/limits.mjs';
+
+test('a name that reads as the game, its maker or staff is refused however its letters are swapped', () => {
+  for (const name of ['CapDueI', 'CapDue1', 'Cap-Due1', 'capdueI_', 'SoIanaMobiIe', 'C0inGeck0', 'dAppSt0re', '0xCooper', 'Admin1', 'xX_admin_Xx', 'Support_Team',
+    '0fficial', 'OfficiaI', 'Moderator7', 'nuII', 'Mod', 'TEAM', 'SoIana', 'Y0u']) assert.equal(nicknameAllowed(name), false, name);
+  for (const name of ['Modest', 'DevDan', 'Seeker42', 'Solana_fan', 'teamwork', 'Lilly', 'Bill_1', 'alice', 'Milo', 'hello1', 'Cooperative', 'il', 'QaBob'])
+    assert.equal(nicknameAllowed(name), true, name);
+});
+
+test('ten challenges a day by name, also when a batch of them is sent at once', async t => {
+  const s = setup(t, hosted, ['A']);
+  const friends = Array.from({length:INVITES_PER_DAY + 4}, (_, i) => 'friend-' + i);
+  friends.forEach(w => visit(s.sqlite, w, s.clock()));
+  const game = await s.finish(await s.start('A', {mode:'free'}), 'A', [true, true, true, true, true]);
+  const sent = await Promise.allSettled(friends.map(w => inviteFriend(s.db, game.id, 'A', {toAddress:w}, s.clock(), 'https://cap-duel.example', null, async () => null)));
+  assert.equal(sent.filter(r => r.status === 'fulfilled').length, INVITES_PER_DAY);
+  assert.ok(sent.filter(r => r.status === 'rejected').every(r => r.reason.status === 429 && r.reason.code === 'invite_limit'));
+  assert.equal(s.sqlite.prepare("SELECT COUNT(*) AS n FROM challenge_invites WHERE from_address='A'").get().n, INVITES_PER_DAY);
+  // A friend who already has this challenge gets the same answer again, limit or not.
+  const first = sent.findIndex(r => r.status === 'fulfilled');
+  assert.equal((await inviteFriend(s.db, game.id, 'A', {toAddress:friends[first]}, s.clock(), 'https://cap-duel.example', null, async () => null)).friend.address, friends[first]);
+});
+
+// The smallest file the server takes for a share picture: a JPEG laid out as an encoder writes it, 1200x630.
+const jpeg = (tint = 0, size = 4000) => {
+  const b = new Uint8Array(size);
+  b.set([0xFF,0xD8, 0xFF,0xE0,0x00,0x10,0x4A,0x46,0x49,0x46,0x00,0x01,0x01,0x00,0x00,0x01,0x00,0x01,0x00,0x00,
+    0xFF,0xDB,0x00,0x43,0x00, ...new Array(64).fill(1),
+    0xFF,0xC0,0x00,0x11,0x08, 630 >> 8, 630 & 255, 1200 >> 8, 1200 & 255, 0x03,0x01,0x22,0x00,0x02,0x11,0x01,0x03,0x11,0x01,
+    0xFF,0xDA,0x00,0x0C,0x03,0x01,0x00,0x02,0x11,0x03,0x11,0x00,0x3F,0x00]);
+  b[size - 3] = tint;
+  b.set([0xFF,0xD9], size - 2);
+  return Buffer.from(b).toString('base64');
+};
+
+test('share pictures have a budget for everyone together; over it a share still gets its link', async t => {
+  const s = setup(t, hosted, ['A', 'B']);
+  const origin = 'https://cap-duel.example';
+  const cards = () => s.sqlite.prepare('SELECT game_id FROM share_cards ORDER BY created, game_id').all().map(r => r.game_id);
+  const used = () => s.sqlite.prepare("SELECT used FROM daily_limits WHERE day='2026-12-16' AND name='cards'").get()?.used ?? 0;
+  const first = await s.finish(await s.start('A', {mode:'daily'}), 'A', [true, true, true, true, true]);
+  await shareGame(s.db, first.id, 'A', {card:jpeg(1)}, s.clock(), origin);
+  assert.deepEqual([cards(), used()], [[first.id], 1]);
+  // The same game's picture sent again (a second tap on Share) is not a new picture.
+  await shareGame(s.db, first.id, 'A', {card:jpeg(2)}, s.clock(), origin);
+  assert.deepEqual([cards(), used()], [[first.id], 1]);
+  // The day's budget is spent: B's share gets its link and its page, without a picture of its own.
+  s.sqlite.prepare("UPDATE daily_limits SET used=? WHERE name='cards'").run(CARDS_A_DAY);
+  const second = await s.finish(await s.start('B', {mode:'daily'}), 'B', [true, false, true, true, true]);
+  const link = await shareGame(s.db, second.id, 'B', {card:jpeg(3)}, s.clock(), origin);
+  assert.match(link.url, /\/s\/[A-Z0-9]{6}$/);
+  assert.deepEqual(cards(), [first.id]);
+  const page = await sharePage(s.db, link.code, s.clock(), '0.9.6', origin);
+  assert.equal(page.status, 200);
+  assert.match(page.html, /og\.jpg/);
+  assert.doesNotMatch(page.html, /card\.jpg/);
+  // A's picture can still be replaced within its ten minutes, and the next UTC day has a budget again.
+  s.state.now = new Date(Date.parse('2026-12-16T10:00:00.000Z') + CARD_REPLACE_MS - 1000).toISOString();
+  await shareGame(s.db, first.id, 'A', {card:jpeg(4)}, s.clock(), origin);
+  assert.equal(new Uint8Array(s.sqlite.prepare('SELECT image FROM share_cards WHERE game_id=?').get(first.id).image).at(-3), 4);
+  s.state.now = '2026-12-17T00:00:05.000Z';
+  await shareGame(s.db, second.id, 'B', {card:jpeg(5)}, s.clock(), origin);
+  assert.deepEqual(cards(), [first.id, second.id]);
+  // The cron keeps the newest pictures of the last thirty days.
+  const third = await s.finish(await s.start('A', {mode:'daily'}), 'A', [true, true, true, true, true]);
+  await shareGame(s.db, third.id, 'A', {card:jpeg(6)}, '2026-12-17T10:00:00.000Z', origin);
+  await tidyCards(s.db, '2026-12-17T12:00:00.000Z', 2);
+  assert.deepEqual(cards(), [second.id, third.id]);
+  await tidyCards(s.db, new Date(Date.parse('2026-12-17T00:00:06.000Z') + CARD_DAYS * 86_400_000).toISOString());
+  assert.deepEqual(cards(), [third.id]);
+});
+
+test('a wallet has forty name look-ups a day; the counters of earlier days are dropped', async t => {
+  const s = setup(t, hosted, ['A', 'B']);
+  const asked = [];
+  const lookup = (address, now = s.clock()) => limitedLookup(s.db, address, now, async name => { asked.push(name); return null; });
+  for (let i = 0; i < LOOKUPS_A_DAY; i++) await lookup('A')('friend.skr', null);
+  await assert.rejects(lookup('A')('friend.skr', null), error => error.status === 429 && error.code === 'lookup_limit');
+  assert.equal(asked.length, LOOKUPS_A_DAY, 'the node is not asked once the limit is reached');
+  await lookup('B')('friend.skr', null);                                      // another wallet has its own
+  await lookup('A', '2026-12-17T00:00:01.000Z')('friend.skr', null);          // and tomorrow is a new day
+  assert.equal(await spend(s.db, 'anything', '2026-12-17T00:00:01.000Z', 1), true);
+  assert.equal(await spend(s.db, 'anything', '2026-12-17T00:00:02.000Z', 1), false);
+  await tidyLimits(s.db, '2026-12-17T00:05:00.000Z');
+  assert.deepEqual(s.sqlite.prepare('SELECT DISTINCT day FROM daily_limits').all().map(r => r.day), ['2026-12-17']);
+});
+
+test('the daily cron tidies up: start requests of games long finished, old counters, old pictures', async t => {
+  const s = setup(t, hosted, ['A', 'B'], '2026-12-16T10:00:00.000Z');
+  const old = await s.finish(await s.start('A', {mode:'free'}, 'old-key'), 'A', [true, true, true, true, true]);
+  s.state.now = '2026-12-18T09:00:00.000Z';
+  const recent = await s.finish(await s.start('A', {mode:'free'}, 'recent-key'), 'A', [true, true, true, true, true]);
+  const open = await s.start('B', {mode:'free'}, 'open-key');
+  s.sqlite.prepare("INSERT INTO daily_limits VALUES('2026-12-17','lookup:A',3)").run();
+  // The day has its snapshot, so the cron's own market work has nothing to fetch.
+  s.sqlite.prepare('INSERT OR IGNORE INTO snapshots VALUES(?,?,?)').run('2026-12-19/pool-v2', '2026-12-19T00:01:00.000Z', JSON.stringify(coins));
+  t.mock.method(globalThis, 'fetch', async () => { throw new Error('the cron asked the network'); });
+  t.mock.method(console, 'log', () => {});
+  t.mock.method(console, 'warn', () => {});
+  t.mock.timers.enable({apis:['Date'], now:Date.parse('2026-12-19T00:05:02.000Z')});
+  const background = [];
+  await worker.scheduled({cron:'5 0 * * *'}, {DB:s.db}, {waitUntil:work => background.push(work)});
+  await Promise.all(background);
+  assert.deepEqual(s.sqlite.prepare('SELECT request_key FROM game_requests ORDER BY request_key').all().map(r => r.request_key), ['open-key', 'recent-key']);
+  assert.equal(s.sqlite.prepare('SELECT COUNT(*) AS n FROM daily_limits').get().n, 0);
+  assert.ok(old.id && recent.id && open.id);
+});
