@@ -553,9 +553,10 @@ private const val FRIEND_SEES = "They’ll see it on their home screen, and get 
         FieldNote(controller.inviteError, "The same five duels, ten seconds each. $FRIEND_SEES")
         PrimaryAction(if (controller.busy) "Sending…" else "Send", !controller.busy, onClick = send)
         // Always in reach, also when the name was not found: anyone with the link can play.
-        SecondaryAction("Share a link instead", !controller.busy, onPaper = true) {
+        CenteredChip("Share a link instead", CapGlyph.Share, !controller.busy, onPaper = true) {
             controller.closeInvite()
             controller.challengeFriend(match) { link -> shareChallenge(context, link, match.score, match.points, match.kind) }
         }
+        SecondaryAction("Cancel", !controller.busy, onPaper = true, onClick = controller::closeInvite)
     }
 }
