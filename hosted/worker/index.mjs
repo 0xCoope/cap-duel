@@ -69,7 +69,7 @@ async function api(request, env, ctx, url, db) {
     return ownProfile(db,address,clock());
   }
   if (path === '/v1/me' && method === 'GET') return home(db,address,now);
-  if (path === '/v1/inbox' && method === 'GET') return inbox(db,address,now);
+  if (path === '/v1/inbox' && method === 'GET') return inbox(db,address,now,url.searchParams.get('rivals') === '1');
   if (path === '/v1/friends/find' && method === 'POST') return friendFor(db,address,await jsonBody(request),now,env.SOLANA_RPC_URL);
   if (path === '/v1/leaderboard' && method === 'GET') {
     return leaderboard(db,address,url.searchParams.get('period') ?? 'week',now,pagination(url.searchParams),url.searchParams.get('genesis') === '1');

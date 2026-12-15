@@ -227,10 +227,33 @@ export async function challengeResults(db, address, now, limit = 10) {
   return rows.map(r => ({code:r.code, ...player(r), finishedAt:r.finished, ownPoints:r.own_points, beat:r.points > r.own_points}));
 }
 
-/** What the hourly check in the app asks for: challenges waiting for you and friends' new results. */
-export async function inbox(db, address, now) {
-  const [incoming, results] = await Promise.all([incomingChallenges(db, address, now, 10), challengeResults(db, address, now)]);
-  return {incoming, results};
+/**
+ * The players the caller last traded challenges with, newest first: whose challenge they took (by link or by
+ * name), who took one of theirs, who they sent one to and who sent them one. The "Challenge a friend" sheet
+ * offers them for a one-tap send. Each part reads only a few of the caller's own latest rows.
+ */
+export async function recentRivals(db, address, now, limit = 4) {
+  const rows = (await db.prepare(`SELECT x.address, n.label, MAX(x.at) AS at FROM (
+      SELECT * FROM (SELECT c.address AS address, g.started AS at FROM games g JOIN duel_challenges c ON c.code=g.challenge
+        WHERE g.address=?2 AND g.challenge IS NOT NULL ORDER BY g.started DESC LIMIT 12)
+      UNION ALL SELECT * FROM (SELECT g.address, g.started FROM (SELECT code FROM duel_challenges WHERE address=?2 ORDER BY created DESC LIMIT 12) c
+        JOIN games g ON g.challenge=c.code ORDER BY g.started DESC LIMIT 12)
+      UNION ALL SELECT * FROM (SELECT to_address, created FROM challenge_invites WHERE from_address=?2 ORDER BY created DESC LIMIT 12)
+      UNION ALL SELECT * FROM (SELECT from_address, created FROM challenge_invites WHERE to_address=?2 ORDER BY created DESC LIMIT 12)
+    ) x LEFT JOIN player_names n ON n.address=x.address AND (n.valid_until IS NULL OR n.valid_until>?1)
+    WHERE x.address<>?2 GROUP BY x.address ORDER BY at DESC, x.address LIMIT ?3`)
+    .bind(Date.parse(now), address, limit).all()).results;
+  return rows.map(r => ({address:r.address, displayName:r.label ?? null}));
+}
+
+/**
+ * What the hourly check in the app asks for: challenges waiting for you and friends' new results.
+ * withRivals (0.9.6, the "Challenge a friend" sheet asks with ?rivals=1) adds the recent rivals.
+ */
+export async function inbox(db, address, now, withRivals = false) {
+  const [incoming, results, rivals] = await Promise.all([incomingChallenges(db, address, now, 10), challengeResults(db, address, now),
+    withRivals ? recentRivals(db, address, now) : undefined]);
+  return {incoming, results, rivals};
 }
 
 const escape = text => String(text).replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));

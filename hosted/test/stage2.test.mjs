@@ -327,6 +327,31 @@ test('challenge by .skr: the friend sees it on home and in the inbox, plays it, 
   assert.notEqual(again.code, sent.code);
 });
 
+test('0.9.6: recent rivals are everyone the player traded challenges with, a played link included; only when asked for', async t => {
+  const s = setup(t);
+  const step = () => { s.state.now = new Date(Date.parse(s.state.now) + 60000).toISOString(); };
+  // B plays the link A made: nobody was invited by name, and B's game is finished.
+  const mine = await s.finish(await s.start('wallet-A'), 'wallet-A', [true, true, false, true, false]);
+  const link = await createChallenge(s.db, mine.id, 'wallet-A', s.clock(), origin);
+  step();
+  await s.finish(await s.start('wallet-B', {challenge:link.code}), 'wallet-B', [true, true, true, true, true]);
+  // The hourly check does not ask for rivals and gets none.
+  assert.equal((await inbox(s.db, 'wallet-B', s.clock())).rivals, undefined);
+  same((await inbox(s.db, 'wallet-B', s.clock(), true)).rivals, [{address:'wallet-A', displayName:'PlayerA'}]);
+  same((await inbox(s.db, 'wallet-A', s.clock(), true)).rivals, [{address:'wallet-B', displayName:null}]);
+  // C sends B a challenge by name: the newest rival comes first, each wallet once, never the player themselves.
+  step();
+  const theirs = await s.finish(await s.start('wallet-C'), 'wallet-C', [true, false, false, false, false]);
+  await inviteFriend(s.db, theirs.id, 'wallet-C', {toAddress:'wallet-B'}, s.clock(), origin, null, resolver([]));
+  same((await inbox(s.db, 'wallet-B', s.clock(), true)).rivals.map(r => r.address), ['wallet-C', 'wallet-A']);
+  same((await inbox(s.db, 'wallet-C', s.clock(), true)).rivals.map(r => r.address), ['wallet-B']);
+  // A wallet with no challenges has an empty list.
+  same((await inbox(s.db, 'wallet-D', s.clock(), true)).rivals, []);
+  // A name that ran out is not shown.
+  s.sqlite.prepare("UPDATE player_names SET valid_until=? WHERE address='wallet-A'").run(Date.parse(s.clock()) - 1);
+  same((await inbox(s.db, 'wallet-B', s.clock(), true)).rivals.find(r => r.address === 'wallet-A'), {address:'wallet-A', displayName:null});
+});
+
 test('0.9.4: sent challenges list who each went to and where it stands; Decline', async t => {
   const s = setup(t);
   const invite = (gameId, body, address = 'wallet-A') => inviteFriend(s.db, gameId, address, body, s.clock(), origin, null, resolver());

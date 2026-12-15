@@ -57,7 +57,8 @@ internal data class SentInvite(val address: String, val displayName: String?, va
     val viaLink: Boolean = false, val avatar: String? = null)
 /** A friend's finished try of one of your challenges. */
 internal data class ChallengeResult(val code: String, val friend: ChallengePlay, val finishedAt: String, val ownPoints: Int, val beat: Boolean)
-internal data class Inbox(val incoming: List<IncomingChallenge>, val results: List<ChallengeResult>)
+/** [rivals]: asked for by the "Challenge a friend" sheet only; null from a server that does not send them. */
+internal data class Inbox(val incoming: List<IncomingChallenge>, val results: List<ChallengeResult>, val rivals: List<Friend>? = null)
 internal data class ChallengePlay(val address: String, val displayName: String?, val score: Int, val points: Int, val avatar: String? = null)
 /** One challenge link: who sent it, the score to beat, your own try and every friend's result. */
 internal data class Challenge(
@@ -200,7 +201,8 @@ private fun JSONObject.incoming() = IncomingChallenge(getString("code"), optStri
 private fun JSONObject.inbox() = Inbox(optJSONArray("incoming")?.objects()?.map { it.incoming() } ?: emptyList(),
     optJSONArray("results")?.objects()?.map {
         ChallengeResult(it.getString("code"), it.play(), it.getString("finishedAt"), it.optInt("ownPoints"), it.optBoolean("beat", false))
-    } ?: emptyList())
+    } ?: emptyList(),
+    optJSONArray("rivals")?.objects()?.map { Friend(it.getString("address"), it.displayName()) })
 private fun JSONObject.daily() = DailyInfo(getString("status"), optionalString("gameId"), optionalInt("score"),
     optionalInt("points"), optionalInt("rank"), optionalInt("players"), optionalString("day"))
 
@@ -292,7 +294,7 @@ internal class MarketApi(private val session: String) {
         return Friend(friend.getString("address"), friend.displayName())
     }
     /** Challenges waiting for you and friends' results on yours: what the hourly check looks at. */
-    suspend fun inbox() = request("/inbox").inbox()
+    suspend fun inbox(rivals: Boolean = false) = request(if (rivals) "/inbox?rivals=1" else "/inbox").inbox()
     suspend fun challenge(code: String) = request("/challenges/" + code).challenge()
     /** The challenges you sent, newest first, each with your score and your friends' results. */
     suspend fun sentChallenges(): List<Challenge> = request("/challenges").getJSONArray("challenges").objects().map {

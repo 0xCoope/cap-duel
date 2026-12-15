@@ -283,10 +283,14 @@ internal class GameSession(
         inviting = match; inviteError = null; invited = null
         // Quietly, outside run{}: the sheet works without them, so a slow or failed fetch changes nothing.
         scope.launch {
-            val inbox = try { api.inbox() } catch (e: CancellationException) { throw e } catch (e: Exception) { return@launch }
-            recentRivals = (inbox.results.map { it.friend } + inbox.incoming.map { it.from })
+            val inbox = try { api.inbox(rivals = true) } catch (e: CancellationException) { throw e } catch (e: Exception) { return@launch }
+            // The server lists everyone the player traded challenges with, newest first. Until 0.9.6 the list was
+            // put together here from open invites and results on the player's own challenges, so a friend whose
+            // challenge had just been played was missing from it.
+            recentRivals = (inbox.rivals ?: (inbox.results.map { it.friend } + inbox.incoming.map { it.from })
+                .map { Friend(it.address, it.displayName) })
                 .filter { it.address.isNotEmpty() && it.address != address }
-                .distinctBy { it.address }.take(4).map { Friend(it.address, it.displayName) }
+                .distinctBy { it.address }.take(4)
         }
     }
     fun closeInvite() { if (!busy) { inviting = null; inviteError = null; invited = null } }
