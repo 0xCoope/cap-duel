@@ -571,6 +571,9 @@ internal class GameSession(
         // edge used to cost the round (the tabs are hidden for the same reason). After the reveal it is safe.
         if (view == View.Play && game?.phase == "question") return
         if (busy) return
+        // The verdict that ended the game (the fifth duel, the miss that ends an Endless run) leads on to its
+        // result: leaving from it used to put the finished game on Home as "Resume game".
+        if (view == View.Play && game?.let { it.phase == "reveal" && it.completed } == true) { next(); return }
         when(view) {
             View.Review -> { issue = null; view = reviewFrom }
             View.Settings -> view = View.Profile
