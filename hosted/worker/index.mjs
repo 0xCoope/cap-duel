@@ -1,4 +1,4 @@
-import {landingPage,privacyPage,termsPage,iconResponse} from './site.mjs';
+import {landingPage,privacyPage,termsPage,iconResponse,pageShell} from './site.mjs';
 import {OG_JPG} from './og.mjs';
 import {SHOTS} from './shots.mjs';
 import {ApiError, pagination} from '../../server/util.mjs';
@@ -18,6 +18,13 @@ const originOf = (env, url) => (env.PUBLIC_ORIGIN || url.origin).replace(/\/$/,'
 const clock = () => new Date().toISOString();
 const notFound = () => new ApiError(404,'not_found','Route not found.');
 const json = (value, status = 200) => Response.json(value,{status,headers:{'cache-control':'no-store','x-content-type-options':'nosniff'}});
+// Pages carry no scripts and load nothing from other sites; the policy keeps it that way if a name or a
+// picture ever slipped past the escaping, and stops the pages from being framed.
+const PAGE_HEADERS = {'content-type':'text/html; charset=utf-8','x-content-type-options':'nosniff',
+  'referrer-policy':'strict-origin-when-cross-origin',
+  'content-security-policy':"default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"};
+const html = (request, body, cache, status = 200) => new Response(request.method === 'HEAD' ? null : body,
+  {status, headers:{...PAGE_HEADERS, 'cache-control':cache}});
 const primary = db => db.withSession ? db.withSession('first-primary') : db;
 let lastRefresh = 0;
 
@@ -141,7 +148,9 @@ export default {
       const read = request.method === 'GET' || request.method === 'HEAD';
       if (url.pathname === '/cap-duel.apk' && read) return await apk(request,env);
       if (read && (url.pathname === '/icon.png' || url.pathname === '/favicon.ico')) return iconResponse(request.method === 'HEAD');
-      if (read && sitePages[url.pathname]) return new Response(request.method === 'HEAD' ? null : sitePages[url.pathname](originOf(env,url)),{headers:{'content-type':'text/html; charset=utf-8','cache-control':'public, max-age=300'}});
+      // /privacy/ is the same page as /privacy: a link with a trailing slash used to get the API's JSON 404.
+      const sitePage = read && sitePages[url.pathname.length > 1 ? url.pathname.replace(/\/+$/,'') : url.pathname];
+      if (sitePage) return html(request, sitePage(originOf(env,url)), 'public, max-age=300');
       if (url.pathname === '/.well-known/assetlinks.json' && read) return json(appLinks);
       const card = read && url.pathname.match(/^\/([cs])\/([^/]+)\/card\.jpg$/);
       if (card) {
@@ -157,13 +166,16 @@ export default {
         {headers:{'content-type':'image/jpeg','cache-control':'public, max-age=86400'}});
       if (read && /^\/s\/[^/]+$/.test(url.pathname)) {
         const page = await sharePage(primary(env.DB),url.pathname.slice(3),clock(),release,originOf(env,url));
-        return new Response(request.method === 'HEAD' ? null : page.html,{status:page.status,
-          headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-store'}});
+        return html(request, page.html, 'no-store', page.status);
       }
       if (read && /^\/c\/[^/]+$/.test(url.pathname)) {
         const page = await challengePage(primary(env.DB),url.pathname.slice(3),clock(),release,originOf(env,url));
-        return new Response(request.method === 'HEAD' ? null : page.html,{status:page.status,
-          headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-store'}});
+        return html(request, page.html, 'no-store', page.status);
+      }
+      // A person who mistypes an address gets a page, not the API's JSON. API clients ask under /v1/ (and /health).
+      if (read && !/^\/(v1|_ops)(\/|$)|^\/health$/.test(url.pathname)) {
+        return html(request, pageShell('Cap Duel — page not found', `<h1>Page not found</h1>
+<p class="lead">There is nothing at this address.</p><a class="btn" href="/">Cap Duel home</a>`, 'Cap Duel'), 'no-store', 404);
       }
       const db = primary(env.DB);
       if (__CAP_DUEL_MAINTENANCE__ && url.pathname.startsWith('/_ops/')) return await cutover(request,env,db,url.pathname);

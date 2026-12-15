@@ -617,3 +617,35 @@ test('a snapshot keeps the trading volume and no response shows it; an Endless r
   assert.equal(game.index, 10);
   same(game, local.getGame(s.sqlite, game.id, 'A', s.clock()));
 });
+
+test('0.9.6 site: pages carry a content policy, /privacy/ is /privacy, a mistyped address gets a page and the API keeps its JSON', async () => {
+  const env = {DB:{prepare() { throw new Error('a site page must not touch the database'); }}, PUBLIC_ORIGIN:'https://cap-duel.example'};
+  const get = (path, method = 'GET') => worker.fetch(new Request(env.PUBLIC_ORIGIN + path, {method}), env, {waitUntil() {}});
+  for (const path of ['/', '/privacy', '/privacy/', '/terms', '/terms/']) {
+    const page = await get(path);
+    assert.equal(page.status, 200, path);
+    assert.match(page.headers.get('content-type'), /^text\/html/);
+    assert.match(page.headers.get('content-security-policy'), /default-src 'none'.*frame-ancestors 'none'/);
+    assert.equal(page.headers.get('x-content-type-options'), 'nosniff');
+    assert.match(await page.text(), path.startsWith('/privacy') ? /<h1>Privacy Policy<\/h1>/ : path.startsWith('/terms') ? /<h1>Terms of Use<\/h1>/ : /Which cap is bigger\?/);
+  }
+  // What the store's agreement asks of the terms: Solana Mobile is named as no party to them.
+  assert.match(await (await get('/terms')).text(), /Solana Mobile, Inc\. and its affiliates are not a party to these terms/);
+  const landing = await (await get('/')).text();
+  assert.match(landing, /<link rel="canonical" href="https:\/\/cap-duel\.example\/">/);
+  assert.doesNotMatch(landing, /hundreds of tokens|powered by/);
+  for (const path of ['/nope', '/privacy/extra', '/index.html']) {
+    const missing = await get(path);
+    assert.equal(missing.status, 404, path);
+    assert.match(missing.headers.get('content-type'), /^text\/html/);
+    assert.match(await missing.text(), /<h1>Page not found<\/h1>/);
+  }
+  assert.equal((await get('/nope', 'HEAD')).status, 404);
+  // The app and scripts still get JSON errors: an unknown API route, and a page address asked with POST.
+  const api = await get('/v1/nope');
+  assert.equal(api.status, 401);
+  assert.match(api.headers.get('content-type'), /json/);
+  const post = await get('/nope', 'POST');
+  assert.equal(post.status, 404);
+  assert.equal((await post.json()).error.code, 'not_found');
+});
