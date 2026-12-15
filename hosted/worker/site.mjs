@@ -8,7 +8,7 @@ const CONTACT = 'smellmoneycrypto@gmail.com';
 const PRIVACY_UPDATED = '15 December 2026', TERMS_UPDATED = '15 December 2026';
 const CG = 'https://www.coingecko.com/?utm_source=cap-duel&utm_medium=referral';
 // The demo video and the public repository. Replace the video when a newer one is recorded.
-const VIDEO = 'https://youtu.be/lWYHfzBbzGI', VIDEO_LENGTH = '1:24';
+const VIDEO = 'https://youtu.be/85mRJuWzMCM', VIDEO_LENGTH = '2:51';
 const SOURCE = 'https://github.com/0xCoope/cap-duel';
 
 const css = `*{box-sizing:border-box}html{background:#2C2D30}body{margin:0;color:#F2F2F0;font:17px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
