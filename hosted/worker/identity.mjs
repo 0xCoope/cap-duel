@@ -37,48 +37,61 @@ function decode(text, limit) {
   }
 }
 
-export async function newChallenge(db, address, now, origin, chain = 'devnet') {
-  if (address != null && !validAddress(address)) throw fail(400, 'invalid_address', 'Invalid Solana address.');
+// A sign-in request costs the database nothing until a wallet has signed it (0.9.6). It used to be stored
+// when it was issued, and issuing needs no wallet: every request counted all the pending ones, so about
+// three thousand of them read the day's five million rows, and four thousand blocked sign-in for everyone
+// (audit, 15 Dec). Now the id carries the two things the server cannot rebuild, the nonce and the time of
+// issue; the rest of the message comes from the server's own settings. A message is good for five minutes
+// from that time and for one sign-in: its id is written down when it is used.
+const SIGN_IN_MS = 300000;
+const challengeIdFormat = /^([0-9a-f]{32})\.(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z)$/;
+
+function signInInput(origin, chain, nonce, issuedAt) {
   const url = new URL(origin);
-  const id = hex(random(20));
-  const expires = new Date(Date.parse(now) + 300000).toISOString();
-  const input = {domain:url.host, uri:url.origin, version:'1', chainId:chain,
-    statement:'Sign in to play Cap Duel on Solana.', nonce:hex(random(16)), issuedAt:now, expirationTime:expires};
-  if (address) input.address = address;
-  const [, saved] = await db.batch([
-    sql(db, 'DELETE FROM challenges WHERE expires<=?', now),
-    sql(db, `INSERT INTO challenges(id,address,input,expires)
-      SELECT ?,?,?,? WHERE (SELECT count(*) FROM challenges)<4096`, id,address ?? null,JSON.stringify(input),expires),
-  ]);
-  if (!saved.meta.changes) throw fail(429, 'try_later', 'Too many pending sign-ins. Try again shortly.');
-  return {challengeId:id, signInInput:input, ...(address ? {message:messageFor(input,address)} : {})};
+  return {domain:url.host, uri:url.origin, version:'1', chainId:chain,
+    statement:'Sign in to play Cap Duel on Solana.', nonce, issuedAt,
+    expirationTime:new Date(Date.parse(issuedAt) + SIGN_IN_MS).toISOString()};
 }
 
-// When accepting a sign-in, checking the same challenge inside every write makes
+export async function newChallenge(db, address, now, origin, chain = 'devnet') {
+  if (address != null && !validAddress(address)) throw fail(400, 'invalid_address', 'Invalid Solana address.');
+  const issuedAt = new Date(Date.parse(now)).toISOString();
+  const input = signInInput(origin, chain, hex(random(16)), issuedAt);
+  if (address) input.address = address;
+  return {challengeId:input.nonce + '.' + issuedAt, signInInput:input, ...(address ? {message:messageFor(input,address)} : {})};
+}
+
+// When accepting a sign-in, checking inside every write that its request has not been used makes
 // two concurrent, correctly signed submissions produce exactly one session.
 // Since 0.9.2 the streak comes from Daily Duels played, so a visit only records its day.
 function recordVisit(db, address, now, challengeId) {
-  const condition = challengeId ? 'EXISTS (SELECT 1 FROM challenges WHERE id=? AND expires>?)' : '1';
+  const condition = challengeId ? 'NOT EXISTS (SELECT 1 FROM challenges WHERE id=?)' : '1';
   return sql(db, `INSERT INTO profiles(address,last_day,streak,best_streak)
     SELECT ?,?,0,0 WHERE ${condition}
     ON CONFLICT(address) DO UPDATE SET last_day=excluded.last_day
     WHERE profiles.last_day<excluded.last_day`,
-    address, now.slice(0,10), ...(challengeId ? [challengeId,now] : []));
+    address, now.slice(0,10), ...(challengeId ? [challengeId] : []));
 }
 
 export async function visit(db, address, now) {
   await recordVisit(db,address,now).run();
 }
 
-export async function authenticate(db, body, now) {
+export async function authenticate(db, body, now, origin, chain = 'devnet') {
   const {challengeId,address,signature,signedMessage} = body ?? {};
-  if (typeof challengeId !== 'string' || !/^[0-9a-f]{40}$/.test(challengeId) || !validAddress(address)) {
+  if (typeof challengeId !== 'string' || challengeId.length > 64 || !validAddress(address)) {
     throw fail(400, 'invalid_sign_in', 'Invalid sign-in request.');
   }
   const invalidChallenge = () => fail(401,'invalid_challenge','Sign-in request is invalid or expired.');
-  const challenge = await sql(db,'SELECT address,input FROM challenges WHERE id=? AND expires>?',challengeId,now).first();
-  if (!challenge || (challenge.address && challenge.address !== address)) throw invalidChallenge();
-  const expected = utf8.encode(messageFor(JSON.parse(challenge.input),address));
+  // An id of the earlier kind (issued just before this version went live) reads as expired: signing in again works.
+  const [, nonce, issuedAt] = challengeIdFormat.exec(challengeId) ?? [];
+  const issued = Date.parse(issuedAt), current = Date.parse(now);
+  // The time is this server's own: not ahead of its clock (a few seconds are allowed between machines) and
+  // not older than five minutes. Without the first check a signed message could be put by for later.
+  if (!nonce || !(issued <= current + 5000) || current >= issued + SIGN_IN_MS ||
+      new Date(issued).toISOString() !== issuedAt) throw invalidChallenge();
+  const input = signInInput(origin, chain, nonce, issuedAt);
+  const expected = utf8.encode(messageFor(input,address));
   const bytes = signedMessage === undefined ? expected : decode(signedMessage,4096);
   const sig = decode(signature,64);
   let good = false;
@@ -91,12 +104,14 @@ export async function authenticate(db, body, now) {
   const token = b64(random(32)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
   const expiresAt = new Date(Date.parse(now) + 30*dayMs).toISOString();
   const hash = await tokenHash(token);
-  const [, , inserted] = await db.batch([
+  // The table now holds the requests that were used, until they would have expired anyway.
+  const [, , , inserted] = await db.batch([
     sql(db,'DELETE FROM sessions WHERE expires<=?',now),
+    sql(db,'DELETE FROM challenges WHERE expires<=?',now),
     recordVisit(db,address,now,challengeId),
     sql(db,`INSERT INTO sessions(digest,address,expires)
-      SELECT ?,?,? FROM challenges WHERE id=? AND expires>?`,hash,address,expiresAt,challengeId,now),
-    sql(db,'DELETE FROM challenges WHERE id=? AND expires>?',challengeId,now),
+      SELECT ?,?,? WHERE NOT EXISTS (SELECT 1 FROM challenges WHERE id=?)`,hash,address,expiresAt,challengeId),
+    sql(db,`INSERT OR IGNORE INTO challenges(id,address,input,expires) VALUES(?,?,'',?)`,challengeId,address,input.expirationTime),
   ]);
   if (!inserted.meta.changes) throw invalidChallenge();
   return {token,address,expiresAt};

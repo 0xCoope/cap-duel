@@ -52,7 +52,7 @@ async function api(request, env, ctx, url, db) {
   // The trial duel is played before signing in.
   if (path === '/v1/demo' && method === 'GET') return demo(db);
   if (path === '/v1/auth/challenge' && method === 'POST') return newChallenge(db,(await jsonBody(request)).address,now,originOf(env,url),'devnet');
-  if (path === '/v1/auth/verify' && method === 'POST') return authenticate(db,await jsonBody(request),clock());
+  if (path === '/v1/auth/verify' && method === 'POST') return authenticate(db,await jsonBody(request),clock(),originOf(env,url),'devnet');
 
   const authorization = request.headers.get('x-cap-duel-session');
   const {address} = await session(db,authorization,now);
@@ -179,7 +179,10 @@ export default {
       }
       const db = primary(env.DB);
       if (__CAP_DUEL_MAINTENANCE__ && url.pathname.startsWith('/_ops/')) return await cutover(request,env,db,url.pathname);
-      return json(await enrich(db,await api(request,env,ctx,url,db),{client:Number(request.headers.get('x-cap-duel-client')) || 0}));
+      const answer = await api(request,env,ctx,url,db);
+      // Sign-in answers have no players to draw, and asking to sign in must not cost a query: anyone can ask.
+      if (url.pathname.startsWith('/v1/auth/')) return json(answer);
+      return json(await enrich(db,answer,{client:Number(request.headers.get('x-cap-duel-client')) || 0}));
     } catch (error) {
       if (Number.isInteger(error.status) && error.status >= 400 && error.status < 600 && error.code) {
         return json({error:{code:error.code,message:error.message}},error.status);
