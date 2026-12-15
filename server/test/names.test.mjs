@@ -58,19 +58,19 @@ test('existing profiles can edit only their own public name, including a verifie
   await request('/me/name',b,{address:owner,displayName:'Tester'});
   assert.equal((await get()).displayName,null);
   // The old sign-in streak no longer shows as current (no Daily Duels), but the best of 5 is kept.
-  assert.equal((await save(a,'COOper')).currentStreak,0);
-  await save(b,'cooper',409);
-  assert.equal((await get()).displayName,'COOper');
+  assert.equal((await save(a,'DUElist')).currentStreak,0);
+  await save(b,'duelist',409);
+  assert.equal((await get()).displayName,'DUElist');
   for (const period of ['week','all']) {
     const board=await request('/leaderboard?period='+period,a);
-    assert.deepEqual(board.rows.map(r=>[r.rank,r.displayName,r.points]),[[1,'COOper',400],[2,'Tester',300]]);
-    assert.equal(board.own.displayName,'COOper');
+    assert.deepEqual(board.rows.map(r=>[r.rank,r.displayName,r.points]),[[1,'DUElist',400],[2,'Tester',300]]);
+    assert.equal(board.own.displayName,'DUElist');
   }
   for (const bad of ['a','foo.com','x\ny','not.a.skr','@pretend']) await save(a,bad,400);
   await save(b,'beeman.skr',422);
   offline=true;
   await save(a,'beeman.skr',503);
-  assert.equal((await get()).displayName,'COOper');
+  assert.equal((await get()).displayName,'DUElist');
   offline=false;
   assert.equal((await save(a,' Beeman.SKR ')).displayName,'beeman.skr');
   offline=true;
@@ -87,7 +87,7 @@ test('existing profiles can edit only their own public name, including a verifie
   now='2026-12-06T14:02:00.000Z';
   await names.refreshDue();
   assert.equal((await request('/profiles/'+other,a)).displayName,null);
-  await save(a,'Cooper');
+  await save(a,'Coop');
   assert.equal((await save(a,'  ')).displayName,null);
   assert.equal((await get()).games,1);
   assert.equal((await get()).bestStreak,5);

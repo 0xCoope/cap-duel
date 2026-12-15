@@ -1,6 +1,7 @@
 import { createSolanaRpc, getAddressEncoder, isAddress } from '@solana/kit';
 import { normalizeSkrName, resolveSkrDomain } from '@solana-mobile/skr-domain';
 import { hasSeekerGenesisToken } from '@solana-mobile/skr-genesis-token';
+import { nicknameAllowed, NAME_NOT_ALLOWED } from '../../server/util.mjs';
 
 const dayMs = 86400000;
 const utf8 = new TextEncoder();
@@ -170,6 +171,16 @@ const owns = (proof, address, time) => proof?.owner === address && expiryOf(proo
  * a nickname (or the wallet address) for privacy, and switch back to it whenever they like.
  */
 export async function updateName(db, address, value, now, rpcUrl, resolve = lookup) {
+  const held = async () => (await sql(db,'SELECT label FROM player_names WHERE address=?',address).first())?.label ?? null;
+  const before = await held();
+  await setName(db, address, value, now, rpcUrl, resolve, before);
+  // A shared result's picture has the player's name drawn into it. A player who hides their .skr behind a
+  // nickname (or takes any new name) must not stay findable through the pictures under links already posted:
+  // they go, and those links unfurl with the site's own picture, as links older than the last 20 already do.
+  if (await held() !== before) await sql(db,'DELETE FROM share_cards WHERE address=?',address).run();
+}
+
+async function setName(db, address, value, now, rpcUrl, resolve, before) {
   if (typeof value !== 'string') throw fail(400,'invalid_name','Enter a nickname or your .skr domain.');
   let label = value.trim();
   const time = Date.parse(now);
@@ -201,6 +212,7 @@ export async function updateName(db, address, value, now, rpcUrl, resolve = look
   if (!/^[A-Za-z0-9][A-Za-z0-9_-]{1,19}$/.test(label)) {
     throw fail(400,'invalid_name','Use 2–20 letters, numbers, underscores or hyphens. Start with a letter or number.');
   }
+  if (label !== before && !nicknameAllowed(label)) throw fail(400,'name_not_allowed',NAME_NOT_ALLOWED);
   const result = await sql(db,`INSERT INTO player_names(address,label,valid_until,next_check)
     SELECT ?,?,NULL,NULL WHERE NOT EXISTS(SELECT 1 FROM player_names WHERE label=? AND address<>?) ${upsert}`,
     address,label,label,address).run();

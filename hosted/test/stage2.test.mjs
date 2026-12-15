@@ -235,11 +235,11 @@ test('a verified .skr is the player\'s Seeker ID: it can hide behind a nickname 
   assert.equal(seekerId('wallet-A'), 'cooper.skr');
   assert.equal((await own('wallet-A')).skrHidden, false);
   // Privacy (0.9.1): the Seeker ID hides behind a nickname or the wallet address, and the profile says so.
-  await name('wallet-A', 'Cooper');
-  assert.equal(label('wallet-A'), 'Cooper');
+  await name('wallet-A', 'Coop');
+  assert.equal(label('wallet-A'), 'Coop');
   assert.equal(seekerId('wallet-A'), 'cooper.skr');
   assert.equal((await own('wallet-A')).skrHidden, true);
-  assert.equal((await own('wallet-A')).displayName, 'Cooper');
+  assert.equal((await own('wallet-A')).displayName, 'Coop');
   assert.equal((await hosted.profile(s.db, 'wallet-A', s.clock())).skrHidden, undefined);
   await name('wallet-A', '');
   assert.equal(label('wallet-A'), null);
@@ -263,6 +263,44 @@ test('a verified .skr is the player\'s Seeker ID: it can hide behind a nickname 
   await name('wallet-D', 'Dee');
   await name('wallet-D', '');
   assert.equal(label('wallet-D'), null);
+});
+
+test('0.9.6: a nickname can\'t pass for the game, its maker or a platform, or be an insult; held names stay', async t => {
+  const s = setup(t);
+  const name = (address, value) => updateName(s.db, address, value, s.clock(), null, resolver());
+  const refused = value => assert.rejects(name('wallet-D', value), e => e.status === 400 && e.code === 'name_not_allowed', value);
+  // Digits that look like letters and separators don't make a new name.
+  for (const value of ['0xC00per', 'c-o-o-p-e-r', 'Cooper_', 'CapDuel', 'Cap_Duel_Team', 'SolanaMobile', 'C01nGecko', 'admin', 'Support',
+    'You', 'fuckface', 'H1tler']) await refused(value);
+  assert.equal(s.sqlite.prepare("SELECT label FROM player_names WHERE address='wallet-D'").get(), undefined);
+  // Ordinary names that only contain a short reserved word pass.
+  for (const value of ['Modest', 'DevDan', 'Seeker42', 'Solana_fan', 'teamwork']) await name('wallet-D', value);
+  // A name held from before the rule can be saved again: nobody is renamed by it.
+  s.sqlite.prepare("UPDATE player_names SET label='Admin' WHERE address='wallet-D'").run();
+  await name('wallet-D', 'Admin');
+  assert.equal(s.sqlite.prepare("SELECT label FROM player_names WHERE address='wallet-D'").get().label, 'Admin');
+});
+
+test('0.9.6: a new name removes the pictures of results shared under the old one', async t => {
+  const s = setup(t);
+  const name = (address, value) => updateName(s.db, address, value, s.clock(), null, resolver());
+  const card = async address => s.sqlite.prepare('INSERT INTO share_cards(game_id,address,image,created) VALUES(?,?,?,?)')
+    .run((await s.finish(await s.start(address), address, [true, false, true, true, false])).id, address, Buffer.from([1, 2, 3]), s.clock());
+  const cards = address => s.sqlite.prepare('SELECT COUNT(*) AS n FROM share_cards WHERE address=?').get(address).n;
+  await name('wallet-A', 'cooper.skr');
+  await card('wallet-A'); await card('wallet-A'); await card('wallet-B');
+  // Saving the name the player already has keeps them.
+  await name('wallet-A', 'cooper.skr');
+  assert.equal(cards('wallet-A'), 2);
+  // Hiding the .skr behind a nickname: the pictures that show it go. Another player's stay.
+  await name('wallet-A', 'Coop');
+  assert.equal(cards('wallet-A'), 0);
+  assert.equal(cards('wallet-B'), 1);
+  await card('wallet-A');
+  await assert.rejects(name('wallet-A', 'admin'));
+  assert.equal(cards('wallet-A'), 1);
+  await name('wallet-A', '');
+  assert.equal(cards('wallet-A'), 0);
 });
 
 test('a player who hides their .skr can\'t be found by it; their nickname still works', async t => {

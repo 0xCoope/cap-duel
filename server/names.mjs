@@ -1,6 +1,6 @@
 import { createSolanaRpc } from '@solana/kit';
 import { normalizeSkrName, resolveSkrDomain } from '@solana-mobile/skr-domain';
-import { ApiError, transaction } from './util.mjs';
+import { ApiError, transaction, nicknameAllowed, NAME_NOT_ALLOWED } from './util.mjs';
 
 const day = 24 * 60 * 60 * 1000;
 const rpc = createSolanaRpc(process.env.SOLANA_MAINNET_RPC_URL || 'https://api.mainnet-beta.solana.com');
@@ -50,6 +50,9 @@ export function nameService(db, clock, lookup = lookupSkr) {
     }
     if (!/^[A-Za-z0-9][A-Za-z0-9_-]{1,19}$/.test(label)) {
       throw new ApiError(400, 'invalid_name', 'Use 2–20 letters, numbers, underscores or hyphens. Start with a letter or number.');
+    }
+    if (db.prepare('SELECT label FROM player_names WHERE address=?').get(address)?.label !== label && !nicknameAllowed(label)) {
+      throw new ApiError(400, 'name_not_allowed', NAME_NOT_ALLOWED);
     }
     transaction(db, () => {
       const taken = labelOwner.get(label);
