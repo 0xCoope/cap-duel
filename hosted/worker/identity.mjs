@@ -1,5 +1,5 @@
-import { createSolanaRpc, getAddressEncoder, isAddress } from '@solana/kit';
-import { normalizeSkrName, resolveSkrDomain } from '@solana-mobile/skr-domain';
+import { createSolanaRpc, getAddressEncoder, getBase64Encoder, isAddress } from '@solana/kit';
+import { decodeNameRecordHeader, getSkrNameAddress, normalizeSkrName, resolveSkrDomain, SKR_PARENT } from '@solana-mobile/skr-domain';
 import { hasSeekerGenesisToken } from '@solana-mobile/skr-genesis-token';
 import { nicknameAllowed, NAME_NOT_ALLOWED } from '../../server/util.mjs';
 
@@ -234,17 +234,41 @@ async function setName(db, address, value, now, rpcUrl, resolve, before) {
   if (!result.meta.changes) throw fail(409,'name_taken','This nickname is already taken.');
 }
 
+/**
+ * The present owners of some .skr names, {owner, expiresAt} or null each, with one request for all of them.
+ * resolveSkrDomain asks for one name at a time and derives three addresses for each; this derives one.
+ */
+export async function skrOwners(labels, rpcUrl) {
+  const accounts = await Promise.all(labels.map(label => getSkrNameAddress(label)));
+  const {value} = await onMainnet(rpcUrl, (rpc, config) => rpc.getMultipleAccounts(accounts,
+    {commitment:'confirmed', encoding:'base64', dataSlice:{offset:0, length:200}}).send(config));
+  return value.map(account => {
+    const header = account && decodeNameRecordHeader(getBase64Encoder().encode(account.data[0]));
+    return header?.parentName === SKR_PARENT ? {owner:header.owner, expiresAt:header.expiresAt || null} : null;
+  });
+}
+
+// Names are looked at again by a cron of their own, four every five minutes. Until 16 Dec this ran behind
+// the request that opens the app, which took up to 33 ms of processor time where the free plan allows 10.
+// Four a run is 1,152 a day; a name is due every six hours and stays valid for a day.
 // Lease expired lookups so concurrent Worker instances do not all hit mainnet.
 // Compare the lease when finishing; a new name from a player wins over stale work.
-export async function refreshNames(db, now, rpcUrl) {
+export async function refreshNames(db, now, rpcUrl, {owners = skrOwners, resolve = lookup} = {}) {
   const time = Date.parse(now);
   const lease = time + 5*60000;
   const {results} = await sql(db,`UPDATE player_names SET next_check=? WHERE address IN
     (SELECT address FROM player_names WHERE next_check<=? ORDER BY next_check LIMIT 4)
     RETURNING address,label`,lease,time).all();
-  await Promise.all(results.map(async ({address,label}) => {
-    let proof;
-    try { proof = await lookup(label,rpcUrl); } catch { return; }
+  if (!results.length) return;
+  let found;
+  try { found = await owners(results.map(({label}) => label),rpcUrl); } catch { return; }
+  await Promise.all(results.map(async ({address,label},i) => {
+    let proof = found[i];
+    // Only "still theirs" is taken from the short answer. A name is taken away on the library's full check,
+    // which also tells a name wrapped as an NFT (it throws, and the name is left to lapse) from a sold one.
+    if (!owns(proof,address,time)) {
+      try { proof = await resolve(label,rpcUrl); } catch { return; }
+    }
     if (owns(proof,address,time)) {
       await sql(db,`UPDATE player_names SET valid_until=?, next_check=? WHERE address=? AND label=? AND next_check=?`,
         ...validity(proof,time),address,label,lease).run();
@@ -258,19 +282,24 @@ export async function refreshNames(db, now, rpcUrl) {
   }));
 }
 
-// Seeker Genesis Token ownership is read from mainnet at most once a day per
-// wallet. The claim on genesis_checked doubles as a lease across isolates.
+// Seeker Genesis Token ownership is read from mainnet at most once a day per wallet, and once a week for a
+// wallet known to hold one. The token only moves between its owner's own accounts (when they change the primary
+// one in Seed Vault), and the reading, often several requests, runs behind the request that opens the app.
+// After such a move the old account keeps the badge for up to a week. The claim on genesis_checked doubles
+// as a lease across isolates.
 export async function refreshGenesis(db, address, nowMs, rpcUrl, check = hasSeekerGenesisToken) {
-  const claim = await sql(db,`UPDATE profiles SET genesis_checked=? WHERE address=?
-    AND (genesis_checked IS NULL OR genesis_checked<?)`,nowMs,address,nowMs - dayMs).run();
-  if (!claim.meta.changes) return null;
+  const claim = await sql(db,`UPDATE profiles SET genesis_checked=?1 WHERE address=?2
+    AND (genesis_checked IS NULL OR genesis_checked<?1-CASE WHEN genesis=1 THEN ?3 ELSE ?4 END)
+    RETURNING genesis`,nowMs,address,7*dayMs,dayMs).first();
+  if (!claim) return null;
   try {
     const owns = await onMainnet(rpcUrl, (rpc, config) => check(rpc, address, config));
     await sql(db,'UPDATE profiles SET genesis=? WHERE address=?',owns ? 1 : 0,address).run();
     return owns;
   } catch {
-    // Retry in about an hour rather than tomorrow.
-    await sql(db,'UPDATE profiles SET genesis_checked=? WHERE address=?',nowMs - dayMs + 3600000,address).run();
+    // Retry in about an hour rather than tomorrow (or next week).
+    await sql(db,'UPDATE profiles SET genesis_checked=? WHERE address=?',
+      nowMs - (claim.genesis === 1 ? 7*dayMs : dayMs) + 3600000,address).run();
     return null;
   }
 }

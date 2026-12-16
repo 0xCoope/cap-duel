@@ -23,8 +23,9 @@
     "PUBLIC_ORIGIN": "https://cap-duel.cap-duel-hosted.workers.dev",
     "APK_URL": "https://github.com/0xCoope/cap-duel/releases/latest/download/cap-duel.apk"
   },
-  // Take the UTC day's CoinGecko snapshot shortly after midnight; every 15 minutes add the card hints if missing.
-  "triggers": { "crons": ["5 0 * * *", "*/15 * * * *"] },
+  // Take the UTC day's CoinGecko snapshot shortly after midnight; every 15 minutes add the card hints if missing;
+  // every 5 minutes, between those, look at four .skr names again.
+  "triggers": { "crons": ["5 0 * * *", "*/15 * * * *", "2-59/5 * * * *"] },
   "observability": { "enabled": true },
   "workers_dev": true,
   "preview_urls": false

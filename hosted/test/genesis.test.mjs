@@ -6,7 +6,7 @@ import { refreshGenesis } from '../worker/identity.mjs';
 import { profile, leaderboard } from '../worker/game.mjs';
 import { d1 } from './d1-fixture.mjs';
 
-test('Seeker Genesis badge: checked at most daily, retried sooner after an RPC failure, shown on profile and boards', async t => {
+test('Seeker Genesis badge: a holder is checked weekly, retried sooner after an RPC failure, shown on profile and boards', async t => {
   const sqlite = openDB(':memory:');
   t.after(() => sqlite.close());
   const db = d1(sqlite);
@@ -21,12 +21,23 @@ test('Seeker Genesis badge: checked at most daily, retried sooner after an RPC f
   sqlite.prepare("INSERT INTO snapshots VALUES('d',?,'[]')").run(now);
   sqlite.prepare("INSERT INTO games(id,address,day,started,finished,position,phase,pairs,answers,score,points) VALUES('g','seeker-owner','d',?,?,5,'result','[]','[]',3,330)").run(now, now);
   assert.equal((await leaderboard(db, 'seeker-owner', 'week', now, {offset:0, limit:10})).rows[0].genesis, 1);
-  broken = true;
   assert.equal(await refreshGenesis(db, 'seeker-owner', ms + 86400001, null, check), null);
+  assert.equal(calls, 1, 'a known holder is not looked up again the next day');
+  broken = true;
+  const week = 7 * 86400000;
+  assert.equal(await refreshGenesis(db, 'seeker-owner', ms + week + 1, null, check), null);
   assert.equal((await profile(db, 'seeker-owner', now)).genesis, true);
   broken = false; owns = false;
-  assert.equal(await refreshGenesis(db, 'seeker-owner', ms + 86400001 + 3600000 + 1, null, check), false);
+  const asked = calls;
+  assert.equal(await refreshGenesis(db, 'seeker-owner', ms + week + 1800000, null, check), null);
+  assert.equal(calls, asked, 'not before the hour is up');
+  assert.equal(await refreshGenesis(db, 'seeker-owner', ms + week + 1 + 3600000 + 1, null, check), false);
   assert.equal((await profile(db, 'seeker-owner', now)).genesis, false);
+  // A wallet without the token is asked about again the next day: it may have got one.
+  owns = true;
+  const none = ms + week + 1 + 3600000 + 1;
+  assert.equal(await refreshGenesis(db, 'seeker-owner', none + 3600000, null, check), null);
+  assert.equal(await refreshGenesis(db, 'seeker-owner', none + 86400001, null, check), true);
 });
 
 test('Seeker Genesis check moves to the next mainnet RPC when one refuses', async t => {

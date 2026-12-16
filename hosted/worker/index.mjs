@@ -14,6 +14,7 @@ import {enrich, setAvatar} from './avatars.mjs';
 
 const release = '0.9.6';
 const HINTS_CRON = '*/15 * * * *';
+const NAMES_CRON = '2-59/5 * * * *';
 // The public origin is bound into every Sign In With Solana message, so it comes from config.
 const originOf = (env, url) => (env.PUBLIC_ORIGIN || url.origin).replace(/\/$/,'');
 const clock = () => new Date().toISOString();
@@ -27,7 +28,6 @@ const PAGE_HEADERS = {'content-type':'text/html; charset=utf-8','x-content-type-
 const html = (request, body, cache, status = 200) => new Response(request.method === 'HEAD' ? null : body,
   {status, headers:{...PAGE_HEADERS, 'cache-control':cache}});
 const primary = db => db.withSession ? db.withSession('first-primary') : db;
-let lastRefresh = 0;
 
 async function jsonBody(request) {
   const bytes = await readBody(request,16384);
@@ -62,10 +62,6 @@ async function api(request, env, ctx, url, db) {
     await visit(db,address,now);
     ctx.waitUntil(refreshGenesis(primary(env.DB),address,Date.parse(now),env.SOLANA_RPC_URL)
       .catch(() => console.warn('Seeker Genesis check unavailable.')));
-    if (Date.now() - lastRefresh > 60000) {
-      lastRefresh = Date.now();
-      ctx.waitUntil(refreshNames(primary(env.DB),now,env.SOLANA_RPC_URL).catch(() => console.warn('Seeker name refresh unavailable.')));
-    }
     return home(db,address,now);
   }
   if (path === '/v1/me/name' && method === 'POST') {
@@ -194,7 +190,12 @@ export default {
   },
   // Cron Trigger: take the UTC day's CoinGecko snapshot before the first game asks for it.
   // The second cron (every 15 minutes) takes it if it is still missing and finishes its card hints (keepMarket).
+  // The third (every five minutes, between the others) looks at .skr names again (refreshNames).
   async scheduled(event,env,ctx) {
+    if (event.cron === NAMES_CRON) {
+      ctx.waitUntil(refreshNames(primary(env.DB),clock(),env.SOLANA_RPC_URL).catch(() => console.warn('Seeker name refresh unavailable.')));
+      return;
+    }
     if (event.cron === HINTS_CRON) {
       // The hour after the Daily Duel's deadline (01:00 UTC): close the duels left unfinished.
       if (new Date(clock()).getUTCHours() === 1) {
