@@ -276,11 +276,16 @@ DROP INDEX IF EXISTS endless_board;
 CREATE INDEX endless_runs ON games(finished, address, score) WHERE kind='endless' AND finished IS NOT NULL;
 `;
 
+// Same step as hosted/drizzle/0017_genesis_queue.sql: whose Seeker Genesis Token the cron asks about next.
+export const genesisQueueSql = `
+CREATE INDEX genesis_queue ON profiles(last_day, genesis_checked);
+`;
+
 function migrate(db) {
   const columns = () => new Set([...db.prepare('PRAGMA table_info(games)').all(), ...db.prepare('PRAGMA table_info(profiles)').all(),
     ...db.prepare('PRAGMA table_info(challenge_invites)').all()].map(column => column.name));
   const tables = () => new Set(db.prepare("SELECT name FROM sqlite_master WHERE type IN ('table','index')").all().map(row => row.name));
-  for (const [column, sql] of [['mode', upgradeSql], ['kind', stageTwoSql], ['challenge_invites', invitesSql], ['badges', badgesSql], ['seeker_id', seekerIdSql], ['game_shares', sharesSql], ['declined', declinedSql], ['avatar', avatarSql], ['daily_points', readBudgetSql], ['daily_rank', dailyRankSql], ['week_points', weekTotalsSql], ['void_days', marketGapsSql], ['share_cards_owner', shareCardsSql], ['badge_rarity', badgeRaritySql], ['daily_limits', boardTotalsSql]]) {
+  for (const [column, sql] of [['mode', upgradeSql], ['kind', stageTwoSql], ['challenge_invites', invitesSql], ['badges', badgesSql], ['seeker_id', seekerIdSql], ['game_shares', sharesSql], ['declined', declinedSql], ['avatar', avatarSql], ['daily_points', readBudgetSql], ['daily_rank', dailyRankSql], ['week_points', weekTotalsSql], ['void_days', marketGapsSql], ['share_cards_owner', shareCardsSql], ['badge_rarity', badgeRaritySql], ['daily_limits', boardTotalsSql], ['genesis_queue', genesisQueueSql]]) {
     if (columns().has(column) || tables().has(column)) continue;
     db.exec('BEGIN');
     try { db.exec(sql); db.exec('COMMIT'); }

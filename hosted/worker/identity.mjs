@@ -1,13 +1,10 @@
 import { nicknameAllowed, NAME_NOT_ALLOWED } from '../../server/util.mjs';
+import { holdsGenesis, onEndpoints, skrOwners } from './mainnet.mjs';
 
 // Not imported at the top on purpose: see chain.mjs.
 const solana = () => import('./chain.mjs');
 const dayMs = 86400000;
 const utf8 = new TextEncoder();
-// Keyless mainnet RPCs, tried in order after SOLANA_RPC_URL. Checked from Workers on
-// 2026-12-10: api.mainnet-beta.solana.com answers 403 to Cloudflare, and PublicNode
-// refuses token-account queries (the Genesis check) without a personal token.
-const publicRpcs = ['https://solana.api.pocket.network', 'https://solana-rpc.publicnode.com'];
 const fail = (status, code, message) => Object.assign(new Error(message), {status, code});
 const sql = (db, query, ...values) => db.prepare(query).bind(...values);
 const hex = bytes => Array.from(bytes, n => n.toString(16).padStart(2, '0')).join('');
@@ -135,24 +132,10 @@ export async function logout(db, authorization) {
   return {ok:true};
 }
 
-// A public RPC balances requests across nodes, and some of Pocket's nodes leave
-// Token-2022 out of their indexes (JSON-RPC error -32010), so the Genesis check
-// failed on about half the calls and holders went without the badge (11 Dec).
-// Another node usually answers, so that error is retried on the same endpoint.
-const unindexedTries = 6;
-const unindexed = e => e?.context?.__code === -32010 || /excluded from account secondary indexes/.test(e?.message ?? '');
-
-// A null answer is an answer; only a failed request moves on to the next endpoint.
+// The library's own way of asking, for the full checks.
 async function onMainnet(rpcUrl, ask) {
   const {createSolanaRpc} = await solana();
-  let error;
-  for (const url of rpcUrl ? [rpcUrl, ...publicRpcs] : publicRpcs) {
-    for (let attempt = 1; attempt <= unindexedTries; attempt++) {
-      try { return await ask(createSolanaRpc(url), {abortSignal:AbortSignal.timeout(4000)}); }
-      catch (e) { error = e; if (!unindexed(e)) break; }
-    }
-  }
-  throw error;
+  return onEndpoints(rpcUrl, (url, abortSignal) => ask(createSolanaRpc(url), {abortSignal}));
 }
 
 export async function lookup(name, rpcUrl) {
@@ -241,21 +224,6 @@ async function setName(db, address, value, now, rpcUrl, resolve, before) {
   if (!result.meta.changes) throw fail(409,'name_taken','This nickname is already taken.');
 }
 
-/**
- * The present owners of some .skr names, {owner, expiresAt} or null each, with one request for all of them.
- * resolveSkrDomain asks for one name at a time and derives three addresses for each; this derives one.
- */
-export async function skrOwners(labels, rpcUrl) {
-  const {decodeNameRecordHeader, getBase64Encoder, getSkrNameAddress, SKR_PARENT} = await solana();
-  const accounts = await Promise.all(labels.map(label => getSkrNameAddress(label)));
-  const {value} = await onMainnet(rpcUrl, (rpc, config) => rpc.getMultipleAccounts(accounts,
-    {commitment:'confirmed', encoding:'base64', dataSlice:{offset:0, length:200}}).send(config));
-  return value.map(account => {
-    const header = account && decodeNameRecordHeader(getBase64Encoder().encode(account.data[0]));
-    return header?.parentName === SKR_PARENT ? {owner:header.owner, expiresAt:header.expiresAt || null} : null;
-  });
-}
-
 // Names are looked at again by a cron of their own, four every five minutes. Until 16 Dec this ran behind
 // the request that opens the app, which took up to 33 ms of processor time where the free plan allows 10.
 // Four a run is 1,152 a day; a name is due every six hours and stays valid for a day.
@@ -292,23 +260,30 @@ export async function refreshNames(db, now, rpcUrl, {owners = skrOwners, resolve
 
 // Seeker Genesis Token ownership is read from mainnet at most once a day per wallet, and once a week for a
 // wallet known to hold one. The token only moves between its owner's own accounts (when they change the primary
-// one in Seed Vault), and the reading, often several requests, runs behind the request that opens the app.
-// After such a move the old account keeps the badge for up to a week. The claim on genesis_checked doubles
-// as a lease across isolates.
-const holdsGenesis = async (...asked) => (await solana()).hasSeekerGenesisToken(...asked);
-export async function refreshGenesis(db, address, nowMs, rpcUrl, check = holdsGenesis) {
-  const claim = await sql(db,`UPDATE profiles SET genesis_checked=?1 WHERE address=?2
-    AND (genesis_checked IS NULL OR genesis_checked<?1-CASE WHEN genesis=1 THEN ?3 ELSE ?4 END)
-    RETURNING genesis`,nowMs,address,7*dayMs,dayMs).first();
+// one in Seed Vault); after such a move the old account keeps the badge for up to a week.
+// The names cron does it, one wallet a run, for the players of today and yesterday, never asked first. Until
+// 16 Dec it ran behind the request that opens the app: when mainnet kept refusing, that was up to seven
+// requests on top of the home screen, again an hour later, and 27 holders never got their badge.
+// genesis_checked is when the wallet was last asked about, as the day's rule sees it: six days ahead for a
+// holder, 23 hours back after a failure. Setting it first doubles as a lease across isolates.
+const fullGenesisCheck = (address, rpcUrl) => onMainnet(rpcUrl, async (rpc, config) =>
+  (await solana()).hasSeekerGenesisToken(rpc, address, config));
+export async function refreshGenesis(db, nowMs, rpcUrl, {short = holdsGenesis, check = fullGenesisCheck} = {}) {
+  const day = ms => new Date(ms).toISOString().slice(0,10);
+  const oldest = 'SELECT * FROM (SELECT address,genesis_checked AS at FROM profiles WHERE last_day=? ORDER BY genesis_checked LIMIT 1)';
+  const claim = await sql(db,`UPDATE profiles SET genesis_checked=? WHERE address=(SELECT address FROM (${oldest} UNION ALL ${oldest})
+    WHERE at IS NULL OR at<? ORDER BY at LIMIT 1) RETURNING address`,nowMs,day(nowMs),day(nowMs - dayMs),nowMs - dayMs).first();
   if (!claim) return null;
+  const {address} = claim;
   try {
-    const owns = await onMainnet(rpcUrl, (rpc, config) => check(rpc, address, config));
-    await sql(db,'UPDATE profiles SET genesis=? WHERE address=?',owns ? 1 : 0,address).run();
+    // Only a "yes" is taken from the short answer; the badge is refused or taken away on the library's check.
+    const owns = await short(address,rpcUrl) || await check(address,rpcUrl);
+    await sql(db,'UPDATE profiles SET genesis=?, genesis_checked=? WHERE address=?',owns ? 1 : 0,owns ? nowMs + 6*dayMs : nowMs,address).run();
     return owns;
-  } catch {
-    // Retry in about an hour rather than tomorrow (or next week).
-    await sql(db,'UPDATE profiles SET genesis_checked=? WHERE address=?',
-      nowMs - (claim.genesis === 1 ? 7*dayMs : dayMs) + 3600000,address).run();
+  } catch (error) {
+    console.warn('Seeker Genesis check unavailable:',error?.context?.__code ?? error?.name);
+    // Retry in about an hour rather than tomorrow.
+    await sql(db,'UPDATE profiles SET genesis_checked=? WHERE address=?',nowMs - dayMs + 3600000,address).run();
     return null;
   }
 }

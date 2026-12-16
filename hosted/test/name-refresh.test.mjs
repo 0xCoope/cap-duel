@@ -67,15 +67,16 @@ test('when mainnet does not answer, every name stays as it was and is tried agai
   }
 });
 
-test('the names cron asks mainnet about names and leaves the market alone', async t => {
+test('the names cron asks mainnet about names and Genesis tokens and leaves the market alone', async t => {
   const s = setup(t, [['one','one.skr', 1]]);
+  s.sqlite.prepare('UPDATE profiles SET last_day=?').run(new Date().toISOString().slice(0,10));
   const asked = [], real = globalThis.fetch;
   t.after(() => { globalThis.fetch = real; });
   globalThis.fetch = async (url, init) => { asked.push(JSON.parse(init.body).method); throw new Error('offline'); };
   const work = [];
   await worker.scheduled({cron:'2-59/5 * * * *'}, {DB:s.db}, {waitUntil:p => work.push(p)});
   await Promise.all(work);
-  assert.ok(asked.length && asked.every(m => m === 'getMultipleAccounts'), asked.join());
+  assert.deepEqual([...new Set(asked)].sort(), ['getMultipleAccounts','getTokenAccountsByOwner']);
   assert.equal(s.row('one').label, 'one.skr');
 });
 

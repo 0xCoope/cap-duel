@@ -61,8 +61,6 @@ async function api(request, env, ctx, url, db) {
   if (path === '/v1/auth/logout' && method === 'POST') return logout(db,authorization);
   if (path === '/v1/visit' && method === 'POST') {
     await visit(db,address,now);
-    ctx.waitUntil(refreshGenesis(primary(env.DB),address,Date.parse(now),env.SOLANA_RPC_URL)
-      .catch(() => console.warn('Seeker Genesis check unavailable.')));
     return home(gathered(db),address,now);
   }
   if (path === '/v1/me/name' && method === 'POST') {
@@ -191,10 +189,12 @@ export default {
   },
   // Cron Trigger: take the UTC day's CoinGecko snapshot before the first game asks for it.
   // The second cron (every 15 minutes) takes it if it is still missing and finishes its card hints (keepMarket).
-  // The third (every five minutes, between the others) looks at .skr names again (refreshNames).
+  // The third (every five minutes, between the others) looks at .skr names again (refreshNames) and asks about
+  // one player's Seeker Genesis Token (refreshGenesis), so that opening the app never waits on mainnet.
   async scheduled(event,env,ctx) {
     if (event.cron === NAMES_CRON) {
       ctx.waitUntil(refreshNames(primary(env.DB),clock(),env.SOLANA_RPC_URL).catch(() => console.warn('Seeker name refresh unavailable.')));
+      ctx.waitUntil(refreshGenesis(primary(env.DB),Date.parse(clock()),env.SOLANA_RPC_URL).catch(() => console.warn('Seeker Genesis refresh failed.')));
       return;
     }
     if (event.cron === HINTS_CRON) {
