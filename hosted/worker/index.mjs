@@ -8,6 +8,7 @@ import {closeStaleDailies, demo, home, getGame, startGame, nextQuestion, answerG
 import {keepMarket, marketSource} from './markets.mjs';
 import {cutover} from './cutover.mjs';
 import {challengePage, challengeView, createChallenge, declineChallenge, friendFor, inbox, inviteFriend, myChallenges} from './challenges.mjs';
+import {gathered} from './gather.mjs';
 import {readBody} from './request.mjs';
 import {cardImage, CARD_MAX_BYTES, sharePage, shareGame, tidyCards} from './shares.mjs';
 import {enrich, setAvatar} from './avatars.mjs';
@@ -62,7 +63,7 @@ async function api(request, env, ctx, url, db) {
     await visit(db,address,now);
     ctx.waitUntil(refreshGenesis(primary(env.DB),address,Date.parse(now),env.SOLANA_RPC_URL)
       .catch(() => console.warn('Seeker Genesis check unavailable.')));
-    return home(db,address,now);
+    return home(gathered(db),address,now);
   }
   if (path === '/v1/me/name' && method === 'POST') {
     await updateName(db,address,(await jsonBody(request)).displayName,now,env.SOLANA_RPC_URL,limitedLookup(db,address,now,lookup));
@@ -72,7 +73,7 @@ async function api(request, env, ctx, url, db) {
     await setAvatar(db,address,await jsonBody(request),async () => (await profile(db,address,now)).badges);
     return ownProfile(db,address,clock());
   }
-  if (path === '/v1/me' && method === 'GET') return home(db,address,now);
+  if (path === '/v1/me' && method === 'GET') return home(gathered(db),address,now);
   if (path === '/v1/inbox' && method === 'GET') return inbox(db,address,now,url.searchParams.get('rivals') === '1');
   if (path === '/v1/friends/find' && method === 'POST') return friendFor(db,address,await jsonBody(request),now,env.SOLANA_RPC_URL,limitedLookup(db,address,now,lookup));
   if (path === '/v1/leaderboard' && method === 'GET') {

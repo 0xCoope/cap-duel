@@ -1,8 +1,7 @@
-import { createSolanaRpc, getAddressEncoder, getBase64Encoder, isAddress } from '@solana/kit';
-import { decodeNameRecordHeader, getSkrNameAddress, normalizeSkrName, resolveSkrDomain, SKR_PARENT } from '@solana-mobile/skr-domain';
-import { hasSeekerGenesisToken } from '@solana-mobile/skr-genesis-token';
 import { nicknameAllowed, NAME_NOT_ALLOWED } from '../../server/util.mjs';
 
+// Not imported at the top on purpose: see chain.mjs.
+const solana = () => import('./chain.mjs');
 const dayMs = 86400000;
 const utf8 = new TextEncoder();
 // Keyless mainnet RPCs, tried in order after SOLANA_RPC_URL. Checked from Workers on
@@ -14,7 +13,7 @@ const sql = (db, query, ...values) => db.prepare(query).bind(...values);
 const hex = bytes => Array.from(bytes, n => n.toString(16).padStart(2, '0')).join('');
 const random = length => crypto.getRandomValues(new Uint8Array(length));
 const b64 = bytes => btoa(String.fromCharCode(...bytes));
-const validAddress = address => typeof address === 'string' && address.length <= 44 && isAddress(address);
+const validAddress = async address => typeof address === 'string' && address.length <= 44 && (await solana()).isAddress(address);
 const tokenHash = async token => hex(new Uint8Array(await crypto.subtle.digest('SHA-256', utf8.encode(token))));
 
 function messageFor(input, address) {
@@ -54,7 +53,7 @@ function signInInput(origin, chain, nonce, issuedAt) {
 }
 
 export async function newChallenge(db, address, now, origin, chain = 'devnet') {
-  if (address != null && !validAddress(address)) throw fail(400, 'invalid_address', 'Invalid Solana address.');
+  if (address != null && !await validAddress(address)) throw fail(400, 'invalid_address', 'Invalid Solana address.');
   const issuedAt = new Date(Date.parse(now)).toISOString();
   const input = signInInput(origin, chain, hex(random(16)), issuedAt);
   if (address) input.address = address;
@@ -79,7 +78,7 @@ export async function visit(db, address, now) {
 
 export async function authenticate(db, body, now, origin, chain = 'devnet') {
   const {challengeId,address,signature,signedMessage} = body ?? {};
-  if (typeof challengeId !== 'string' || challengeId.length > 64 || !validAddress(address)) {
+  if (typeof challengeId !== 'string' || challengeId.length > 64 || !await validAddress(address)) {
     throw fail(400, 'invalid_sign_in', 'Invalid sign-in request.');
   }
   const invalidChallenge = () => fail(401,'invalid_challenge','Sign-in request is invalid or expired.');
@@ -96,6 +95,7 @@ export async function authenticate(db, body, now, origin, chain = 'devnet') {
   const sig = decode(signature,64);
   let good = false;
   if (sig?.length === 64 && bytes?.length === expected.length && expected.every((v,i) => v === bytes[i])) {
+    const {getAddressEncoder} = await solana();
     const key = await crypto.subtle.importKey('raw',getAddressEncoder().encode(address),'Ed25519',false,['verify']);
     good = await crypto.subtle.verify('Ed25519',key,sig,expected);
   }
@@ -144,6 +144,7 @@ const unindexed = e => e?.context?.__code === -32010 || /excluded from account s
 
 // A null answer is an answer; only a failed request moves on to the next endpoint.
 async function onMainnet(rpcUrl, ask) {
+  const {createSolanaRpc} = await solana();
   let error;
   for (const url of rpcUrl ? [rpcUrl, ...publicRpcs] : publicRpcs) {
     for (let attempt = 1; attempt <= unindexedTries; attempt++) {
@@ -156,6 +157,7 @@ async function onMainnet(rpcUrl, ask) {
 
 export async function lookup(name, rpcUrl) {
   try {
+    const {resolveSkrDomain} = await solana();
     return await onMainnet(rpcUrl, (rpc, config) => resolveSkrDomain(rpc, name, config));
   } catch {
     throw fail(503,'skr_unavailable','Seeker verification is unavailable. Try again shortly.');
@@ -171,10 +173,15 @@ function validity(proof, time) {
   return [until,Math.min(time + dayMs/4, until)];
 }
 
-/** A .skr name as stored: lower case, normalized, with the suffix. Throws 400 when it is not a valid domain. */
+/**
+ * A .skr name as stored: lower case, with the suffix. Throws 400 when it is not a single .skr label.
+ * The rule is normalizeSkrName's, written out so that a name can be read without the library (a test holds
+ * the two together).
+ */
 export function skrLabel(value) {
-  try { return normalizeSkrName(value.trim()) + '.skr'; }
-  catch { throw fail(400,'invalid_skr','Enter a valid .skr domain.'); }
+  const label = value.trim().toLowerCase().replace(/\.skr$/,'');
+  if (!label || label.includes('.')) throw fail(400,'invalid_skr','Enter a valid .skr domain.');
+  return label + '.skr';
 }
 
 const owns = (proof, address, time) => proof?.owner === address && expiryOf(proof) > time;
@@ -239,6 +246,7 @@ async function setName(db, address, value, now, rpcUrl, resolve, before) {
  * resolveSkrDomain asks for one name at a time and derives three addresses for each; this derives one.
  */
 export async function skrOwners(labels, rpcUrl) {
+  const {decodeNameRecordHeader, getBase64Encoder, getSkrNameAddress, SKR_PARENT} = await solana();
   const accounts = await Promise.all(labels.map(label => getSkrNameAddress(label)));
   const {value} = await onMainnet(rpcUrl, (rpc, config) => rpc.getMultipleAccounts(accounts,
     {commitment:'confirmed', encoding:'base64', dataSlice:{offset:0, length:200}}).send(config));
@@ -287,7 +295,8 @@ export async function refreshNames(db, now, rpcUrl, {owners = skrOwners, resolve
 // one in Seed Vault), and the reading, often several requests, runs behind the request that opens the app.
 // After such a move the old account keeps the badge for up to a week. The claim on genesis_checked doubles
 // as a lease across isolates.
-export async function refreshGenesis(db, address, nowMs, rpcUrl, check = hasSeekerGenesisToken) {
+const holdsGenesis = async (...asked) => (await solana()).hasSeekerGenesisToken(...asked);
+export async function refreshGenesis(db, address, nowMs, rpcUrl, check = holdsGenesis) {
   const claim = await sql(db,`UPDATE profiles SET genesis_checked=?1 WHERE address=?2
     AND (genesis_checked IS NULL OR genesis_checked<?1-CASE WHEN genesis=1 THEN ?3 ELSE ?4 END)
     RETURNING genesis`,nowMs,address,7*dayMs,dayMs).first();
